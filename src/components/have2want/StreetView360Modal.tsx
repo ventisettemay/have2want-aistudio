@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Navigation,
   ArrowLeft,
@@ -220,9 +221,9 @@ export function StreetView360Modal({
   const activePhotos = activeProvider === 'PANORAMAX' ? panoramaxPhotos : mapillaryPhotos;
   const currentPhoto = activePhotos.length > 0 ? activePhotos[photoIdx % activePhotos.length] : null;
 
-  return (
-    <div className={`fixed inset-0 z-50 bg-black flex flex-col ${isFullscreen ? 'p-0' : 'p-2 sm:p-4'}`}>
-      <div className="relative w-full h-full rounded-2xl overflow-hidden border border-zinc-800 flex flex-col bg-slate-950">
+  const modalContent = (
+    <div className="fixed inset-0 z-[90] bg-black flex flex-col p-0">
+      <div className="relative w-full h-full flex flex-col bg-slate-950">
         {/* Top Bar */}
         <div className="absolute top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 pointer-events-none">
           <div className="bg-black/90 backdrop-blur-md px-3.5 py-2.5 rounded-2xl border border-zinc-800 text-white shadow-2xl pointer-events-auto flex items-center gap-3 min-w-0">
@@ -363,7 +364,7 @@ export function StreetView360Modal({
               <img
                 src={currentPhoto.imageUrl}
                 alt={`Foto stradale Mapillary su ${resolvedRoad}`}
-                className="w-full h-full object-contain bg-black"
+                className="w-full h-full object-cover bg-black"
               />
             )}
 
@@ -451,6 +452,8 @@ export function StreetView360Modal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }
 
 export default StreetView360Modal;

@@ -716,7 +716,7 @@ export default function MapView3DContainer({
 
         {/* BARRA SUPERIORE IN URBANO 3D CON TASTO RITORNO, RIDUCI (SE FULLSCREEN) E SCROLL REGIONI */}
         {lodLevel === 'URBANO_3D' && (
-          <div className="absolute top-2.5 left-2.5 right-14 z-20 pointer-events-auto flex items-center gap-1.5 overflow-hidden bg-black/85 backdrop-blur-md p-1 rounded-2xl border border-zinc-800 shadow-2xl">
+          <div className="absolute top-2.5 left-2.5 right-10 z-20 pointer-events-auto flex items-center gap-1.5 bg-black/85 backdrop-blur-md p-1 rounded-2xl border border-zinc-800 shadow-2xl">
             {isFullscreenMap && (
               <button
                 id="btn-exit-fullscreen"
@@ -1218,17 +1218,6 @@ export default function MapView3DContainer({
               >
                 <Building2 className="w-3 h-3" />
                 <span>URBANO</span>
-              </button>
-
-              <button
-                id="btn-footer-radar-proximity"
-                type="button"
-                onClick={() => setIsRadarModalOpen(true)}
-                className="px-2.5 py-1 rounded text-[11px] font-black uppercase flex items-center gap-1 transition-colors cursor-pointer bg-zinc-900 hover:bg-zinc-800 text-amber-300 border border-amber-500/30 hover:border-amber-400"
-                title="Radar Prossimità Locale: scansiona annunci e negozi vicini (strumento mappa interno)"
-              >
-                <Radar className="w-3 h-3 text-amber-400" />
-                <span>RADAR</span>
               </button>
 
               <button

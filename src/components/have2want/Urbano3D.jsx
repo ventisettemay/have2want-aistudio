@@ -637,28 +637,38 @@ export default function Urbano3D({
   useEffect(() => {
     if (!mapContainerRef.current || !hasValidCoords) return;
 
-    // Tile Raster Satellitari HD (Esri World Imagery)
+    // Tile Raster Satellitari HD (Esri World Imagery con maxzoom 16 per evitare tile "Map data not yet available")
     const esriSatelliteTiles = [
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     ];
     const esriRoadsTiles = [
-      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+      'https://a.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      'https://b.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      'https://c.tile.openstreetmap.org/{z}/{x}/{y}.png',
     ];
     const esriPlacesTiles = [
-      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+      'https://a.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      'https://b.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      'https://c.tile.openstreetmap.org/{z}/{x}/{y}.png',
     ];
 
-    // Tile Stradali Esri World Street Map HD (Senza filigrana, Zero API key)
+    // Tile Stradali OpenStreetMap HD (Copertura mondiale inclusa Cina, Zero API key)
     const esriStreetTiles = [
-      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+      'https://a.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      'https://b.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      'https://c.tile.openstreetmap.org/{z}/{x}/{y}.png',
     ];
 
-    // Tile Notturne Esri Dark Gray Base (Notturno HD pulito, Zero filigrana)
+    // Tile Notturne Globali CARTO Dark Matter (Notturno HD pulito con copertura mondiale)
     const esriDarkTiles = [
-      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+      'https://a.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}.png',
+      'https://b.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}.png',
+      'https://c.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}.png',
     ];
     const esriDarkLabelsTiles = [
-      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+      'https://a.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}.png',
+      'https://b.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}.png',
+      'https://c.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}.png',
     ];
 
     const isSatellite = mapStyleMode === 'satellite';
@@ -673,14 +683,15 @@ export default function Urbano3D({
             type: 'raster',
             tiles: esriSatelliteTiles,
             tileSize: 256,
-            maxzoom: 18,
+            maxzoom: 16,
             attribution: '© Esri, Maxar',
           },
           'roads-overlay': {
             type: 'raster',
             tiles: esriRoadsTiles,
             tileSize: 256,
-            maxzoom: 18,
+            maxzoom: 16,
+            attribution: '© OpenStreetMap contributors',
           },
           'openmaptiles': {
             type: 'vector',
@@ -690,7 +701,8 @@ export default function Urbano3D({
             type: 'raster',
             tiles: esriPlacesTiles,
             tileSize: 256,
-            maxzoom: 18,
+            maxzoom: 16,
+            attribution: '© OpenStreetMap contributors',
           },
           'terrain-dem': TERRARIUM_DEM_SOURCE_CONFIG,
         }
@@ -701,7 +713,7 @@ export default function Urbano3D({
             tiles: esriStreetTiles,
             tileSize: 256,
             maxzoom: 19,
-            attribution: '© Esri, HERE, Garmin, USGS, OpenStreetMap',
+            attribution: '© OpenStreetMap contributors',
           },
           'openmaptiles': {
             type: 'vector',
@@ -715,7 +727,7 @@ export default function Urbano3D({
             tiles: esriDarkTiles,
             tileSize: 256,
             maxzoom: 19,
-            attribution: '© Esri, DeLorme, NAVTEQ',
+            attribution: '© OpenStreetMap contributors © CARTO',
           },
           'night-labels': {
             type: 'raster',
@@ -2811,7 +2823,7 @@ export default function Urbano3D({
       )}
 
       {/* CONTENITORE IMPILATO IN BASSO A SINISTRA (BARRA MEZZI VISIBILE SOLO QUANDO SI PIANIFICA/AVVIA UN PERCORSO) */}
-      <div className="absolute bottom-2.5 left-3 right-14 sm:right-auto z-20 pointer-events-none flex flex-col items-start gap-1.5">
+      <div className="absolute bottom-10 left-4 right-14 sm:right-auto z-40 pointer-events-none flex flex-col items-start gap-1.5">
         {!isNavigating && (showRoutePlanner || isCalculatingRoute || Boolean(activeRoute)) && (
           <div id="urbano-route-transport-bar" className="pointer-events-auto flex flex-wrap items-center gap-1 bg-black/90 border border-zinc-800 rounded-xl p-1 shadow-xl">
             <button

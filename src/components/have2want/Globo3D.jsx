@@ -545,8 +545,8 @@ export default function Globo3D({
   // Helper per creare badge meteo live leggibile sul globo (Sole, Nubi, Pioggia, Neve, Temporale)
   const createWeatherHubSprite = (snap) => {
     const canvas = document.createElement('canvas');
-    canvas.width = 200;
-    canvas.height = 52;
+    canvas.width = 320;
+    canvas.height = 72;
     const ctx = canvas.getContext('2d');
 
     const borderColor =
@@ -560,11 +560,11 @@ export default function Globo3D({
               ? '#94a3b8'
               : '#f59e0b';
 
-    ctx.fillStyle = 'rgba(6, 11, 20, 0.92)';
+    ctx.fillStyle = 'rgba(6, 11, 20, 0.94)';
     ctx.strokeStyle = borderColor;
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 3.2;
 
-    const x = 3, y = 3, w = 194, h = 46, r = 10;
+    const x = 4, y = 4, w = 312, h = 64, r = 14;
     ctx.beginPath();
     ctx.moveTo(x + r, y);
     ctx.lineTo(x + w - r, y);
@@ -579,26 +579,26 @@ export default function Globo3D({
     ctx.fill();
     ctx.stroke();
 
-    ctx.font = '21px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+    ctx.font = '30px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(snap.icon || '🌤️', 10, 26);
+    ctx.fillText(snap.icon || '🌤️', 14, 36);
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
-    const cityName = (snap.name || '').length > 10 ? snap.name.slice(0, 9) + '…' : (snap.name || '');
-    ctx.fillText(cityName, 40, 18);
+    ctx.font = 'bold 18px system-ui, -apple-system, sans-serif';
+    const cityName = (snap.name || '').length > 11 ? snap.name.slice(0, 10) + '…' : (snap.name || '');
+    ctx.fillText(cityName, 58, 25);
 
     ctx.fillStyle = borderColor;
-    ctx.font = '900 13px system-ui, -apple-system, sans-serif';
+    ctx.font = '900 20px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'right';
     const tempDisplay = typeof snap.temp === 'number' && !Number.isNaN(snap.temp) ? `${snap.temp}°` : '--°';
-    ctx.fillText(tempDisplay, 188, 18);
+    ctx.fillText(tempDisplay, 302, 25);
 
     ctx.textAlign = 'left';
     ctx.fillStyle = borderColor;
-    ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
-    ctx.fillText(snap.shortLabel || 'Meteo', 40, 36);
+    ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
+    ctx.fillText(snap.shortLabel || 'Meteo', 58, 50);
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.minFilter = THREE.LinearFilter;
@@ -610,7 +610,7 @@ export default function Globo3D({
       opacity: 0.96,
     });
     const sprite = new THREE.Sprite(spriteMat);
-    sprite.scale.set(3.4, 0.88, 1);
+    sprite.scale.set(5.2, 1.3, 1);
     sprite.userData = {
       isWeatherMarker: true,
       weather: snap,
@@ -832,17 +832,19 @@ export default function Globo3D({
           vec4 nightSample = texture2D(uNightTexture, vUv);
           vec3 cityLights = nightSample.rgb * vec3(1.6, 1.35, 0.90) * 3.2 * (1.0 - oceanMask * 0.85);
 
-          // Micro-moto organico 3D sulla sfera (nessuna griglia UV, modulato solo nel riflesso solare)
+          // Moto ondoso e correnti marine sugli oceani (onde e creste animate visibili su uWeatherActive)
           vec3 p = normalize(vLocalPos);
-          float s1 = sin(dot(p, vec3(73.1, 41.7, -59.3)) + uTime * 1.15);
-          float s2 = sin(dot(p, vec3(-53.4, 89.2, 37.6)) - uTime * 0.92);
-          float s3 = cos(dot(p, vec3(31.9, -67.8, 94.1)) + uTime * 0.78);
-          float s4 = cos(dot(p, vec3(112.7, 29.3, 64.9)) - uTime * 1.41);
+          float s1 = sin(dot(p, vec3(73.1, 41.7, -59.3)) + uTime * 1.35);
+          float s2 = sin(dot(p, vec3(-53.4, 89.2, 37.6)) - uTime * 1.12);
+          float s3 = cos(dot(p, vec3(31.9, -67.8, 94.1)) + uTime * 0.92);
+          float s4 = cos(dot(p, vec3(112.7, 29.3, 64.9)) - uTime * 1.65);
           float organicSwell = (s1 + s2 + s3 + s4) * 0.25;
+          float waveCrests = smoothstep(0.28, 0.72, organicSwell) * oceanMask * uWeatherActive;
+          float roughSeaZone = smoothstep(0.15, 0.65, sin(dot(p, vec3(5.2, -3.7, 4.4)) + uTime * 0.15)) * oceanMask * uWeatherActive;
 
           vec3 oceanTilt = normalize(
             perturbedNormal +
-            vec3(organicSwell * 0.012, -organicSwell * 0.010, organicSwell * 0.008) * oceanMask * uWeatherActive
+            vec3(organicSwell * 0.045, -organicSwell * 0.038, organicSwell * 0.032) * oceanMask * uWeatherActive
           );
           vec3 surfaceNormal = mix(perturbedNormal, oceanTilt, oceanMask);
 
@@ -852,25 +854,26 @@ export default function Globo3D({
           // Riflesso solare realistico sugli oceani (Orbital Sunglint + Fresnel marino naturale)
           vec3 halfDir = normalize(uSunDirection + viewDir);
           float specAngle = max(dot(surfaceNormal, halfDir), 0.0);
-          float glintMod = mix(1.0, 0.84 + 0.16 * organicSwell, uWeatherActive);
-          float broadSheen = pow(specAngle, 26.0) * 0.15;
-          float sharpGlint = pow(specAngle, 128.0) * 0.46;
+          float glintMod = mix(1.0, 0.80 + 0.22 * organicSwell, uWeatherActive);
+          float broadSheen = pow(specAngle, 26.0) * 0.14;
+          float sharpGlint = pow(specAngle, 128.0) * 0.42;
           float totalSpec = (broadSheen + sharpGlint) * oceanMask * glintMod * smoothstep(0.02, 0.35, sunDot);
           vec3 specularColor = vec3(0.95, 0.97, 1.0) * totalSpec;
           vec3 oceanFresnelScatter = vec3(0.04, 0.18, 0.38) * fresnelOcean * oceanMask * smoothstep(-0.15, 0.48, sunDot) * 0.42;
+          vec3 marineSwellColor = vec3(0.22, 0.56, 0.88) * waveCrests * (0.14 + 0.16 * roughSeaZone);
 
           // Transizione fluida giorno/notte
           float dayFactor = smoothstep(-0.20, 0.22, sunDot);
 
-          // Bagliore dorato atmosferico lungo il terminatore (Alba e Tramonto)
-          float twilight = clamp(1.0 - abs(sunDot) / 0.28, 0.0, 1.0);
-          vec3 sunsetGlow = vec3(1.0, 0.52, 0.18) * pow(twilight, 2.5) * 0.56;
+          // Bagliore dorato atmosferico discreto lungo il terminatore (Alba e Tramonto)
+          float twilight = clamp(1.0 - abs(sunDot) / 0.22, 0.0, 1.0);
+          vec3 sunsetGlow = vec3(1.0, 0.56, 0.22) * pow(twilight, 3.0) * 0.18;
 
-          // Fondo oceanico notturno naturale ad alto contrasto
-          vec3 deepNight = dayColor * vec3(0.38, 0.50, 0.74) + vec3(0.02, 0.05, 0.11);
+          // Fondo oceanico notturno naturale ad alto contrasto + creste marine deboli
+          vec3 deepNight = dayColor * vec3(0.38, 0.50, 0.74) + vec3(0.02, 0.05, 0.11) + marineSwellColor * 0.45;
 
-          // Superficie diurna fotorealistica (albedo oceanica naturale senza rettangoli blu artificiali)
-          vec3 sunlitDay = dayColor * (1.03 + 0.30 * max(sunDot, 0.0)) + oceanFresnelScatter;
+          // Superficie diurna fotorealistica con moto ondoso oceanico visibile
+          vec3 sunlitDay = dayColor * (1.03 + 0.30 * max(sunDot, 0.0)) + oceanFresnelScatter + marineSwellColor;
 
           vec3 finalColor = mix(deepNight + cityLights, sunlitDay + specularColor + sunsetGlow, dayFactor);
 
@@ -963,7 +966,23 @@ export default function Globo3D({
     let latestSatelliteFrame = null;
     let timelineFramesCache = [];
 
-    const cloudsGeo = new THREE.SphereGeometry(raggioGlobo + 0.62, 64, 48);
+    // Strato nuvoloso atmosferico di base sempre visibile (anche se RainViewer non risponde)
+    const staticCloudsTexture = textureLoader.load('/textures/earth_clouds_1024.png');
+    staticCloudsTexture.colorSpace = THREE.SRGBColorSpace;
+    const staticCloudsGeo = new THREE.SphereGeometry(raggioGlobo + 0.48, 64, 48);
+    const staticCloudsMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      alphaMap: staticCloudsTexture,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.NormalBlending,
+      depthWrite: false,
+    });
+    const staticCloudsMesh = new THREE.Mesh(staticCloudsGeo, staticCloudsMat);
+    staticCloudsMesh.visible = !initialGeo;
+    globeGroup.add(staticCloudsMesh);
+
+    const cloudsGeo = new THREE.SphereGeometry(raggioGlobo + 0.65, 64, 48);
     const cloudsMat = new THREE.MeshStandardMaterial({
       map: radarTexture,
       transparent: true,
@@ -1073,6 +1092,7 @@ export default function Globo3D({
       weatherEnabled = next;
       setIsWeatherActive(next);
       if (!isPoliticalActiveRef.current) {
+        staticCloudsMesh.visible = next;
         cloudsMesh.visible = next && hasRadarTiles;
         weatherMarkersGroup.visible = next;
         windStreamGroup.visible = next;
@@ -1102,6 +1122,7 @@ export default function Globo3D({
     globeGroup.add(globoPoliticoMesh);
 
     if (initialGeo) {
+      staticCloudsMesh.visible = false;
       cloudsMesh.visible = false;
       weatherMarkersGroup.visible = false;
       windStreamGroup.visible = false;
@@ -1169,6 +1190,7 @@ export default function Globo3D({
           globoMesh.visible = !nextActive;
           atmosMesh.visible = !nextActive;
           if (nextActive) {
+            staticCloudsMesh.visible = false;
             cloudsMesh.visible = false;
             weatherMarkersGroup.visible = false;
             windStreamGroup.visible = false;
@@ -1179,6 +1201,7 @@ export default function Globo3D({
             spaceAmbient.intensity = 0.85;
             cyanRimLight.intensity = 0.15;
           } else {
+            staticCloudsMesh.visible = weatherEnabled;
             cloudsMesh.visible = weatherEnabled && hasRadarTiles;
             weatherMarkersGroup.visible = weatherEnabled;
             windStreamGroup.visible = weatherEnabled;
@@ -1285,7 +1308,7 @@ export default function Globo3D({
       const orbitMat = new THREE.LineBasicMaterial({
         color: new THREE.Color(sat.color),
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.04,
       });
       const orbitLine = new THREE.LineLoop(orbitGeo, orbitMat);
       orbitLine.visible = false;
@@ -1300,7 +1323,7 @@ export default function Globo3D({
       const nadirMat = new THREE.LineBasicMaterial({
         color: new THREE.Color(sat.color),
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.45,
       });
       const nadirLine = new THREE.Line(nadirGeo, nadirMat);
       nadirLine.visible = false;
@@ -2462,8 +2485,12 @@ export default function Globo3D({
 
       // Dissolvenza morbida del radar allo zoom ravvicinato per evitare blocchi pixelati giganti
       const radarZoomFade = THREE.MathUtils.clamp((currentCameraDist - 85) / 35, 0.14, 1.0);
-      if (weatherEnabled && !isPoliticalActiveRef.current && hasRadarTiles) {
-        cloudsMat.opacity = 0.72 * radarZoomFade;
+      if (weatherEnabled && !isPoliticalActiveRef.current) {
+        staticCloudsMesh.rotation.y += 0.00018;
+        staticCloudsMat.opacity = 0.42 * (0.45 + 0.55 * radarZoomFade);
+        if (hasRadarTiles) {
+          cloudsMat.opacity = 0.72 * radarZoomFade;
+        }
       }
 
       // Lo strato radar reale RainViewer resta ancorato alle coordinate geografiche di globeGroup
@@ -2583,7 +2610,7 @@ export default function Globo3D({
         sat.craftGroup.visible = true;
         if (sat.orbitLine) {
           sat.orbitLine.visible = true;
-          sat.orbitLine.material.opacity = selectedSatelliteIdRef.current === sat.id ? 0.72 : 0.22;
+          sat.orbitLine.material.opacity = selectedSatelliteIdRef.current === sat.id ? 0.65 : 0.04;
           if (isLive && nowDate.getTime() - (sat.lastOrbitSyncMs || 0) > 60000) {
             rebuildSatelliteOrbitGeometry(sat, nowDate);
           } else if (!isLive) {
@@ -2773,6 +2800,9 @@ export default function Globo3D({
       globoPoliticoGeo.dispose();
       globoPoliticoMat.dispose();
       politicalTexture.dispose();
+      staticCloudsGeo.dispose();
+      staticCloudsMat.dispose();
+      staticCloudsTexture.dispose();
       cloudsGeo.dispose();
       cloudsMat.dispose();
       radarTexture.dispose();
