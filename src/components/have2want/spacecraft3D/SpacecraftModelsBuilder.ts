@@ -259,11 +259,19 @@ export function createCraftBadge(
       ctx.strokeRect(x, y, w, h);
     }
 
-    // Nome Canale HAVE2WANT (grande e immediato anche su mobile)
+    // Nome Canale HAVE2WANT (auto-ridimensionato proporzionalmente per non schiacciare né tagliare i nomi lunghi)
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 60px "Inter", -apple-system, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`${icon} ${h2wName.toUpperCase()}`, 384, 96, 700);
+    const titleText = `${icon} ${h2wName.toUpperCase()}`;
+    let titleFontPx = 54;
+    ctx.font = `900 ${titleFontPx}px "Inter", -apple-system, sans-serif`;
+    if (typeof ctx.measureText === 'function') {
+      while (titleFontPx > 26 && ctx.measureText(titleText).width > 700) {
+        titleFontPx -= 2;
+        ctx.font = `900 ${titleFontPx}px "Inter", -apple-system, sans-serif`;
+      }
+    }
+    ctx.fillText(titleText, 384, 96, 700);
 
     // Codice identificativo orbitale / missione
     ctx.fillStyle = colorHex;
@@ -281,10 +289,10 @@ export function createCraftBadge(
   });
   const sprite = new THREE.Sprite(mat);
   // Posizionato radialmente sopra il satellite (+Y = lontano dalla superficie terrestre)
-  sprite.position.set(0, 13.8, 0);
-  sprite.scale.set(20.5, 5.6, 1);
+  sprite.position.set(0, 14.5, 0);
+  sprite.scale.set(24.5, 6.8, 1);
   sprite.renderOrder = 30;
-  sprite.userData = { baseLocalY: 13.8 };
+  sprite.userData = { baseLocalY: 14.5 };
   return sprite;
 }
 
@@ -295,10 +303,10 @@ export function buildEngineeredSpacecraft(
   _textureLoader?: any
 ): SpacecraftBuildResult {
   const craftGroup = new THREE.Group();
-  // Contenitore interno ingrandito (2.35x) così il veicolo è ben visibile su mobile/desktop
+  // Contenitore interno ingrandito (2.65x) così il veicolo è ben visibile su mobile/desktop
   // mantenendo craftGroup.scale = 0.50 per compatibilità orbitale
   const group = new THREE.Group();
-  group.scale.set(2.35, 2.35, 2.35);
+  group.scale.set(2.65, 2.65, 2.65);
   craftGroup.add(group);
   const clickables: THREE.Object3D[] = [];
   const {

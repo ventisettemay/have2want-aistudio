@@ -610,7 +610,7 @@ export default function Globo3D({
       opacity: 0.96,
     });
     const sprite = new THREE.Sprite(spriteMat);
-    sprite.scale.set(5.2, 1.3, 1);
+    sprite.scale.set(6.4, 1.6, 1);
     sprite.userData = {
       isWeatherMarker: true,
       weather: snap,
@@ -966,16 +966,61 @@ export default function Globo3D({
     let latestSatelliteFrame = null;
     let timelineFramesCache = [];
 
-    // Strato nuvoloso atmosferico di base sempre visibile (anche se RainViewer non risponde)
+    // Strato nuvoloso atmosferico morbido e privo di artefatti/quadratini (5-tap blur + soglia smoothstep)
     const staticCloudsTexture = textureLoader.load('/textures/earth_clouds_1024.png');
     staticCloudsTexture.colorSpace = THREE.SRGBColorSpace;
+    staticCloudsTexture.minFilter = THREE.LinearFilter;
+    staticCloudsTexture.magFilter = THREE.LinearFilter;
+    staticCloudsTexture.anisotropy = maxAnisotropy;
     const staticCloudsGeo = new THREE.SphereGeometry(raggioGlobo + 0.48, 64, 48);
-    const staticCloudsMat = new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      alphaMap: staticCloudsTexture,
+    const staticCloudsMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uCloudTexture: { value: staticCloudsTexture },
+        uSunDirection: { value: sunNormalizedDir },
+        uOpacity: { value: initialGeo ? 0.0 : 0.46 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vWorldNormal;
+        void main() {
+          vUv = uv;
+          vWorldNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        precision highp float;
+        uniform sampler2D uCloudTexture;
+        uniform vec3 uSunDirection;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        varying vec3 vWorldNormal;
+
+        void main() {
+          vec2 texel = vec2(1.0 / 1024.0, 1.0 / 512.0) * 2.4;
+          float c0 = texture2D(uCloudTexture, vUv).r;
+          float c1 = texture2D(uCloudTexture, vUv + vec2(texel.x, 0.0)).r;
+          float c2 = texture2D(uCloudTexture, vUv - vec2(texel.x, 0.0)).r;
+          float c3 = texture2D(uCloudTexture, vUv + vec2(0.0, texel.y)).r;
+          float c4 = texture2D(uCloudTexture, vUv - vec2(0.0, texel.y)).r;
+          float c5 = texture2D(uCloudTexture, vUv + vec2(texel.x, texel.y)).r;
+          float c6 = texture2D(uCloudTexture, vUv + vec2(-texel.x, texel.y)).r;
+          float c7 = texture2D(uCloudTexture, vUv + vec2(texel.x, -texel.y)).r;
+          float c8 = texture2D(uCloudTexture, vUv + vec2(-texel.x, -texel.y)).r;
+          float avgCloud = (c0 * 4.0 + (c1 + c2 + c3 + c4) * 2.0 + (c5 + c6 + c7 + c8)) / 16.0;
+
+          // Elimina al 100% ogni quadratino/artefatto di compressione della texture (< 0.42 -> trasparente)
+          float cloudAlpha = smoothstep(0.42, 0.92, avgCloud);
+          if (cloudAlpha < 0.01) discard;
+
+          float sunDot = dot(normalize(vWorldNormal), uSunDirection);
+          float dayLight = mix(0.30, 1.0, smoothstep(-0.22, 0.30, sunDot));
+          vec3 cloudColor = mix(vec3(0.55, 0.68, 0.88), vec3(0.97, 0.99, 1.0), dayLight);
+
+          gl_FragColor = vec4(cloudColor, cloudAlpha * uOpacity);
+        }
+      `,
       transparent: true,
-      opacity: 0.42,
-      blending: THREE.NormalBlending,
       depthWrite: false,
     });
     const staticCloudsMesh = new THREE.Mesh(staticCloudsGeo, staticCloudsMat);
@@ -2487,7 +2532,12 @@ export default function Globo3D({
       const radarZoomFade = THREE.MathUtils.clamp((currentCameraDist - 85) / 35, 0.14, 1.0);
       if (weatherEnabled && !isPoliticalActiveRef.current) {
         staticCloudsMesh.rotation.y += 0.00018;
-        staticCloudsMat.opacity = 0.42 * (0.45 + 0.55 * radarZoomFade);
+        if (staticCloudsMat.uniforms?.uSunDirection) {
+          staticCloudsMat.uniforms.uSunDirection.value.copy(liveSunDir);
+        }
+        if (staticCloudsMat.uniforms?.uOpacity) {
+          staticCloudsMat.uniforms.uOpacity.value = 0.48 * (0.45 + 0.55 * radarZoomFade);
+        }
         if (hasRadarTiles) {
           cloudsMat.opacity = 0.72 * radarZoomFade;
         }
