@@ -1,0 +1,422 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid is string && request.auth.uid.size() > 0;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Verifica che l'utente sia partecipante di una chat
+    function isChatParticipant(chatId) {
+      return isSignedIn() && (
+        request.auth.uid == get(/databases/$(database)/documents/chats/$(chatId)).data.participant1Uid
+        || request.auth.uid == get(/databases/$(database)/documents/chats/$(chatId)).data.participant2Uid
+      );
+    }
+
+    // Verifica che l'utente sia partecipante di una chiamata WebRTC
+    function isCallParticipant(callId) {
+      return isSignedIn() && (
+        request.auth.uid == get(/databases/$(database)/documents/calls/$(callId)).data.callerUid
+        || request.auth.uid == get(/databases/$(database)/documents/calls/$(callId)).data.calleeUid
+      );
+    }
+
+    function isValidListing(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'title'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 4000))
+        && (!data.keys().hasAny(['status']) || (data.status is string && data.status.size() <= 32))
+        && (!data.keys().hasAny(['handshakeBuyerUid']) || (data.handshakeBuyerUid is string && data.handshakeBuyerUid.size() >= 1 && data.handshakeBuyerUid.size() <= 128));
+    }
+
+    // Proposta di Stretta di Mano P2P: solo utenti non-owner su annuncio 'active' possono prenotarsi come handshakeBuyerUid
+    function isHandshakeProposalAction() {
+      return existing().ownerUid != request.auth.uid
+        && (!existing().keys().hasAny(['status']) || existing().status == 'active')
+        && (!existing().keys().hasAny(['handshakeBuyerUid']))
+        && incoming().status == 'pending'
+        && incoming().handshakeBuyerUid == request.auth.uid
+        && (!incoming().keys().hasAny(['handshake_confirmed']) || incoming().handshake_confirmed == false)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id
+        && incoming().title == existing().title
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'handshakeBuyerUid',
+          'handshake_confirmed',
+          'handshake_timestamp',
+          'updatedAt',
+          'serverTimestamp'
+        ]);
+    }
+
+    // Completamento Stretta di Mano: consentito SOLO al proprietario oppure alla controparte già vincolata (pending + handshakeBuyerUid == request.auth.uid)
+    function isHandshakeCompletionAction() {
+      return (!existing().keys().hasAny(['status']) || existing().status != 'completed')
+        && incoming().status == 'completed'
+        && incoming().handshake_confirmed == true
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id
+        && incoming().title == existing().title
+        && (
+          existing().ownerUid == request.auth.uid
+          || (
+            existing().get('status', 'active') == 'pending'
+            && existing().keys().hasAny(['handshakeBuyerUid'])
+            && existing().handshakeBuyerUid == request.auth.uid
+            && incoming().get('handshakeBuyerUid', existing().handshakeBuyerUid) == existing().handshakeBuyerUid
+          )
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'handshake_confirmed',
+          'status',
+          'handshake_timestamp',
+          'updatedAt',
+          'serverTimestamp'
+        ]);
+    }
+
+    function isValidShop(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'name'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && (!data.keys().hasAny(['city']) || (data.city is string && data.city.size() <= 120))
+        && (!data.keys().hasAny(['category']) || (data.category is string && data.category.size() <= 100));
+    }
+
+    function isValidInitialWallet(data, walletId) {
+      return data.keys().hasAll([
+          'walletId',
+          'pointsBalance',
+          'totalPointsEarned',
+          'pioneerUsername'
+        ])
+        && data.keys().hasOnly([
+          'walletId',
+          'pointsBalance',
+          'totalPointsEarned',
+          'merchantPiBalance',
+          'pioneerUsername',
+          'pioneerWalletAddress',
+          'adStreamEnabled',
+          'adCompletedStreak',
+          'history',
+          'updatedAt',
+          'serverTimestamp'
+        ])
+        && data.walletId == walletId
+        // Nessuna creazione arbitraria di saldo dal client: solo bonus iniziale fisso (120 punti) o 0
+        && data.pointsBalance is number
+        && (data.pointsBalance == 120 || data.pointsBalance == 0)
+        && data.totalPointsEarned is number
+        && data.totalPointsEarned == data.pointsBalance
+        && (!data.keys().hasAny(['merchantPiBalance']) || (data.merchantPiBalance is number && data.merchantPiBalance == 0))
+        && data.pioneerUsername is string && data.pioneerUsername.size() >= 1 && data.pioneerUsername.size() <= 120
+        && (!data.keys().hasAny(['pioneerWalletAddress']) || (data.pioneerWalletAddress is string && data.pioneerWalletAddress.size() <= 128))
+        && (!data.keys().hasAny(['adStreamEnabled']) || data.adStreamEnabled is bool)
+        && (!data.keys().hasAny(['adCompletedStreak']) || (data.adCompletedStreak is number && data.adCompletedStreak == 0))
+        && (!data.keys().hasAny(['history']) || (data.history is list && data.history.size() <= 5));
+    }
+
+    function isValidWalletProfileUpdate() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+          'pioneerUsername',
+          'pioneerWalletAddress',
+          'adStreamEnabled',
+          'updatedAt',
+          'serverTimestamp'
+        ])
+        // Protezione rigorosa anti-manomissione saldi dal client SDK
+        && incoming().walletId == existing().walletId
+        && incoming().pointsBalance == existing().pointsBalance
+        && incoming().totalPointsEarned == existing().totalPointsEarned
+        && incoming().get('merchantPiBalance', 0) == existing().get('merchantPiBalance', 0)
+        && incoming().get('history', []) == existing().get('history', [])
+        && incoming().pioneerUsername is string && incoming().pioneerUsername.size() >= 1 && incoming().pioneerUsername.size() <= 120
+        && (!incoming().keys().hasAny(['pioneerWalletAddress']) || (incoming().pioneerWalletAddress is string && incoming().pioneerWalletAddress.size() <= 128))
+        && (!incoming().keys().hasAny(['adStreamEnabled']) || incoming().adStreamEnabled is bool);
+    }
+
+    match /listings/{listingId} {
+      // Lettura pubblica del catalogo annunci per mappa e feed
+      allow get, list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(listingId)
+        && isValidListing(incoming())
+        && incoming().id == listingId
+        && incoming().ownerUid == request.auth.uid
+        && (!incoming().keys().hasAny(['status']) || incoming().status == 'active')
+        && (!incoming().keys().hasAny(['handshake_confirmed']) || incoming().handshake_confirmed == false);
+
+      allow update: if isSignedIn()
+        && isValidId(listingId)
+        && isValidListing(incoming())
+        && incoming().id == listingId
+        && existing().get('status', 'active') != 'completed'
+        && (
+          (existing().ownerUid == request.auth.uid && incoming().ownerUid == existing().ownerUid)
+          || isHandshakeProposalAction()
+          || isHandshakeCompletionAction()
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(listingId)
+        && existing().ownerUid == request.auth.uid;
+
+      // Sotto-collezione Stretta di Mano protetta da Master Gate sul documento padre
+      match /handshakes/{handshakeId} {
+        function parentListing() {
+          return get(/databases/$(database)/documents/listings/$(listingId)).data;
+        }
+
+        allow get, list: if isSignedIn()
+          && isValidId(listingId)
+          && isValidId(handshakeId)
+          && (
+            resource.data.proposerUid == request.auth.uid
+            || resource.data.ownerUid == request.auth.uid
+            || parentListing().ownerUid == request.auth.uid
+          );
+
+        allow create: if isSignedIn()
+          && isValidId(listingId)
+          && isValidId(handshakeId)
+          && incoming().id == handshakeId
+          && incoming().listingId == listingId
+          && incoming().proposerUid == request.auth.uid
+          && incoming().ownerUid == parentListing().ownerUid
+          && parentListing().ownerUid != request.auth.uid
+          && parentListing().get('status', 'active') != 'completed'
+          && incoming().status == 'pending';
+
+        allow update: if isSignedIn()
+          && isValidId(listingId)
+          && isValidId(handshakeId)
+          && existing().proposerUid == incoming().proposerUid
+          && existing().ownerUid == incoming().ownerUid
+          && existing().listingId == incoming().listingId
+          && existing().status == 'pending'
+          && (incoming().status == 'confirmed' || incoming().status == 'cancelled')
+          && (
+            request.auth.uid == existing().ownerUid
+            || (incoming().status == 'cancelled' && request.auth.uid == existing().proposerUid)
+          );
+
+        allow delete: if false;
+      }
+    }
+
+    match /shops/{shopId} {
+      // Lettura pubblica pin esercenti e verifica cap territoriale
+      allow get, list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(shopId)
+        && isValidShop(incoming())
+        && incoming().id == shopId
+        && incoming().ownerUid == request.auth.uid;
+
+      allow update: if isSignedIn()
+        && isValidId(shopId)
+        && isValidShop(incoming())
+        && incoming().id == shopId
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid;
+
+      allow delete: if isSignedIn()
+        && isValidId(shopId)
+        && existing().ownerUid == request.auth.uid;
+    }
+
+    match /wallets/{walletId} {
+      // Nessuna enumerazione o lettura cross-utente dei wallet
+      allow list: if false;
+
+      allow get: if isSignedIn()
+        && isValidId(walletId)
+        && request.auth.uid == walletId;
+
+      allow create: if isSignedIn()
+        && isValidId(walletId)
+        && request.auth.uid == walletId
+        && isValidInitialWallet(incoming(), walletId);
+
+      allow update: if isSignedIn()
+        && isValidId(walletId)
+        && request.auth.uid == walletId
+        && isValidWalletProfileUpdate();
+
+      allow delete: if false;
+    }
+
+    // Guide comunitarie Conoscenze & Mestieri / Salvavatutto
+    match /guides/{guideId} {
+      allow get, list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(guideId)
+        && incoming().id == guideId
+        && incoming().authorUid == request.auth.uid
+        && incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 200
+        && incoming().content is string && incoming().content.size() >= 1 && incoming().content.size() <= 12000
+        && (!incoming().keys().hasAny(['category']) || (incoming().category is string && incoming().category.size() <= 100))
+        && (!incoming().keys().hasAny(['steps']) || (incoming().steps is list && incoming().steps.size() >= 1 && incoming().steps.size() <= 50))
+        && (!incoming().keys().hasAny(['tags']) || (incoming().tags is list && incoming().tags.size() <= 20))
+        && (!incoming().keys().hasAny(['author']) || (incoming().author is string && incoming().author.size() >= 1 && incoming().author.size() <= 120))
+        && (!incoming().keys().hasAny(['upvotes']) || (incoming().upvotes is number && incoming().upvotes == 1))
+        && (!incoming().keys().hasAny(['readTimeMin']) || (incoming().readTimeMin is number && incoming().readTimeMin >= 1 && incoming().readTimeMin <= 60))
+        && (!incoming().keys().hasAny(['lastUpdated']) || incoming().lastUpdated is string);
+
+      allow update: if isSignedIn()
+        && isValidId(guideId)
+        && (
+          (existing().authorUid == request.auth.uid
+           && incoming().authorUid == existing().authorUid
+           && incoming().id == existing().id
+           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'steps', 'tags', 'author', 'readTimeMin', 'lastUpdated']))
+          ||
+          (existing().authorUid != request.auth.uid
+           && incoming().diff(existing()).affectedKeys().hasOnly(['upvotes'])
+           && incoming().upvotes is number
+           && existing().upvotes is number
+           && incoming().upvotes == existing().upvotes + 1)
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(guideId)
+        && existing().authorUid == request.auth.uid;
+    }
+
+    // Segnalazioni di abuso (creazione da parte di utenti autenticati, lettura solo propria)
+    match /abuse_reports/{reportId} {
+      allow get: if isSignedIn() && existing().reporterUid == request.auth.uid;
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(reportId)
+        && incoming().id == reportId
+        && incoming().reporterUid == request.auth.uid
+        && incoming().listingId is string && incoming().listingId.size() >= 1 && incoming().listingId.size() <= 128
+        && incoming().reason is string && incoming().reason.size() >= 3 && incoming().reason.size() <= 1000;
+
+      allow update, delete: if false;
+    }
+
+    // Chat P2P: una chat per coppia di utenti, messaggi in sotto-collezione
+    match /chats/{chatId} {
+      allow get: if isChatParticipant(chatId);
+      allow list: if isSignedIn() && (
+        resource.data.participant1Uid == request.auth.uid
+        || resource.data.participant2Uid == request.auth.uid
+      );
+
+      allow create: if isSignedIn()
+        && isValidId(chatId)
+        && incoming().id == chatId
+        && incoming().participant1Uid == request.auth.uid
+        && incoming().participant2Uid is string && incoming().participant2Uid.size() >= 1 && incoming().participant2Uid.size() <= 128
+        && incoming().participant1Uid != incoming().participant2Uid
+        && incoming().createdAt is timestamp
+        && incoming().lastMessageAt is timestamp
+        && incoming().lastMessagePreview is string && incoming().lastMessagePreview.size() <= 200
+        && (!incoming().keys().hasAny(['listingId']) || (incoming().listingId is string && incoming().listingId.size() >= 1 && incoming().listingId.size() <= 128));
+
+      allow update: if isChatParticipant(chatId)
+        && incoming().participant1Uid == existing().participant1Uid
+        && incoming().participant2Uid == existing().participant2Uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageAt', 'lastMessagePreview', 'unreadCount']);
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get, list: if isChatParticipant(chatId);
+
+        allow create: if isChatParticipant(chatId)
+          && isValidId(messageId)
+          && incoming().id == messageId
+          && incoming().chatId == chatId
+          && incoming().senderUid == request.auth.uid
+          && incoming().content is string && incoming().content.size() >= 1 && incoming().content.size() <= 4000
+          && incoming().type in ['text', 'voice', 'system']
+          && incoming().timestamp is timestamp
+          && (!incoming().keys().hasAny(['voiceNoteUrl', 'voiceDurationSec']) || (
+              incoming().voiceNoteUrl is string && incoming().voiceNoteUrl.size() <= 512
+              && incoming().voiceDurationSec is number && incoming().voiceDurationSec >= 1 && incoming().voiceDurationSec <= 300
+          ));
+
+        allow update, delete: if false;
+      }
+    }
+
+    // WebRTC Signaling per videochiamate
+    match /calls/{callId} {
+      allow get: if isCallParticipant(callId);
+      allow list: if isSignedIn() && (
+        resource.data.callerUid == request.auth.uid
+        || resource.data.calleeUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn()
+        && isValidId(callId)
+        && incoming().id == callId
+        && incoming().callerUid == request.auth.uid
+        && incoming().calleeUid is string && incoming().calleeUid.size() >= 1 && incoming().calleeUid.size() <= 128
+        && incoming().callerUid != incoming().calleeUid
+        && incoming().status in ['ringing', 'connected', 'ended', 'rejected', 'missed']
+        && incoming().createdAt is timestamp
+        && (!incoming().keys().hasAny(['listingId']) || (incoming().listingId is string && incoming().listingId.size() >= 1 && incoming().listingId.size() <= 128));
+
+      allow update: if isCallParticipant(callId)
+        && incoming().callerUid == existing().callerUid
+        && incoming().calleeUid == existing().calleeUid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endedAt', 'durationSec']);
+
+      allow delete: if false;
+
+      match /signaling/{signalId} {
+        allow get, list: if isCallParticipant(callId);
+
+        allow create: if isCallParticipant(callId)
+          && isValidId(signalId)
+          && incoming().id == signalId
+          && incoming().callId == callId
+          && incoming().senderUid == request.auth.uid
+          && incoming().type in ['offer', 'answer', 'ice-candidate']
+          && incoming().payload is map
+          && incoming().timestamp is timestamp;
+
+        allow update, delete: if false;
+      }
+    }
+
+    // Collezioni riservate esclusivamente a backend/Worker tramite Service Account
+    match /pi_idempotency/{keyHash} {
+      allow read, write: if false;
+    }
+
+    match /pi_payments/{paymentId} {
+      allow read, write: if false;
+    }
+  }
+}
