@@ -167,7 +167,7 @@ describe('Zero-Cost Client Services & 11 Confirmed Satellites Suite', () => {
         ],
       })
     );
-    expect(html).toContain('Radar Prossimità');
+    expect(html).toContain('Annunci in questa zona');
     expect(html).toContain('Bici da Corsa');
     expect(html).toContain('Forno Piazza Navona');
     expect(html).not.toContain('Trattore Lontano');

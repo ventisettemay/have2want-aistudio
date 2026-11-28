@@ -17,6 +17,8 @@ export default function BusinessSponsorModal({
   isOpen = false,
   onClose = () => {},
   onAddSponsoredBusiness = () => {},
+  onOpenCreativeStudio = null,
+  attachedCommercialBanner = null,
   currentLocation = { lat: 0, lng: 0, city: '', region: '', countryCode: '' }
 }) {
   const [name, setName] = useState('');
@@ -26,6 +28,8 @@ export default function BusinessSponsorModal({
   const [region, setRegion] = useState(currentLocation.region || '');
   const [description, setDescription] = useState('');
   const [promo, setPromo] = useState('');
+  const [flyerUrl, setFlyerUrl] = useState('');
+  const [videoAdUrl, setVideoAdUrl] = useState('');
   const [phone, setPhone] = useState('');
   const [hours, setHours] = useState('Lun-Sab: 09:00 - 19:30');
   const [piAccepted, setPiAccepted] = useState(true);
@@ -49,7 +53,10 @@ export default function BusinessSponsorModal({
     if (currentLocation?.region) {
       setRegion(currentLocation.region);
     }
-  }, [isOpen, currentLocation?.countryCode, currentLocation?.city, currentLocation?.region]);
+    if (attachedCommercialBanner?.mediaUrl) {
+      setFlyerUrl(attachedCommercialBanner.mediaUrl);
+    }
+  }, [isOpen, currentLocation?.countryCode, currentLocation?.city, currentLocation?.region, attachedCommercialBanner?.mediaUrl]);
 
   const pricing = getCountryAdPricingByType(countryCode, adType, durationTier, launchCoeff);
   const selectedMethodMeta = CRYPTO_PAYMENT_METHODS_META[paymentMethod] || CRYPTO_PAYMENT_METHODS_META.PI_SDK;
@@ -158,6 +165,8 @@ export default function BusinessSponsorModal({
         piAccepted: effectivePi,
         hasAd: effectiveAd,
         isAd: effectiveAd,
+        flyerUrl: flyerUrl.trim() || undefined,
+        videoAdUrl: videoAdUrl.trim() || undefined,
         p2pDirectWallet: effectivePi,
         durationDays: pricing.durationDays,
         durationLabel: pricing.durationLabel,
@@ -333,6 +342,43 @@ export default function BusinessSponsorModal({
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="Lun-Sab 09:00-19:30 • +39 ..."
                 className="w-full px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-white focus:outline-none focus:border-[#00ff66]"
+              />
+            </div>
+          </div>
+
+          {/* Allegati Pubblicità H2W (Banner CreativeStudio + Spot Video Aziendale) */}
+          <div className="pt-2.5 border-t border-zinc-900 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="font-bold text-amber-300 uppercase tracking-wider text-[11px]">
+                Grafica / Spot Pubblicitario Attività (visibile su Pin &amp; Vetrine H2W)
+              </span>
+              {onOpenCreativeStudio && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenCreativeStudio();
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/60 text-amber-300 text-[11px] font-black cursor-pointer"
+                >
+                  🎨 Crea Banner / Volantino H2W
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input
+                type="url"
+                value={flyerUrl}
+                onChange={(e) => setFlyerUrl(e.target.value)}
+                placeholder="URL immagine/volantino attività (opzionale)"
+                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"
+              />
+              <input
+                type="url"
+                value={videoAdUrl}
+                onChange={(e) => setVideoAdUrl(e.target.value)}
+                placeholder="URL spot video attività H2W (opzionale)"
+                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"
               />
             </div>
           </div>

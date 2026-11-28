@@ -27,6 +27,7 @@ import {
   WORLD_COUNTRIES,
   WORLD_ATLAS_LOOKUP,
   findCountryByNameOrCode,
+  searchAnyWorldPlace,
   handleCountrySelection as selectAtlasCountryTarget,
   formatLocalPrice,
   isValidCoord,
@@ -299,6 +300,10 @@ export default function MapView3DContainer({
   openPiHubTrigger = 0,
   openAdModalTrigger = 0,
   openVoiceChatTrigger = 0,
+  openCreativeStudioTrigger = 0,
+  openVideoCreatorTrigger = 0,
+  openZoneListingsTrigger = 0,
+  savedUserCity = '',
   onResetToWorld,
   isDiscreetMode = false,
   onToggleDiscreetMode,
@@ -385,12 +390,14 @@ export default function MapView3DContainer({
     () => resolveCountryData(selectedCountryId)?.code || 'GLOBAL'
   );
 
-  const [creatorPromos, setCreatorPromos] = useState([]);
+  const [h2wCommercialAds, setH2wCommercialAds] = useState([]);
+  const [defianceCreatorVideos, setDefianceCreatorVideos] = useState([]);
+  const [zoneModalOverride, setZoneModalOverride] = useState(null);
 
   useEffect(() => {
     const unsubSync = subscribeSyncMessages('CREATOR_PROMO_PUBLISHED', (payload) => {
       if (payload && payload.mediaUrl) {
-        setCreatorPromos((prev) => [payload, ...prev.slice(0, 11)]);
+        setDefianceCreatorVideos((prev) => [payload, ...prev.slice(0, 11)]);
       }
     });
     const unsubscribe = subscribeToCloudShops((cloudShops) => {
@@ -472,6 +479,68 @@ export default function MapView3DContainer({
   useEffect(() => {
     if (openVoiceChatTrigger > 0) setIsVoiceChatOpen(true);
   }, [openVoiceChatTrigger]);
+
+  useEffect(() => {
+    if (openCreativeStudioTrigger > 0) setShowCreativeStudio(true);
+  }, [openCreativeStudioTrigger]);
+
+  useEffect(() => {
+    if (openVideoCreatorTrigger > 0) setShowVideoCreator(true);
+  }, [openVideoCreatorTrigger]);
+
+  useEffect(() => {
+    if (openZoneListingsTrigger <= 0) return;
+    const openForResolvedZone = async () => {
+      if (isValidCoord(targetCoords?.lat, targetCoords?.lng) && !(targetCoords.lat === 0 && targetCoords.lng === 0)) {
+        setZoneModalOverride({
+          lat: targetCoords.lat,
+          lng: targetCoords.lng,
+          label: selectedCountry?.name || savedUserCity || 'Zona Selezionata',
+        });
+        setIsRadarModalOpen(true);
+        return;
+      }
+      if (selectedCountry && isValidCoord(selectedCountry.lat, selectedCountry.lng)) {
+        setZoneModalOverride({
+          lat: selectedCountry.lat,
+          lng: selectedCountry.lng,
+          label: selectedCountry.name,
+        });
+        setIsRadarModalOpen(true);
+        return;
+      }
+      if (savedUserCity && savedUserCity.trim().length >= 2) {
+        const directMatch = findCountryByNameOrCode(savedUserCity.trim());
+        if (directMatch && isValidCoord(directMatch.lat, directMatch.lng)) {
+          setZoneModalOverride({
+            lat: directMatch.lat,
+            lng: directMatch.lng,
+            label: savedUserCity.trim(),
+          });
+          setIsRadarModalOpen(true);
+          return;
+        }
+        try {
+          const hits = await searchAnyWorldPlace(savedUserCity.trim());
+          const firstHit = hits.find((h) => isValidCoord(h.lat, h.lng));
+          if (firstHit) {
+            setZoneModalOverride({
+              lat: firstHit.lat,
+              lng: firstHit.lng,
+              label: firstHit.name || savedUserCity.trim(),
+            });
+            setIsRadarModalOpen(true);
+            return;
+          }
+        } catch {
+          // ignore network lookup error
+        }
+      }
+      setZoneModalOverride(null);
+      setIsRadarModalOpen(true);
+    };
+    openForResolvedZone();
+  }, [openZoneListingsTrigger]);
 
   const prevSatelliteChannelRef = useRef(activeSatelliteChannel);
   useEffect(() => {
@@ -1032,6 +1101,10 @@ export default function MapView3DContainer({
             sponsoredBusinesses={sponsoredBusinesses}
             onOpenVoiceChat={handleOpenVoiceChatForStore}
             onSelectExternalPlace={(place) => setSelectedExternalPlace(place)}
+            onOpenZoneAnnouncements={() => {
+              setZoneModalOverride(null);
+              setIsRadarModalOpen(true);
+            }}
           />
         )}
       </div>
@@ -1260,10 +1333,12 @@ export default function MapView3DContainer({
           }
         }}
         onAddSponsoredBusiness={handleAddSponsoredBusiness}
+        onOpenCreativeStudio={() => setShowCreativeStudio(true)}
+        attachedCommercialBanner={h2wCommercialAds[0] || null}
         currentLocation={{
           lat: targetCoords?.lat ?? selectedCountry?.lat,
           lng: targetCoords?.lng ?? selectedCountry?.lng,
-          city: selectedCountry?.name || '',
+          city: selectedCountry?.name || savedUserCity || '',
           region: selectedCountry?.name || '',
           countryCode: selectedCountry?.code || '',
         }}
@@ -1342,7 +1417,7 @@ export default function MapView3DContainer({
         }}
       />
 
-      {/* 🏪 MODALE COMMERCIANTI & PUBBLICA STORE (Collegato a PUBLISH_STORE_SAT e Pin 3D) */}
+      {/* 🏪 MODALE COMMERCIANTI & PUBBLICA STORE (Collegato a PUBLISH_STORE_SAT e Pin 3D H2W) */}
       {(activeSatellite === 'PUBLISH_STORE' || activeSatellite === 'BUSINESS_ADS' || Boolean(selectedMerchantModal)) && (
         <MerchantDetailModal
           isOpen={true}
@@ -1357,9 +1432,14 @@ export default function MapView3DContainer({
             selectedMerchantModal
               ? {
                   ...selectedMerchantModal,
-                  creatorVideoUrl:
-                    selectedMerchantModal.creatorVideoUrl ||
-                    creatorPromos.find((p) => p.placement === 'PIN' || p.placement === 'BANNER')?.mediaUrl,
+                  flyerUrl:
+                    selectedMerchantModal.flyerUrl ||
+                    (selectedMerchantModal.hasAd || selectedMerchantModal.isAd
+                      ? h2wCommercialAds.find((ad) => ad.merchantId === selectedMerchantModal.id || ad.placement === 'BANNER')?.mediaUrl
+                      : h2wCommercialAds.find((ad) => ad.merchantId === selectedMerchantModal.id)?.mediaUrl),
+                  videoAdUrl:
+                    selectedMerchantModal.videoAdUrl ||
+                    h2wCommercialAds.find((ad) => ad.merchantId === selectedMerchantModal.id && ad.videoUrl)?.videoUrl,
                 }
               : null
           }
@@ -1484,21 +1564,18 @@ export default function MapView3DContainer({
           isOpen={true}
           onClose={handleCloseSatelliteModal}
           currentCountryCode={selectedCountry?.code || 'IT'}
-          onOpenBusinessSponsor={() => {
-            handleCloseSatelliteModal();
-            setIsAdModalOpen(true);
-          }}
+          initialSection={defianceCreatorVideos.length > 0 ? 'VIDEO' : 'CREATOR'}
+          externalCreatorVideos={defianceCreatorVideos}
           onOpenVideoCreator={() => {
             handleCloseSatelliteModal();
             setShowVideoCreator(true);
           }}
-          onOpenCreativeStudio={() => {
-            handleCloseSatelliteModal();
-            setShowCreativeStudio(true);
-          }}
           onPublishCreatorPromo={(promo) => {
             if (promo?.mediaUrl) {
-              setCreatorPromos((prev) => [promo, ...prev.slice(0, 11)]);
+              setDefianceCreatorVideos((prev) => [
+                { id: promo.id, title: promo.title, mediaUrl: promo.mediaUrl, creator: '@creator_defiance' },
+                ...prev.slice(0, 11),
+              ]);
             }
           }}
         />
@@ -1510,10 +1587,12 @@ export default function MapView3DContainer({
           currentUserId={currentProfile?.id || 'current_user'}
           onExport={(res) => {
             if (res?.dataUrl) {
-              setCreatorPromos((prev) => [
-                { id: 'cs_' + Date.now(), title: 'Banner Creative Studio', mediaUrl: res.dataUrl, placement: 'BANNER' },
+              setH2wCommercialAds((prev) => [
+                { id: 'cs_' + Date.now(), title: 'Banner Pubblicità H2W', mediaUrl: res.dataUrl, placement: 'BANNER' },
                 ...prev.slice(0, 11),
               ]);
+              toast.success('🎨 Grafica Pubblicitaria H2W pronta! Collegala ora al tuo Pin o Vetrina su Have2Want.');
+              setIsAdModalOpen(true);
             }
             setShowCreativeStudio(false);
           }}
@@ -1526,10 +1605,19 @@ export default function MapView3DContainer({
           currentUserId={currentProfile?.id || 'current_user'}
           onExport={(res) => {
             if (res?.blobUrl) {
-              setCreatorPromos((prev) => [
-                { id: 'vc_' + Date.now(), title: 'Video Creator HD', mediaUrl: res.blobUrl, placement: 'PIN' },
+              setDefianceCreatorVideos((prev) => [
+                {
+                  id: 'vc_' + Date.now(),
+                  title: 'Video Creator Defiance',
+                  mediaUrl: res.blobUrl,
+                  creator: currentProfile?.username || '@creator_defiance',
+                  category: 'Video Creator & Musica',
+                },
                 ...prev.slice(0, 11),
               ]);
+              toast.success('🎬 Video pubblicato in Defiance Pulse!');
+              setActiveSatellite('DEFIANCE_PULSE');
+              if (onActiveSatelliteChannelChange) onActiveSatelliteChannelChange('DEFIANCE_PULSE');
             }
             setShowVideoCreator(false);
           }}
@@ -1538,12 +1626,15 @@ export default function MapView3DContainer({
       {isRadarModalOpen && (
         <RadarProximityModal
           isOpen={true}
-          onClose={() => setIsRadarModalOpen(false)}
+          onClose={() => {
+            setIsRadarModalOpen(false);
+            setZoneModalOverride(null);
+          }}
           listings={listings}
           businesses={sponsoredBusinesses}
-          centerLat={targetCoords?.lat ?? selectedCountry?.lat}
-          centerLng={targetCoords?.lng ?? selectedCountry?.lng}
-          territoryLabel={selectedCountry?.name || 'Area Selezionata'}
+          centerLat={zoneModalOverride?.lat ?? targetCoords?.lat ?? selectedCountry?.lat}
+          centerLng={zoneModalOverride?.lng ?? targetCoords?.lng ?? selectedCountry?.lng}
+          territoryLabel={zoneModalOverride?.label || selectedCountry?.name || savedUserCity || 'Area Selezionata'}
           onSelectListing={(item) => {
             setIsRadarModalOpen(false);
             handleBuildingSelect(item);

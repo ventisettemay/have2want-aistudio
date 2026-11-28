@@ -280,6 +280,7 @@ export default function Urbano3D({
   isFullscreen = false,
   onToggleFullscreen = null,
   activeChannel = null,
+  onOpenZoneAnnouncements = null,
 }) {
   const initialPlaceCoords = getInitialTargetCoords(placeData);
   const effectiveLat =
@@ -2621,6 +2622,20 @@ export default function Urbano3D({
         >
           <span>360°</span>
         </button>
+
+        {/* ANNUNCI IN QUESTA ZONA (ex Radar spostato dentro la vista del luogo scelto) */}
+        {onOpenZoneAnnouncements && (
+          <button
+            id="btn-urbano-zone-listings"
+            type="button"
+            onClick={onOpenZoneAnnouncements}
+            className="w-10 h-10 rounded-xl bg-slate-950/95 hover:bg-sky-950 text-sky-300 border border-sky-400/70 shadow-lg shadow-sky-500/20 flex flex-col items-center justify-center cursor-pointer transition-all active:scale-90 font-black text-[7px]"
+            title={`Annunci in questa zona (${selectedCity || countryName})`}
+          >
+            <MapPin className="w-4 h-4 text-sky-400" />
+            <span className="leading-none mt-0.5">ZONA</span>
+          </button>
+        )}
 
         {/* PULSANTE COMPATTO STRUMENTI SECONDARI (Inclinazione, DEM, FOTO3D, CAM, RADAR, Stili) */}
         <button

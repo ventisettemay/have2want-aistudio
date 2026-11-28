@@ -3005,20 +3005,6 @@ export default function Globo3D({
           </button>
         )}
 
-        {/* Controllo Flotta 10 Satelliti Spaziali & Preset */}
-        <button
-          id="btn-globe-satellites-fleet"
-          onClick={() => {
-            if (onOpenSatelliteRef.current) {
-              onOpenSatelliteRef.current("FLEET_CONTROLS");
-            }
-          }}
-          className="w-8 h-8 rounded-lg bg-zinc-950 hover:bg-emerald-500/20 text-emerald-400 hover:text-emerald-300 border border-zinc-800 hover:border-emerald-500 flex items-center justify-center text-sm transition-colors cursor-pointer active:scale-95 shadow-md shadow-emerald-500/10"
-          title="Centro Controllo Flotta Spaziale: Interruttori ON/OFF dei 10 Satelliti, 7 Preset & Dati di Volo"
-        >
-          <span>🛰️</span>
-        </button>
-
         {/* Vista Urbana 3D Edifici & Verifica Sponsor sul Posto */}
         <button
           id="btn-globe-to-urban-3d"

@@ -51,7 +51,7 @@ function createSolarCellCanvasTexture(): THREE.CanvasTexture | null {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  ctx.fillStyle = '#061126';
+  ctx.fillStyle = '#64748b';
   ctx.fillRect(0, 0, 512, 512);
 
   const cols = 8;
@@ -64,11 +64,11 @@ function createSolarCellCanvasTexture(): THREE.CanvasTexture | null {
       const x = c * cellW;
       const y = r * cellH;
 
-      ctx.fillStyle = '#0b2046';
+      ctx.fillStyle = '#cbd5e1';
       ctx.fillRect(x + 2, y + 2, cellW - 4, cellH - 4);
 
       if (typeof ctx.beginPath === 'function') {
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+        ctx.strokeStyle = 'rgba(71, 85, 105, 0.45)';
         ctx.lineWidth = 1;
         for (let l = 6; l < cellH - 4; l += 5) {
           ctx.beginPath();
@@ -77,7 +77,7 @@ function createSolarCellCanvasTexture(): THREE.CanvasTexture | null {
           ctx.stroke();
         }
 
-        ctx.strokeStyle = 'rgba(241, 245, 249, 0.85)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(x + cellW / 3, y + 2);
@@ -90,6 +90,7 @@ function createSolarCellCanvasTexture(): THREE.CanvasTexture | null {
   }
 
   const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   return texture;
@@ -205,6 +206,7 @@ export function createSharedAerospaceMaterials() {
     titaniumMat,
     carbonFiberMat,
     solarCellMat,
+    solarTexture,
     rescueRedMat,
     whiteRadiatorMat,
     dishMeshMat,
@@ -288,11 +290,11 @@ export function createCraftBadge(
     depthWrite: false,
   });
   const sprite = new THREE.Sprite(mat);
-  // Posizionato radialmente sopra il satellite (+Y = lontano dalla superficie terrestre)
-  sprite.position.set(0, 14.5, 0);
-  sprite.scale.set(24.5, 6.8, 1);
+  // Posizionato radialmente sopra il satellite ingrandito (+Y = lontano dalla superficie terrestre)
+  sprite.position.set(0, 21.5, 0);
+  sprite.scale.set(29.0, 8.0, 1);
   sprite.renderOrder = 30;
-  sprite.userData = { baseLocalY: 14.5 };
+  sprite.userData = { baseLocalY: 21.5 };
   return sprite;
 }
 
@@ -303,10 +305,10 @@ export function buildEngineeredSpacecraft(
   _textureLoader?: any
 ): SpacecraftBuildResult {
   const craftGroup = new THREE.Group();
-  // Contenitore interno ingrandito (2.65x) così il veicolo è ben visibile su mobile/desktop
+  // Contenitore interno ingrandito (4.2x) così veicoli e ali colorate risultano ben visibili sul Globo 3D
   // mantenendo craftGroup.scale = 0.50 per compatibilità orbitale
   const group = new THREE.Group();
-  group.scale.set(2.65, 2.65, 2.65);
+  group.scale.set(4.2, 4.2, 4.2);
   craftGroup.add(group);
   const clickables: THREE.Object3D[] = [];
   const {
@@ -314,7 +316,7 @@ export function buildEngineeredSpacecraft(
     silverFoilMat,
     titaniumMat,
     carbonFiberMat,
-    solarCellMat,
+    solarTexture,
     rescueRedMat,
     whiteRadiatorMat,
     dishMeshMat,
@@ -325,9 +327,21 @@ export function buildEngineeredSpacecraft(
   const neonEmissiveIntensity =
     lightMode === 'BRIGHT' ? 2.2 : lightMode === 'BLINKING' ? 1.5 : 0.35;
 
+  const satColorObj = new THREE.Color(sat.color);
+
+  // Materiale ali solari nel colore di riferimento del satellite (mantiene celle fotovoltaiche nitide)
+  const wingSolarMat = new THREE.MeshStandardMaterial({
+    color: satColorObj,
+    emissive: satColorObj,
+    emissiveIntensity: lightMode === 'BRIGHT' ? 0.52 : lightMode === 'BLINKING' ? 0.42 : 0.25,
+    metalness: 0.68,
+    roughness: 0.22,
+    ...(solarTexture ? { map: solarTexture } : {}),
+  });
+
   const neonMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(sat.color),
-    emissive: new THREE.Color(sat.color),
+    color: satColorObj,
+    emissive: satColorObj,
     emissiveIntensity: neonEmissiveIntensity,
     roughness: 0.1,
   });
@@ -365,11 +379,11 @@ export function buildEngineeredSpacecraft(
       group.add(liSensor);
       clickables.push(liSensor);
 
-      // Singola ala fotovoltaica asimmetrica a 6 segmenti (design MTG autentico)
+      // Singola ala fotovoltaica asimmetrica a 6 segmenti (design MTG autentico) nel colore METEO_SAT
       const yoke = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 2.6, 8), titaniumMat);
       yoke.rotation.z = Math.PI / 2;
       yoke.position.set(-2.8, 0, 0);
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(7.6, 3.2, 0.22), solarCellMat);
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(7.6, 3.2, 0.22), wingSolarMat);
       wing.position.set(-7.5, 0, 0);
       group.add(yoke, wing);
       clickables.push(wing);
@@ -378,7 +392,7 @@ export function buildEngineeredSpacecraft(
       const sailBoom = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 4.4, 8), titaniumMat);
       sailBoom.rotation.z = Math.PI / 2;
       sailBoom.position.set(3.8, 0, 0);
-      const sailFin = new THREE.Mesh(new THREE.ConeGeometry(0.7, 1.6, 4), goldFoilMat);
+      const sailFin = new THREE.Mesh(new THREE.ConeGeometry(0.7, 1.6, 4), wingSolarMat);
       sailFin.rotation.z = -Math.PI / 2;
       sailFin.position.set(6.2, 0, 0);
       group.add(sailBoom, sailFin);
@@ -417,11 +431,11 @@ export function buildEngineeredSpacecraft(
       group.add(msiHousing, msiBaffle, msiLens);
       clickables.push(msiHousing, msiBaffle, msiLens);
 
-      // Pannello solare articolato a 3 sezioni su un lato
+      // Pannello solare articolato a 3 sezioni nel colore KM0_SAT
       const solarArm = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 2.2, 8), titaniumMat);
       solarArm.rotation.z = Math.PI / 2;
       solarArm.position.set(-3.2, 0, 0);
-      const solarPanel = new THREE.Mesh(new THREE.BoxGeometry(6.4, 2.8, 0.2), solarCellMat);
+      const solarPanel = new THREE.Mesh(new THREE.BoxGeometry(6.4, 2.8, 0.2), wingSolarMat);
       solarPanel.position.set(-7.2, 0, 0);
       group.add(solarArm, solarPanel);
       clickables.push(solarPanel);
@@ -461,11 +475,11 @@ export function buildEngineeredSpacecraft(
       group.add(avionicsBus, lidarPod);
       clickables.push(avionicsBus, lidarPod);
 
-      // Pannelli solari gemelli
-      const wingL = new THREE.Mesh(new THREE.BoxGeometry(5.0, 2.6, 0.2), solarCellMat);
+      // Pannelli solari gemelli nel colore MAP_SAT
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(5.0, 2.6, 0.2), wingSolarMat);
       wingL.position.set(-4.9, 0, -1.3);
       wingL.rotation.y = 0.22;
-      const wingR = new THREE.Mesh(new THREE.BoxGeometry(5.0, 2.6, 0.2), solarCellMat);
+      const wingR = new THREE.Mesh(new THREE.BoxGeometry(5.0, 2.6, 0.2), wingSolarMat);
       wingR.position.set(4.9, 0, -1.3);
       wingR.rotation.y = -0.22;
       group.add(wingL, wingR);
@@ -511,10 +525,10 @@ export function buildEngineeredSpacecraft(
       group.add(dishL, dishR);
       clickables.push(dishL, dishR);
 
-      // Ali fotovoltaiche bilaterali
-      const wingL = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.4, 0.18), solarCellMat);
+      // Ali fotovoltaiche bilaterali nel colore PI_CHAT_SAT
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.4, 0.18), wingSolarMat);
       wingL.position.set(-5.6, 0, 0);
-      const wingR = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.4, 0.18), solarCellMat);
+      const wingR = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.4, 0.18), wingSolarMat);
       wingR.position.set(5.6, 0, 0);
       group.add(wingL, wingR);
       clickables.push(wingL, wingR);
@@ -543,10 +557,10 @@ export function buildEngineeredSpacecraft(
       group.add(boom, bigMeshDish);
       clickables.push(bigMeshDish);
 
-      // Ali solari ad altissimo rendimento energetico
-      const wingL = new THREE.Mesh(new THREE.BoxGeometry(6.8, 3.2, 0.22), solarCellMat);
+      // Ali solari nel colore GLOBAL_MARKET_SAT
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(6.8, 3.2, 0.22), wingSolarMat);
       wingL.position.set(-6.8, 0, 0);
-      const wingR = new THREE.Mesh(new THREE.BoxGeometry(6.8, 3.2, 0.22), solarCellMat);
+      const wingR = new THREE.Mesh(new THREE.BoxGeometry(6.8, 3.2, 0.22), wingSolarMat);
       wingR.position.set(6.8, 0, 0);
       group.add(wingL, wingR);
       clickables.push(wingL, wingR);
@@ -580,10 +594,10 @@ export function buildEngineeredSpacecraft(
         clickables.push(dish);
       });
 
-      // Ali fotovoltaiche con concentratori solari laterali
-      const wingL = new THREE.Mesh(new THREE.BoxGeometry(6.6, 3.0, 0.2), solarCellMat);
+      // Ali fotovoltaiche nel colore EXTERNAL_MARKET_SAT
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(6.6, 3.0, 0.2), wingSolarMat);
       wingL.position.set(-6.8, 0, 0);
-      const wingR = new THREE.Mesh(new THREE.BoxGeometry(6.6, 3.0, 0.2), solarCellMat);
+      const wingR = new THREE.Mesh(new THREE.BoxGeometry(6.6, 3.0, 0.2), wingSolarMat);
       wingR.position.set(6.8, 0, 0);
       group.add(wingL, wingR);
       clickables.push(wingL, wingR);
@@ -616,10 +630,10 @@ export function buildEngineeredSpacecraft(
       group.add(spiralMast, helixRing1, helixRing2, helixRing3);
       clickables.push(spiralMast, helixRing1, helixRing2, helixRing3);
 
-      // Ali solari rinforzate con cerniere in lamina dorata
-      const wingL = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.4, 0.18), solarCellMat);
+      // Ali solari nel colore SOCCORSO_SAT
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.4, 0.18), wingSolarMat);
       wingL.position.set(-5.4, 0, 0);
-      const wingR = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.4, 0.18), solarCellMat);
+      const wingR = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.4, 0.18), wingSolarMat);
       wingR.position.set(5.4, 0, 0);
       group.add(wingL, wingR);
       clickables.push(wingL, wingR);
@@ -631,7 +645,7 @@ export function buildEngineeredSpacecraft(
     }
 
     // -------------------------------------------------------------------------
-    // 10. CREATOR_ADS_SAT: TERRA – Sponsorizzazioni, Campagne & Video Banner
+    // 10. CREATOR_ADS_SAT: TERRA – Pubblicità H2W (Ali Oro #ffd700)
     // -------------------------------------------------------------------------
     case 'CREATOR_ADS_SAT': {
       // Piattaforma commerciale geostazionaria Maxar 1300 con lamina Kapton oro
@@ -660,10 +674,10 @@ export function buildEngineeredSpacecraft(
       group.add(dishL, dishR);
       clickables.push(dishL, dishR);
 
-      // Ali solari a 5 segmenti ad altissima ampiezza
-      const wingL = new THREE.Mesh(new THREE.BoxGeometry(7.6, 3.2, 0.22), solarCellMat);
+      // Ali solari Oro (#ffd700) coordinate ai pin inserzionisti
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(7.6, 3.2, 0.22), wingSolarMat);
       wingL.position.set(-7.8, 0, 0);
-      const wingR = new THREE.Mesh(new THREE.BoxGeometry(7.6, 3.2, 0.22), solarCellMat);
+      const wingR = new THREE.Mesh(new THREE.BoxGeometry(7.6, 3.2, 0.22), wingSolarMat);
       wingR.position.set(7.8, 0, 0);
       group.add(wingL, wingR);
       clickables.push(wingL, wingR);
@@ -674,7 +688,7 @@ export function buildEngineeredSpacecraft(
     }
 
     // -------------------------------------------------------------------------
-    // 11. PUBLISH_STORE_SAT: ICESAT-2 – Vetrina Negozi & Pubblicazione Attività
+    // 11. PUBLISH_STORE_SAT: ICESAT-2 – Vetrina Negozi (Ali Viola + Cornice Oro)
     // -------------------------------------------------------------------------
     case 'PUBLISH_STORE_SAT': {
       // Bus ottagonale argento/oro dedicato alle vetrine locali e negozi fisici
@@ -698,13 +712,17 @@ export function buildEngineeredSpacecraft(
       group.add(broadcastRing);
       clickables.push(broadcastRing);
 
-      // Doppie ali fotovoltaiche
-      const wingL = new THREE.Mesh(new THREE.BoxGeometry(6.0, 2.8, 0.2), solarCellMat);
+      // Doppie ali fotovoltaiche Viola (#8b5cf6) con fascia Oro (#d4af37) coordinata ai pin commercianti
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(6.0, 2.8, 0.2), wingSolarMat);
       wingL.position.set(-6.2, 0, 0);
-      const wingR = new THREE.Mesh(new THREE.BoxGeometry(6.0, 2.8, 0.2), solarCellMat);
+      const wingLTrim = new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.38, 0.24), goldFoilMat);
+      wingLTrim.position.set(-6.2, 0, 0);
+      const wingR = new THREE.Mesh(new THREE.BoxGeometry(6.0, 2.8, 0.2), wingSolarMat);
       wingR.position.set(6.2, 0, 0);
-      group.add(wingL, wingR);
-      clickables.push(wingL, wingR);
+      const wingRTrim = new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.38, 0.24), goldFoilMat);
+      wingRTrim.position.set(6.2, 0, 0);
+      group.add(wingL, wingLTrim, wingR, wingRTrim);
+      clickables.push(wingL, wingLTrim, wingR, wingRTrim);
 
       leftBeaconPos.set(-9.4, 0, 0);
       rightBeaconPos.set(9.4, 0, 0);
@@ -722,10 +740,10 @@ export function buildEngineeredSpacecraft(
       group.add(corePrism, emeraldRing);
       clickables.push(corePrism, emeraldRing);
 
-      // 3 moduli ponte esterni simbolici (slot App Esterne ActionFlow)
+      // 3 moduli/ali esterni nel colore ACTIONFLOW_SAT
       for (let i = 0; i < 3; i++) {
         const angle = (i * Math.PI * 2) / 3;
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.8, 0.22), solarCellMat);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.8, 0.22), wingSolarMat);
         arm.position.set(Math.cos(angle) * 4.4, Math.sin(angle) * 4.4, 0);
         arm.rotation.z = angle;
         group.add(arm);
@@ -747,9 +765,9 @@ export function buildEngineeredSpacecraft(
       group.add(pulseCore, harmonicRing);
       clickables.push(pulseCore, harmonicRing);
 
-      const sailL = new THREE.Mesh(new THREE.BoxGeometry(6.2, 2.8, 0.2), solarCellMat);
+      const sailL = new THREE.Mesh(new THREE.BoxGeometry(6.2, 2.8, 0.2), wingSolarMat);
       sailL.position.set(-6.4, 0, 0);
-      const sailR = new THREE.Mesh(new THREE.BoxGeometry(6.2, 2.8, 0.2), solarCellMat);
+      const sailR = new THREE.Mesh(new THREE.BoxGeometry(6.2, 2.8, 0.2), wingSolarMat);
       sailR.position.set(6.4, 0, 0);
       group.add(sailL, sailR);
       clickables.push(sailL, sailR);
@@ -770,22 +788,21 @@ export function buildEngineeredSpacecraft(
   craftGroup.add(badgeSprite);
   clickables.push(badgeSprite);
 
-  // Fari differenziati in base alla missione del satellite:
-  // - BLINKING (METEO_SAT, MAP_SAT): Luce lampeggiante (ON/OFF)
-  // - NORMAL (EXTERNAL_MARKET_SAT): Luce normale continua a bassa intensità
-  // - BRIGHT (tutti gli altri): Luce brillante continua ad alta intensità
+  // Luci di posizione discrete alle estremità delle ali (il colore protagonista resta sulle ali)
+  // - BLINKING (METEO_SAT, MAP_SAT): lampeggio di navigazione compatto (ON/OFF)
+  // - Altri satelliti: piccole luci neutre di posizione
   const isBlinking = lightMode === 'BLINKING';
   const isBright = lightMode === 'BRIGHT';
 
-  const beaconRadius = isBright ? 0.92 : isBlinking ? 0.85 : 0.62;
+  const beaconRadius = isBlinking ? 0.45 : 0.34;
   const beaconGeo = new THREE.SphereGeometry(beaconRadius, 12, 12);
-  const leftColor = isBright ? new THREE.Color(sat.color) : new THREE.Color(0xef4444);
-  const rightColor = isBright ? new THREE.Color(0xffffff) : new THREE.Color(0x10b981);
+  const leftColor = isBlinking ? new THREE.Color(0xef4444) : new THREE.Color(0xf8fafc);
+  const rightColor = isBlinking ? new THREE.Color(0x10b981) : new THREE.Color(0xf8fafc);
 
   const leftMat = new THREE.MeshBasicMaterial({
     color: leftColor,
     transparent: !isBlinking,
-    opacity: isBright ? 1.0 : isBlinking ? 1.0 : 0.68,
+    opacity: isBlinking ? 1.0 : 0.65,
   });
   const leftBeacon = new THREE.Mesh(beaconGeo, leftMat);
   leftBeacon.position.copy(leftBeaconPos);
@@ -794,32 +811,16 @@ export function buildEngineeredSpacecraft(
   const rightMat = new THREE.MeshBasicMaterial({
     color: rightColor,
     transparent: !isBlinking,
-    opacity: isBright ? 1.0 : isBlinking ? 1.0 : 0.68,
+    opacity: isBlinking ? 1.0 : 0.65,
   });
   const rightBeacon = new THREE.Mesh(beaconGeo, rightMat);
   rightBeacon.position.copy(rightBeaconPos);
   group.add(rightBeacon);
 
-  // Alone luminoso ai fari laterali e corona orbitale per riconoscere i satelliti a colpo d'occhio
-  if (isBright) {
-    const haloGeo = new THREE.SphereGeometry(1.15, 12, 12);
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(sat.color),
-      transparent: true,
-      opacity: 0.34,
-      depthWrite: false,
-    });
-    const leftHalo = new THREE.Mesh(haloGeo, haloMat);
-    leftHalo.position.copy(leftBeaconPos);
-    const rightHalo = new THREE.Mesh(haloGeo, haloMat);
-    rightHalo.position.copy(rightBeaconPos);
-    group.add(leftHalo, rightHalo);
-  }
-
-  // Corona luminosa centrale attorno al satellite (AdditiveBlending)
-  const coronaGeo = new THREE.SphereGeometry(5.0, 16, 16);
+  // Corona luminosa centrale attorno al satellite ingrandito (AdditiveBlending)
+  const coronaGeo = new THREE.SphereGeometry(7.8, 16, 16);
   const coronaMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(sat.color),
+    color: satColorObj,
     transparent: true,
     opacity: isBright ? 0.16 : isBlinking ? 0.14 : 0.10,
     blending: THREE.AdditiveBlending,
@@ -828,17 +829,17 @@ export function buildEngineeredSpacecraft(
   const coronaMesh = new THREE.Mesh(coronaGeo, coronaMat);
   craftGroup.add(coronaMesh);
 
-  // Sfera invisibile ampia di aggancio tocco/clic per facilitare il tap su smartphone e desktop
-  const hitGeo = new THREE.SphereGeometry(17.5, 12, 12);
+  // Sfera invisibile ampia di aggancio tocco/clic proporzionata alle ali ingrandite
+  const hitGeo = new THREE.SphereGeometry(24.0, 12, 12);
   const hitMat = new THREE.MeshBasicMaterial({ visible: false, wireframe: false });
   const hitSphere = new THREE.Mesh(hitGeo, hitMat);
   craftGroup.add(hitSphere);
   clickables.push(hitSphere);
 
-  // Anello radar luminoso ben visibile attorno al satellite in orbita
-  const pulseGeo = new THREE.RingGeometry(5.0, isBright ? 6.8 : 6.0, 32);
+  // Anello radar luminoso ben visibile attorno al satellite ingrandito in orbita
+  const pulseGeo = new THREE.RingGeometry(8.2, isBright ? 10.6 : 9.6, 32);
   const pulseMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(sat.color),
+    color: satColorObj,
     transparent: true,
     opacity: isBright ? 0.42 : isBlinking ? 0.34 : 0.22,
     side: THREE.DoubleSide,
@@ -848,7 +849,7 @@ export function buildEngineeredSpacecraft(
   radarPulse.rotation.x = Math.PI / 2;
   craftGroup.add(radarPulse);
 
-  // Scala esterna 0.50 invariata (geometria interna scalata 2.35x + corona + badge grande)
+  // Scala esterna 0.50 invariata (geometria interna scalata 4.2x + corona + badge + hitbox ampliati)
   craftGroup.scale.set(0.50, 0.50, 0.50);
 
   // Metadati per interazione raycasting touch/click (preservando eventuali campi esistenti es. baseLocalY)

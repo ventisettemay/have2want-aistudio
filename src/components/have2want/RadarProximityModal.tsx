@@ -95,7 +95,7 @@ export default function RadarProximityModal({
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-black text-white">
-                Radar Prossimità · {territoryLabel}
+                Annunci in questa zona · {territoryLabel}
               </h2>
               <p className="text-xs text-zinc-400">
                 Scansione locale gratuita entro {radiusKm} km ({nearbyResults.length} elementi trovati)
@@ -107,7 +107,7 @@ export default function RadarProximityModal({
             type="button"
             onClick={onClose}
             className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white cursor-pointer flex items-center justify-center"
-            aria-label="Chiudi radar"
+            aria-label="Chiudi annunci di zona"
           >
             <X className="w-4 h-4" />
           </button>

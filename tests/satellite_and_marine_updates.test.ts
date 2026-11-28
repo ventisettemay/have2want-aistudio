@@ -38,11 +38,33 @@ describe('Satellite Light Modes, Scale 0.50 & Specs – 11 Satelliti Definitivi'
       expect(built.badgeSprite!.userData.isSatellite).toBe(true);
       expect(built.badgeSprite!.userData.satelliteId).toBe(sat.id);
 
+      const innerGroup = built.craftGroup.children[0];
+      expect(innerGroup.scale.x).toBeGreaterThanOrEqual(4.0);
+
+      const wingMeshes = innerGroup.children.filter(
+        (obj): obj is THREE.Mesh =>
+          obj instanceof THREE.Mesh &&
+          obj.geometry instanceof THREE.BoxGeometry &&
+          (obj.geometry.parameters?.width ?? 0) >= 4.0 &&
+          (obj.geometry.parameters?.depth ?? 1) <= 0.3
+      );
+      expect(wingMeshes.length).toBeGreaterThanOrEqual(1);
+      const expectedColor = new THREE.Color(sat.color);
+      const hasMatchingColoredWing = wingMeshes.some((w) => {
+        const mat = w.material as THREE.MeshStandardMaterial;
+        return (
+          Math.abs(mat.color.r - expectedColor.r) < 0.02 &&
+          Math.abs(mat.color.g - expectedColor.g) < 0.02 &&
+          Math.abs(mat.color.b - expectedColor.b) < 0.02
+        );
+      });
+      expect(hasMatchingColoredWing).toBe(true);
+
       const hitSpheres = built.clickables.filter(
         (obj) =>
           obj instanceof THREE.Mesh &&
           obj.geometry instanceof THREE.SphereGeometry &&
-          (obj.geometry.parameters?.radius ?? 0) >= 17
+          (obj.geometry.parameters?.radius ?? 0) >= 20
       );
       expect(hitSpheres.length).toBeGreaterThanOrEqual(1);
 
@@ -91,12 +113,36 @@ describe('Satellite Light Modes, Scale 0.50 & Specs – 11 Satelliti Definitivi'
       expect(appSrc).not.toContain(`id="${id}"`);
     }
 
+    expect(appSrc).toContain('CONFIRMED_SATELLITES.map');
+    expect(appSrc).toContain('btn-scroll-create-h2w-ad');
+    expect(appSrc).toContain('btn-scroll-create-defiance-video');
+    expect(appSrc).toContain('btn-scroll-profile-wallet');
+    expect(appSrc).toContain('btn-search-zone-listings');
+    expect(appSrc).not.toContain('id="btn-header-tutor"');
+    expect(appSrc).not.toContain('OrbitalSatellitesHub');
+    expect(appSrc).not.toContain('AdRewardHub');
+    expect(globoSrc).not.toContain('btn-globe-satellites-fleet');
+
     const urbanoSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/have2want/Urbano3D.jsx'),
       'utf8'
     );
     expect(urbanoSrc).toContain('showRoutePlanner');
     expect(urbanoSrc).toContain('isUrbanToolsOpen');
+    expect(urbanoSrc).toContain('btn-urbano-zone-listings');
+
+    const inspectorSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/have2want/SpacecraftInspectorModal.tsx'),
+      'utf8'
+    );
+    expect(inspectorSrc).not.toContain('Preset & ON/OFF');
+
+    const defianceSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/have2want/DefiancePulseHub.tsx'),
+      'utf8'
+    );
+    expect(defianceSrc).not.toContain('Attiva Spazio Pubblicitario Crypto');
+    expect(defianceSrc).toContain('Crea Video Defiance');
 
     const hubSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/have2want/OrbitalSatellitesHub.tsx'),

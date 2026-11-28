@@ -11,7 +11,6 @@ import {
   Volume2,
   Plus,
   CheckCircle2,
-  Layers,
   Upload,
   MapPin,
   Tv,
@@ -36,9 +35,15 @@ interface DefiancePulseHubProps {
   isOpen: boolean;
   onClose: () => void;
   currentCountryCode?: string;
-  onOpenBusinessSponsor?: () => void;
+  initialSection?: PulseSection;
+  externalCreatorVideos?: Array<{
+    id: string;
+    title: string;
+    mediaUrl: string;
+    creator?: string;
+    category?: string;
+  }>;
   onOpenVideoCreator?: () => void;
-  onOpenCreativeStudio?: () => void;
   onPublishCreatorPromo?: (promo: {
     id: string;
     title: string;
@@ -141,12 +146,12 @@ export default function DefiancePulseHub({
   isOpen,
   onClose,
   currentCountryCode = 'IT',
-  onOpenBusinessSponsor,
+  initialSection = 'CREATOR',
+  externalCreatorVideos = [],
   onOpenVideoCreator,
-  onOpenCreativeStudio,
   onPublishCreatorPromo,
 }: DefiancePulseHubProps) {
-  const [section, setSection] = useState<PulseSection>('CREATOR');
+  const [section, setSection] = useState<PulseSection>(initialSection);
 
   // 1. CREATOR STATE (Self-promotion file upload + remote URL + placement PIN / BANNER / CREATOR_SPACE)
   const [creatorPosts, setCreatorPosts] = useState<
@@ -197,11 +202,38 @@ export default function DefiancePulseHub({
   const gainNodeRef = useRef<GainNode | null>(null);
   const oscNodesRef = useRef<OscillatorNode[]>([]);
 
-  // 3. VIDEO STATE (Interactive Canvas reel renderer + real VideoBannerAndPin for uploaded/remote videos)
+  // 3. VIDEO STATE (Interactive Canvas reel renderer + real VideoBannerAndPin for creator videos)
   const [videoReels, setVideoReels] = useState<VideoReelItem[]>(INITIAL_VIDEO_REELS);
   const [activeVideoIdx, setActiveVideoIdx] = useState(0);
   const [isPlayingVideo, setIsPlayingVideo] = useState(false);
   const videoCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setSection(initialSection);
+    }
+  }, [isOpen, initialSection]);
+
+  useEffect(() => {
+    if (!externalCreatorVideos || externalCreatorVideos.length === 0) return;
+    setVideoReels((prev) => {
+      const existingIds = new Set(prev.map((v) => v.id));
+      const newOnes: VideoReelItem[] = externalCreatorVideos
+        .filter((v) => !existingIds.has(v.id))
+        .map((v) => ({
+          id: v.id,
+          title: v.title || 'Nuovo Video Creator',
+          creator: v.creator || '@creator_defiance',
+          category: v.category || 'Video Creator & Musica',
+          accentHex: '#ec4899',
+          durationSec: 30,
+          description: 'Pubblicato su Defiance Pulse da VideoCreator HD',
+          videoUrl: v.mediaUrl,
+          placement: 'CREATOR_SPACE',
+        }));
+      return newOnes.length > 0 ? [...newOnes, ...prev] : prev;
+    });
+  }, [externalCreatorVideos]);
 
   // 4. PROMOZIONE STATE
   const [promoDuration, setPromoDuration] = useState<AdDurationTier>('WEEKLY');
@@ -535,22 +567,11 @@ export default function DefiancePulseHub({
             <button
               type="button"
               onClick={onOpenVideoCreator}
-              className="px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 transition-all cursor-pointer border bg-sky-950/70 hover:bg-sky-900 text-sky-300 border-sky-500/50 ml-auto"
-              title="Apri VideoCreator per rendering video HD client-side"
+              className="px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 transition-all cursor-pointer border bg-pink-950/70 hover:bg-pink-900 text-pink-300 border-pink-500/50 ml-auto"
+              title="Crea un nuovo video divertente, musicale o reel per Defiance Pulse"
             >
               <Video className="w-3.5 h-3.5" />
-              <span>VideoCreator HD</span>
-            </button>
-          )}
-          {onOpenCreativeStudio && (
-            <button
-              type="button"
-              onClick={onOpenCreativeStudio}
-              className="px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 transition-all cursor-pointer border bg-amber-950/70 hover:bg-amber-900 text-amber-300 border-amber-500/50"
-              title="Apri Creative Studio per volantini e grafiche promo"
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Creative Studio</span>
+              <span>Crea Video Defiance</span>
             </button>
           )}
         </div>
@@ -954,21 +975,8 @@ export default function DefiancePulseHub({
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <div className="flex items-center gap-1.5 text-[11px] text-emerald-300">
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>Pagabile via Pi SDK, Pi Ad Network, USDT Polygon/TRC20 o Crediti</span>
+                    <span>Spinta organica per creator, artisti musicali e video su Defiance Pulse (zero pubblicità commerciale).</span>
                   </div>
-                  {onOpenBusinessSponsor && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onOpenBusinessSponsor();
-                      }}
-                      className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-black text-xs flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Layers className="w-3.5 h-3.5" />
-                      <span>Attiva Spazio Pubblicitario Crypto</span>
-                    </button>
-                  )}
                 </div>
               </div>
             </div>
