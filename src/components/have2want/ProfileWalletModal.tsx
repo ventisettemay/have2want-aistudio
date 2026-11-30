@@ -31,6 +31,7 @@ export interface ProfileWalletModalProps {
   onSaveCity: (city: string) => void;
   onOpenPiVerification: () => void;
   onOpenZoneListings?: () => void;
+  initialTab?: 'PROFILO' | 'WALLET' | 'PI_ADS';
 }
 
 export default function ProfileWalletModal({
@@ -40,20 +41,22 @@ export default function ProfileWalletModal({
   onSaveCity,
   onOpenPiVerification,
   onOpenZoneListings,
+  initialTab = 'PROFILO',
 }: ProfileWalletModalProps) {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<'PROFILO' | 'WALLET' | 'PI_ADS'>('PROFILO');
+  const [activeTab, setActiveTab] = useState<'PROFILO' | 'WALLET' | 'PI_ADS'>(initialTab);
   const [cityInput, setCityInput] = useState(savedCity || '');
   const [rewardsState, setRewardsState] = useState<PioneerRewardsState>(() => getPioneerRewardsState());
   const [showFullRewardsHub, setShowFullRewardsHub] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
+    setActiveTab(initialTab);
     setCityInput(savedCity || user?.city || '');
     setRewardsState(getPioneerRewardsState());
     const unsub = subscribeRewardsState((next) => setRewardsState(next));
     return () => unsub();
-  }, [isOpen, savedCity, user?.city]);
+  }, [isOpen, initialTab, savedCity, user?.city]);
 
   if (!isOpen) return null;
 

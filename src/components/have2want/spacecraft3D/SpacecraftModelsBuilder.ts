@@ -25,6 +25,7 @@ export interface SpacecraftRenderInstance {
   strobeBeacons?: THREE.Mesh[];
   radarPulse?: THREE.Mesh;
   badgeSprite?: THREE.Sprite;
+  wingSolarMat?: THREE.MeshStandardMaterial;
   lightMode: SatelliteLightMode;
   angle: number;
   orbitRadius: number;
@@ -39,6 +40,7 @@ export interface SpacecraftBuildResult {
   strobeBeacons?: THREE.Mesh[];
   radarPulse?: THREE.Mesh;
   badgeSprite?: THREE.Sprite;
+  wingSolarMat?: THREE.MeshStandardMaterial;
   lightMode: SatelliteLightMode;
 }
 
@@ -873,6 +875,7 @@ export function buildEngineeredSpacecraft(
     strobeBeacons: isBlinking ? [leftBeacon, rightBeacon] : [],
     radarPulse,
     badgeSprite,
+    wingSolarMat,
     lightMode,
   };
 }

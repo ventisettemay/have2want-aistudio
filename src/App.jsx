@@ -236,6 +236,7 @@ function Have2WantPlusMain() {
   const [showDriveExport, setShowDriveExport] = useState(false);
   const [showLegalShield, setShowLegalShield] = useState(false);
   const [showProfileWalletModal, setShowProfileWalletModal] = useState(false);
+  const [profileModalInitialTab, setProfileModalInitialTab] = useState('PROFILO');
   const [savedUserCity, setSavedUserCity] = useState(() => {
     try {
       return localStorage.getItem('have2want_user_city') || '';
@@ -600,6 +601,7 @@ function Have2WantPlusMain() {
   };
 
   const handleOpenAdHub = () => {
+    setProfileModalInitialTab('PI_ADS');
     setShowProfileWalletModal(true);
   };
 
@@ -944,19 +946,24 @@ function Have2WantPlusMain() {
                     setActiveSatelliteChannel((prev) => (prev === targetChannel ? null : targetChannel));
                   }}
                   style={{
+                    '--sat-led-color': ledColor,
                     borderColor: isActiveSat ? ledColor : `${ledColor}99`,
-                    boxShadow: isActiveSat ? `0 0 16px ${ledColor}80` : secondaryRing,
+                    boxShadow: isActiveSat ? `0 0 18px ${ledColor}` : secondaryRing,
                     color: isActiveSat ? '#000000' : sat.id === 'CREATOR_ADS_SAT' ? '#ffd700' : '#ffffff',
                     backgroundColor: isActiveSat ? ledColor : '#09090b',
+                    animationDelay: `${(CONFIRMED_SATELLITES.indexOf(sat) * 0.14).toFixed(2)}s`,
                   }}
-                  className="px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all shrink-0 whitespace-nowrap border active:scale-95"
+                  className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all shrink-0 whitespace-nowrap border active:scale-95 ${
+                    isActiveSat ? '' : 'h2w-sat-led-btn'
+                  }`}
                   title={sat.shortDescription}
                 >
                   <span
-                    className="w-2 h-2 rounded-full shrink-0"
+                    className={`w-2.5 h-2.5 rounded-full shrink-0 ${isActiveSat ? '' : 'h2w-sat-led-dot'}`}
                     style={{
                       backgroundColor: isActiveSat ? '#000000' : ledColor,
-                      boxShadow: isActiveSat ? 'none' : `0 0 8px ${ledColor}`,
+                      boxShadow: isActiveSat ? 'none' : `0 0 10px ${ledColor}`,
+                      animationDelay: `${(CONFIRMED_SATELLITES.indexOf(sat) * 0.14).toFixed(2)}s`,
                     }}
                   />
                   <span>{sat.icon}</span>
@@ -988,11 +995,31 @@ function Have2WantPlusMain() {
               <span>Crea Video Defiance</span>
             </button>
 
+            {/* PUBBLICITÀ PI SDK AUTONOMA (Guadagna punti Pi Ads separato dalle promo H2W) */}
+            <button
+              type="button"
+              id="btn-scroll-pi-ads"
+              onClick={handleOpenAdHub}
+              style={{ '--sat-led-color': '#00ff66' }}
+              className="h2w-sat-led-btn px-3 py-1.5 rounded-xl text-xs font-black bg-zinc-950 hover:bg-emerald-950/60 text-[#00ff66] border border-[#00ff66] flex items-center gap-1.5 cursor-pointer transition-all shrink-0 whitespace-nowrap active:scale-95"
+              title="Guarda inserzioni ufficiali Pi Network Ads SDK e accumula punti Pi sul tuo Wallet"
+            >
+              <span
+                className="h2w-sat-led-dot w-2.5 h-2.5 rounded-full shrink-0 bg-[#00ff66]"
+                style={{ boxShadow: '0 0 10px #00ff66' }}
+              />
+              <Zap className="w-3.5 h-3.5 text-[#00ff66]" />
+              <span>Pubblicità Pi SDK</span>
+            </button>
+
             {/* PROFILO UTENTE CON WALLET INTERNO & PI SDK ADS */}
             <button
               type="button"
               id="btn-scroll-profile-wallet"
-              onClick={() => setShowProfileWalletModal(true)}
+              onClick={() => {
+                setProfileModalInitialTab('PROFILO');
+                setShowProfileWalletModal(true);
+              }}
               className="px-3 py-1.5 rounded-xl text-xs font-black bg-zinc-950 hover:bg-purple-950/50 text-amber-200 border border-purple-500 shadow-[0_0_12px_rgba(139,92,246,0.35),inset_0_0_0_1px_rgba(255,215,0,0.35)] flex items-center gap-1.5 cursor-pointer transition-all shrink-0 whitespace-nowrap active:scale-95"
               title="Profilo Utente, Città salvata, Wallet interno Pi/USDT e Pi SDK Ads"
             >
@@ -1698,6 +1725,7 @@ function Have2WantPlusMain() {
         onSaveCity={handleSaveUserCity}
         onOpenPiVerification={() => setShowPiVerification(true)}
         onOpenZoneListings={handleOpenZoneListings}
+        initialTab={profileModalInitialTab}
       />
 
       {/* LEGAL SHIELD */}

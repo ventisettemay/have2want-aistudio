@@ -1389,7 +1389,7 @@ export default function Globo3D({
       createdResources.push({ geo: footprintGeo, mat: footprintMat });
 
       // 3. Modello ingegneristico 3D del veicolo spaziale
-      const { craftGroup, clickables, strobeBeacons, radarPulse, badgeSprite, lightMode } = buildEngineeredSpacecraft(
+      const { craftGroup, clickables, strobeBeacons, radarPulse, badgeSprite, wingSolarMat, lightMode } = buildEngineeredSpacecraft(
         sat,
         sharedAerospaceMaterials,
         textureLoader
@@ -1410,6 +1410,7 @@ export default function Globo3D({
         strobeBeacons: strobeBeacons || [],
         radarPulse,
         badgeSprite,
+        wingSolarMat,
         lightMode,
         orbitMode: 'none',
         lastOrbitSyncMs: 0,
@@ -2638,7 +2639,7 @@ export default function Globo3D({
       const lookAheadDate = new Date(nowDate.getTime() + 10000);
       const zUpVec = new THREE.Vector3(0, 0, 1);
 
-      activeSatellites.forEach((sat) => {
+      activeSatellites.forEach((sat, satIdx) => {
         const engineActive = satelliteEngine.isSatelliteActive(sat.id);
         if (!sat.craftGroup) return;
 
@@ -2750,6 +2751,14 @@ export default function Globo3D({
           sat.strobeBeacons.forEach((b) => {
             b.visible = shouldBlink ? strobeOn : true;
           });
+        }
+        if (sat.wingSolarMat) {
+          if (sat.lightMode === 'BLINKING') {
+            sat.wingSolarMat.emissiveIntensity = strobeOn ? 1.55 : 0.14;
+          } else {
+            const ledWave = (Math.sin(strobeTime * 0.85 + satIdx * 0.72) + 1) * 0.5;
+            sat.wingSolarMat.emissiveIntensity = 0.22 + ledWave * 1.25;
+          }
         }
       });
 

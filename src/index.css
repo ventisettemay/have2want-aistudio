@@ -48,8 +48,41 @@ html, body, #root {
   mask-image: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.06) 0%, rgba(0, 0, 0, 0.22) 25%, rgba(0, 0, 0, 0.94) 46%, rgba(0, 0, 0, 1) 66%);
 }
 
+@keyframes h2w-sat-led-pulse {
+  0%, 100% {
+    box-shadow: 0 0 6px color-mix(in srgb, var(--sat-led-color, #00ff66) 40%, transparent), inset 0 0 4px color-mix(in srgb, var(--sat-led-color, #00ff66) 15%, transparent);
+    border-color: color-mix(in srgb, var(--sat-led-color, #00ff66) 55%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 18px color-mix(in srgb, var(--sat-led-color, #00ff66) 95%, transparent), inset 0 0 8px color-mix(in srgb, var(--sat-led-color, #00ff66) 35%, transparent);
+    border-color: var(--sat-led-color, #00ff66);
+  }
+}
+
+@keyframes h2w-sat-led-dot {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.82);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.22);
+  }
+}
+
+.h2w-sat-led-btn {
+  animation: h2w-sat-led-pulse 1.35s ease-in-out infinite;
+}
+
+.h2w-sat-led-dot {
+  animation: h2w-sat-led-dot 1.35s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .h2w-tail-ribbon {
+  .h2w-tail-ribbon,
+  .h2w-sat-led-btn,
+  .h2w-sat-led-dot {
     animation: none;
   }
 }
+
