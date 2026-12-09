@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Store, Megaphone, X, Calendar, Eye, Wallet, Sliders } from 'lucide-react';
+import { Store, Megaphone, X, Calendar, Eye, Wallet, Sliders, ShieldCheck, Coins } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   AD_PLACEMENT_CATALOG,
@@ -8,9 +8,10 @@ import {
   setConfiguredLaunchCoefficient,
   getCountryAdPricingByType,
 } from '@/lib/countryAdvertisingPricing';
-import { executePiSdkPayment } from '@/lib/piSdkService';
+import { executePiSdkPayment, checkIsPiBrowser } from '@/lib/piSdkService';
 import { findCountryByNameOrCode, WORLD_COUNTRIES } from '@/lib/worldAtlas';
 import { spendMerchantPiBalance } from '@/lib/communityRewardsService';
+import { DisappearingAdBanner, useCommandAdPair } from './DisappearingAdBanner';
 import TextTailsBackdrop from './TextTailsBackdrop';
 
 export default function BusinessSponsorModal({
@@ -19,7 +20,8 @@ export default function BusinessSponsorModal({
   onAddSponsoredBusiness = () => {},
   onOpenCreativeStudio = null,
   attachedCommercialBanner = null,
-  currentLocation = { lat: 0, lng: 0, city: '', region: '', countryCode: '' }
+  currentLocation = { lat: 0, lng: 0, city: '', region: '', countryCode: '' },
+  embedded = false,
 }) {
   const [name, setName] = useState('');
   const [category, setCategory] = useState('artigianato');
@@ -42,8 +44,16 @@ export default function BusinessSponsorModal({
   const [externalCryptoTx, setExternalCryptoTx] = useState('');
   const [isPaying, setIsPaying] = useState(false);
 
+  const {
+    activeAd: commandAd,
+    triggerLoadAd,
+    triggerPublishAd,
+    clearAd,
+  } = useCommandAdPair('Sponsorizzazione Attività H2W');
+
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen && !embedded) return;
+    triggerLoadAd();
     if (currentLocation?.countryCode) {
       setCountryCode(currentLocation.countryCode.toUpperCase());
     }
@@ -56,12 +66,12 @@ export default function BusinessSponsorModal({
     if (attachedCommercialBanner?.mediaUrl) {
       setFlyerUrl(attachedCommercialBanner.mediaUrl);
     }
-  }, [isOpen, currentLocation?.countryCode, currentLocation?.city, currentLocation?.region, attachedCommercialBanner?.mediaUrl]);
+  }, [isOpen, embedded, triggerLoadAd, currentLocation?.countryCode, currentLocation?.city, currentLocation?.region, attachedCommercialBanner?.mediaUrl]);
 
   const pricing = getCountryAdPricingByType(countryCode, adType, durationTier, launchCoeff);
   const selectedMethodMeta = CRYPTO_PAYMENT_METHODS_META[paymentMethod] || CRYPTO_PAYMENT_METHODS_META.PI_SDK;
 
-  if (!isOpen) return null;
+  if (!isOpen && !embedded) return null;
 
   const handleCoeffChange = (val) => {
     const saved = setConfiguredLaunchCoefficient(parseFloat(val) || 0.2);
@@ -107,7 +117,7 @@ export default function BusinessSponsorModal({
         });
         if (!paymentResult.success || !paymentResult.txId) {
           toast.error(
-            paymentResult.error || 'Pagamento Pi SDK non completato: verifica in Pi Browser o seleziona USDT/Crediti.'
+            paymentResult.error || 'Pagamento Pi SDK non completato: apri in Pi Browser o usa Crediti Pi.'
           );
           return;
         }
@@ -119,16 +129,9 @@ export default function BusinessSponsorModal({
           return;
         }
         resolvedTxId = `CREDITS-${Date.now()}`;
-      } else if (paymentMethod === 'PI_AD_NETWORK') {
-        resolvedTxId = `PI-AD-NET-${Date.now()}`;
       } else {
-        // USDT_POLYGON or USDT_TRC20 non-custodial transaction reference
-        const cleanHash = externalCryptoTx.trim();
-        if (cleanHash.length < 10) {
-          toast.error(`Inserisci l'hash / TX ID della transazione ${selectedMethodMeta.label} per verificare la pubblicazione.`);
-          return;
-        }
-        resolvedTxId = cleanHash;
+        // PI_AD_NETWORK
+        resolvedTxId = `PI-AD-NET-${Date.now()}`;
       }
 
       const effectivePi = Boolean(piAccepted);
@@ -178,10 +181,14 @@ export default function BusinessSponsorModal({
         phone: phone.trim(),
         website: 'https://pinetwork.com',
         hours,
+        createdInApp: true,
+        approvedH2W: true,
+        isApproved: true,
         voiceIntro: `Ciao! Benvenuti da ${name}. Scopri le nostre offerte in risalto sulla mappa 3D!`
       };
 
       onAddSponsoredBusiness(newBiz);
+      triggerPublishAd();
       toast.success(`Inserzione "${name}" attivata (${pricing.durationLabel})!`, {
         description: `Metodo: ${selectedMethodMeta.label} • Rif: ${resolvedTxId.slice(0, 14)}...`,
         duration: 4500
@@ -193,34 +200,50 @@ export default function BusinessSponsorModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-2xl bg-black border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-white">
+    <div
+      className={
+        embedded
+          ? 'w-full flex items-start justify-center p-2 sm:p-4 pb-24 bg-transparent overflow-y-auto h-full'
+          : 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200'
+      }
+    >
+      <div
+        className={
+          embedded
+            ? 'relative w-full max-w-3xl bg-black border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-white'
+            : 'relative w-full max-w-2xl bg-black border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-white'
+        }
+      >
         <TextTailsBackdrop showLogo={false} className="absolute inset-0 opacity-20" />
-        {/* Header Modale Sponsor */}
-        <div className="relative z-10 px-6 py-4 bg-black/80 border-b border-zinc-900 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-zinc-950 border border-amber-500/40 flex items-center justify-center text-amber-400">
-              <Megaphone className="w-5 h-5" />
+        {!embedded && (
+          <div className="relative z-10 px-6 py-4 bg-black/80 border-b border-zinc-900 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-zinc-950 border border-amber-500/40 flex items-center justify-center text-amber-400">
+                <Megaphone className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-white uppercase tracking-wide">
+                  Sponsorizza Attività
+                </h3>
+                <p className="text-xs text-zinc-400">
+                  Vetrina e Pin sulla mappa 3D
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-base font-black text-white uppercase tracking-wide">
-                Creazione Pubblicità &amp; Inserzioni 3D
-              </h3>
-              <p className="text-xs text-zinc-400">
-                Listino multi-livello per Paese • Pagamento esclusivo Crypto &amp; Crediti (Zero Fiat)
-              </p>
-            </div>
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-lg bg-zinc-950 text-zinc-400 hover:text-white border border-zinc-800 cursor-pointer transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg bg-zinc-950 text-zinc-400 hover:text-white border border-zinc-800 cursor-pointer transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        )}
 
         {/* Form Sponsorizzazione */}
-        <form onSubmit={handleSubmit} className="relative z-10 p-6 space-y-4 overflow-y-auto text-xs">
+        <form onSubmit={handleSubmit} className="relative z-10 p-6 space-y-4 overflow-y-auto text-xs pb-24">
+          {commandAd && (
+            <DisappearingAdBanner ad={commandAd} onDismiss={clearAd} variant="inline" />
+          )}
           {/* Tipo Inserzione + Durata */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
@@ -455,81 +478,76 @@ export default function BusinessSponsorModal({
                   <span className="text-base font-black text-[#00ff66] font-mono">
                     {pricing.currentPricePi} π
                   </span>
-                  <span className="text-xs font-mono font-bold text-sky-300">
-                    ({pricing.currentPriceUsdt} USDT)
+                  <span className="text-xs font-mono font-bold text-emerald-400">
+                    (Solo Pi Coin π)
                   </span>
                 </div>
               </div>
-              <div className="flex items-center justify-between text-[11px] text-zinc-400">
+              <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span className="flex items-center gap-1">
-                  <Eye className="w-3 h-3 text-zinc-500" />
+                  <Eye className="w-3.5 h-3.5 text-zinc-400" />
                   <span>{pricing.trafficTierLabel}</span>
                 </span>
-                <span className="text-amber-300/90 text-[10px] font-bold">
-                  Solo Crypto &amp; Crediti
+                <span className="text-amber-300 text-xs font-bold">
+                  Pi Coin &amp; Crediti
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Metodo di Pagamento Esclusivo Crypto & Crediti */}
+          {/* Metodo di Pagamento Esclusivo Pi Coin */}
           <div className="pt-3 border-t border-zinc-900 space-y-2.5">
             <div className="flex items-center gap-2 font-bold text-white text-xs">
               <Wallet className="w-4 h-4 text-[#00ff66]" />
-              <span>Metodo di Regolamento (Solo Crypto Non-Custodial o Crediti)</span>
+              <span>Metodo di pagamento (Esclusivamente Pi Network)</span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {Object.values(CRYPTO_PAYMENT_METHODS_META).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setPaymentMethod(m.id)}
-                  className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
-                    paymentMethod === m.id
-                      ? 'bg-emerald-950/60 border-[#00ff66] text-white'
-                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  <div className="font-black text-[11px] break-words leading-snug">{m.label}</div>
-                  <div className="text-[9px] text-sky-300 mt-0.5">{m.networkBadge}</div>
-                </button>
-              ))}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {Object.values(CRYPTO_PAYMENT_METHODS_META)
+                .filter((m) => m.id === 'PI_SDK' || m.id === 'PI_AD_NETWORK' || m.id === 'PREPAID_CREDITS')
+                .map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setPaymentMethod(m.id)}
+                    className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
+                      paymentMethod === m.id
+                        ? 'bg-emerald-950/60 border-[#00ff66] text-white'
+                        : 'bg-zinc-950 border-zinc-800 text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    <div className="font-black text-xs break-words leading-snug">{m.label}</div>
+                    <div className="text-xs text-[#00ff66] mt-0.5">{m.networkBadge}</div>
+                  </button>
+                ))}
             </div>
-            {(paymentMethod === 'USDT_POLYGON' || paymentMethod === 'USDT_TRC20') && (
-              <div className="space-y-1 pt-1">
-                <label className="text-[10px] font-bold text-sky-300 block">
-                  Hash transazione {selectedMethodMeta.label} ({pricing.currentPriceUsdt} USDT)
-                </label>
-                <input
-                  type="text"
-                  value={externalCryptoTx}
-                  onChange={(e) => setExternalCryptoTx(e.target.value)}
-                  placeholder="Incolla TX Hash non-custodial su Polygon / TRC20..."
-                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-sky-500/40 font-mono text-[11px] text-white focus:outline-none focus:border-sky-400"
-                />
-              </div>
-            )}
+
+            <div className="p-3 rounded-xl bg-emerald-950/40 border border-[#00ff66]/30 text-[11px] text-emerald-200 flex items-start gap-2">
+              <ShieldCheck className="w-4 h-4 text-[#00ff66] shrink-0 mt-0.5" />
+              <span>
+                <strong>Regola Pi Browser:</strong> All&apos;interno di Pi Browser tutti i pagamenti in app avvengono esclusivamente in <strong>Pi Coin (π)</strong> tramite Pi SDK ufficiale non-custodial o crediti ecosistemici. Zero fiat, zero valute esterne.
+              </span>
+            </div>
           </div>
 
           <div className="pt-2 flex items-center justify-end gap-3 border-t border-zinc-900">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-900 text-zinc-300 text-xs font-bold cursor-pointer transition-colors border border-zinc-800"
-            >
-              Annulla
-            </button>
+            {!embedded && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-900 text-zinc-300 text-xs font-bold cursor-pointer transition-colors border border-zinc-800"
+              >
+                Annulla
+              </button>
+            )}
             <button
               type="submit"
               disabled={isPaying}
-              className="px-5 py-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] disabled:opacity-50 text-black text-xs font-black flex items-center gap-2 cursor-pointer active:scale-95 transition-colors shadow-sm"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] disabled:opacity-50 text-black text-xs font-black flex items-center gap-2 cursor-pointer active:scale-95 transition-colors shadow-sm"
             >
               <Store className="w-4 h-4 text-black" />
               <span>
                 {isPaying
-                  ? 'Verifica pagamento...'
-                  : paymentMethod === 'USDT_POLYGON' || paymentMethod === 'USDT_TRC20'
-                  ? `Pubblica con ${pricing.currentPriceUsdt} USDT`
+                  ? 'Verifica pagamento Pi SDK...'
                   : `Pubblica (${pricing.currentPricePi} π)`}
               </span>
             </button>

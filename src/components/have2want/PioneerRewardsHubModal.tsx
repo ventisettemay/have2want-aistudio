@@ -184,15 +184,31 @@ export const PioneerRewardsHubModal: React.FC<PioneerRewardsHubModalProps> = ({
         <div className="p-5 bg-zinc-900/60 border-b border-zinc-800/80 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <span className="text-[11px] font-mono uppercase tracking-wider text-amber-400 font-bold">
-                Saldo Punti Comunitari Accumulati
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-amber-400 font-bold">
+                  Saldo Punti Comunitari Accumulati
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-black border ${
+                    rewardsState.balanceMode === 'server_confirmed'
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                      : 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                  }`}
+                >
+                  {rewardsState.balanceMode === 'server_confirmed' ? 'Saldo Verificato Server' : 'Anteprima Locale'}
+                </span>
+              </div>
               <div className="flex items-baseline gap-2 mt-0.5">
                 <span className="text-3xl font-black text-white font-mono">{rewardsState.pointsBalance}</span>
                 <span className="text-sm font-bold text-zinc-400">Punti</span>
                 <span className="text-xs text-zinc-500 font-mono">≈</span>
                 <span className="text-lg font-black text-amber-300 font-mono">{currentPiValue.toFixed(4)} π</span>
               </div>
+              {rewardsState.pendingSyncCount > 0 && (
+                <div className="text-[11px] text-amber-300 mt-0.5">
+                  {rewardsState.pendingSyncCount} operazioni locali da sincronizzare con il server
+                </div>
+              )}
             </div>
 
             {/* Pillola Stato Soglia */}
@@ -276,7 +292,7 @@ export const PioneerRewardsHubModal: React.FC<PioneerRewardsHubModalProps> = ({
               <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-3">
                 <Lock className="w-4 h-4 text-amber-400 shrink-0" />
                 <p className="text-zinc-300 text-xs">
-                  <strong className="text-amber-300">Non-Custodial:</strong> invio diretto sul tuo Pi Wallet esterno (fee rete 0.01 π).
+                  <strong className="text-amber-300">Non-Custodial:</strong> H2W non chiede mai seed phrase o passphrase all&apos;utente. Login e pagamenti usano Pi Browser SDK 2.0; per i prelievi inserisci solo @username o indirizzo pubblico G... (fee rete 0.01 π).
                 </p>
               </div>
 
@@ -514,8 +530,16 @@ export const PioneerRewardsHubModal: React.FC<PioneerRewardsHubModalProps> = ({
         {/* FOOTER */}
         <div className="px-5 py-3.5 bg-zinc-950 border-t border-zinc-800 flex items-center justify-between text-[11px] text-zinc-400">
           <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-            <span>Pi Network Sandbox / Testnet Connesso</span>
+            <span
+              className={`w-2 h-2 rounded-full ${
+                rewardsState.balanceMode === 'server_confirmed' ? 'bg-emerald-400' : 'bg-amber-400'
+              }`}
+            ></span>
+            <span>
+              {rewardsState.balanceMode === 'server_confirmed'
+                ? 'Saldo sincronizzato con server Pi / Firestore'
+                : 'Anteprima Locale • Accedi in Pi Browser per operazioni live'}
+            </span>
           </div>
           <button
             onClick={onClose}

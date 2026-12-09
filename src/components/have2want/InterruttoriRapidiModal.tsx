@@ -73,17 +73,9 @@ export default function InterruttoriRapidiModal({
               <SlidersHorizontal className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-black text-white uppercase tracking-wider">
-                  Pannello Interruttori & Funzioni
-                </h3>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                  Tutto a Portata di Mano
-                </span>
-              </div>
-              <p className="text-[11px] text-zinc-400">
-                Attiva, disattiva e apri ogni modulo nel suo posto corretto
-              </p>
+              <h3 className="text-sm font-black text-white uppercase tracking-wider">
+                Interruttori e Funzioni
+              </h3>
             </div>
           </div>
 
@@ -100,8 +92,8 @@ export default function InterruttoriRapidiModal({
         <div className="p-5 sm:p-6 overflow-y-auto space-y-4">
           {/* SEZIONE 1: INTERRUTTORI A SWITCH (ON / OFF) */}
           <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block mb-2.5">
-              Interruttori di Visualizzazione & Privacy
+            <span className="text-xs font-bold uppercase tracking-wider text-zinc-400 block mb-2.5">
+              Vista &amp; Privacy
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* Interruttore 1: Vista 3D vs Classica */}
@@ -109,10 +101,10 @@ export default function InterruttoriRapidiModal({
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-white">
                     <Globe className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Visuale 3D / Classica</span>
+                    <span>Vista Classica 2D</span>
                   </div>
-                  <p className="text-[10px] text-zinc-400">
-                    {isClassicMode ? 'Modalità Classica 2D' : 'Globo 3D Immersivo'}
+                  <p className="text-xs text-zinc-400">
+                    {isClassicMode ? 'Lista grande 2D attiva' : 'Globo 3D attivo'}
                   </p>
                 </div>
                 <button
@@ -121,7 +113,7 @@ export default function InterruttoriRapidiModal({
                   className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer ${
                     isClassicMode ? 'bg-emerald-500' : 'bg-zinc-800'
                   }`}
-                  title="Cambia visuale tra 3D e Classica"
+                  title="Passa tra Globo 3D e lista Classica 2D"
                 >
                   <div
                     className={`w-5 h-5 rounded-full bg-white transition-transform transform absolute top-0.5 ${
@@ -138,8 +130,8 @@ export default function InterruttoriRapidiModal({
                     <Lock className="w-3.5 h-3.5 text-emerald-400" />
                     <span>Privacy Discreta</span>
                   </div>
-                  <p className="text-[10px] text-zinc-400">
-                    {isDiscreetMode ? 'Attiva: Centroide (~2.5km)' : 'Disattiva: Vista standard'}
+                  <p className="text-xs text-zinc-400">
+                    {isDiscreetMode ? 'Posizione protetta' : 'Posizione standard'}
                   </p>
                 </div>
                 <button
@@ -148,7 +140,7 @@ export default function InterruttoriRapidiModal({
                   className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer ${
                     isDiscreetMode ? 'bg-emerald-500' : 'bg-zinc-800'
                   }`}
-                  title="Attiva/disattiva mascheramento della posizione"
+                  title="Attiva/disattiva protezione posizione"
                 >
                   <div
                     className={`w-5 h-5 rounded-full bg-white transition-transform transform absolute top-0.5 ${
@@ -158,17 +150,14 @@ export default function InterruttoriRapidiModal({
                 </button>
               </div>
 
-              {/* Interruttore 3: Tutor Intelligente Non Invasivo */}
+              {/* Interruttore 3: Tutor */}
               <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 flex items-center justify-between gap-3 sm:col-span-2">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-                    <span className="text-emerald-400 text-sm">💡</span>
-                    <span>Aiuto Automatico Non Invasivo</span>
+                    <span>Suggerimenti Tutor</span>
                   </div>
-                  <p className="text-[10px] text-zinc-400">
-                    {isAutoTutorActive
-                      ? 'Attivo: suggerisce azioni utili e discrete nel momento in cui ti trovi all\'interno'
-                      : 'Disattivato: visuale completamente libera da suggerimenti'}
+                  <p className="text-xs text-zinc-400">
+                    {isAutoTutorActive ? 'Attivi' : 'Disattivati'}
                   </p>
                 </div>
                 <button
@@ -177,7 +166,7 @@ export default function InterruttoriRapidiModal({
                   className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer ${
                     isAutoTutorActive ? 'bg-emerald-500' : 'bg-zinc-800'
                   }`}
-                  title="Attiva/disattiva aiuto automatico nel contesto"
+                  title="Attiva/disattiva suggerimenti Tutor"
                 >
                   <div
                     className={`w-5 h-5 rounded-full bg-white transition-transform transform absolute top-0.5 ${
@@ -189,13 +178,12 @@ export default function InterruttoriRapidiModal({
             </div>
           </div>
 
-          {/* SEZIONE 2: PULSANTI FUNZIONE DEDICATI */}
+          {/* SEZIONE 2: ACCESSO RAPIDO */}
           <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block mb-2.5">
-              Accesso Diretto a Tutti i Moduli
+            <span className="text-xs font-bold uppercase tracking-wider text-zinc-400 block mb-2.5">
+              Azioni Rapide
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {/* Tutor Ufficiale */}
               <button
                 id="panel-btn-tutor"
                 onClick={() => {
@@ -208,15 +196,11 @@ export default function InterruttoriRapidiModal({
                   <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
                     <GraduationCap className="w-4 h-4" />
                   </div>
-                  <div>
-                    <span className="text-xs font-bold text-emerald-300 block">Tutor Passo-Passo</span>
-                    <span className="text-[10px] text-zinc-400">Guida all'uso di ogni funzione</span>
-                  </div>
+                  <span className="text-xs font-bold text-emerald-300">Guida Rapida</span>
                 </div>
                 <span className="text-xs font-bold text-emerald-400">Apri →</span>
               </button>
 
-              {/* Pubblica con Fotocamera */}
               <button
                 id="panel-btn-create"
                 onClick={() => {
@@ -229,15 +213,11 @@ export default function InterruttoriRapidiModal({
                   <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0">
                     <Camera className="w-4 h-4" />
                   </div>
-                  <div>
-                    <span className="text-xs font-bold text-white block">Pubblica con Foto</span>
-                    <span className="text-[10px] text-zinc-400">Fotocamera & dettatura vocale</span>
-                  </div>
+                  <span className="text-xs font-bold text-white">Pubblica con Foto</span>
                 </div>
-                <span className="text-xs font-bold text-zinc-400">Crea →</span>
+                <span className="text-xs font-bold text-zinc-300">Crea →</span>
               </button>
 
-              {/* Note Vocali */}
               <button
                 id="panel-btn-voice"
                 onClick={() => {
@@ -250,15 +230,11 @@ export default function InterruttoriRapidiModal({
                   <div className="w-8 h-8 rounded-xl bg-cyan-500/10 text-cyan-400 flex items-center justify-center shrink-0">
                     <Mic className="w-4 h-4" />
                   </div>
-                  <div>
-                    <span className="text-xs font-bold text-white block">Note Vocali Privata</span>
-                    <span className="text-[10px] text-zinc-400">Registra e invia messaggi audio</span>
-                  </div>
+                  <span className="text-xs font-bold text-white">Note Vocali</span>
                 </div>
-                <span className="text-xs font-bold text-zinc-400">Parla →</span>
+                <span className="text-xs font-bold text-zinc-300">Parla →</span>
               </button>
 
-              {/* Itinerari & Carpool */}
               <button
                 id="panel-btn-carpool"
                 onClick={() => {
@@ -271,15 +247,11 @@ export default function InterruttoriRapidiModal({
                   <div className="w-8 h-8 rounded-xl bg-teal-500/10 text-teal-400 flex items-center justify-center shrink-0">
                     <Car className="w-4 h-4" />
                   </div>
-                  <div>
-                    <span className="text-xs font-bold text-white block">Itinerari & Carpool</span>
-                    <span className="text-[10px] text-zinc-400">Viaggi condivisi e tappe</span>
-                  </div>
+                  <span className="text-xs font-bold text-white">Passaggi &amp; Viaggi</span>
                 </div>
-                <span className="text-xs font-bold text-zinc-400">Viaggia →</span>
+                <span className="text-xs font-bold text-zinc-300">Apri →</span>
               </button>
 
-              {/* Hotel, B&B & Negozi Pi */}
               <button
                 id="panel-btn-shops"
                 onClick={() => {
@@ -292,15 +264,11 @@ export default function InterruttoriRapidiModal({
                   <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0">
                     <Store className="w-4 h-4" />
                   </div>
-                  <div>
-                    <span className="text-xs font-bold text-white block">Hotel, B&B & Negozi</span>
-                    <span className="text-[10px] text-zinc-400">Vetrina 3D Gold (5.00 π)</span>
-                  </div>
+                  <span className="text-xs font-bold text-white">Negozi &amp; Ospitalità</span>
                 </div>
-                <span className="text-xs font-bold text-zinc-400">Vetrina →</span>
+                <span className="text-xs font-bold text-zinc-300">Apri →</span>
               </button>
 
-              {/* Punti Sicuri Incontro */}
               <button
                 id="panel-btn-meeting"
                 onClick={() => {
@@ -313,15 +281,11 @@ export default function InterruttoriRapidiModal({
                   <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0">
                     <ShieldCheck className="w-4 h-4" />
                   </div>
-                  <div>
-                    <span className="text-xs font-bold text-white block">Punti Certificati</span>
-                    <span className="text-[10px] text-zinc-400">Luoghi pubblici per lo scambio</span>
-                  </div>
+                  <span className="text-xs font-bold text-white">Punti Sicuri</span>
                 </div>
-                <span className="text-xs font-bold text-zinc-400">Punti →</span>
+                <span className="text-xs font-bold text-zinc-300">Vedi →</span>
               </button>
 
-              {/* Scudo Legale & Manleva */}
               <button
                 id="panel-btn-legal"
                 onClick={() => {
@@ -334,14 +298,9 @@ export default function InterruttoriRapidiModal({
                   <div className="w-8 h-8 rounded-xl bg-purple-500/10 text-purple-400 flex items-center justify-center shrink-0">
                     <Scale className="w-4 h-4" />
                   </div>
-                  <div>
-                    <span className="text-xs font-bold text-white block">Scudo Legale & Esonero Responsabilità P2P</span>
-                    <span className="text-[10px] text-zinc-400">
-                      Patto etico tra privati, tutela privacy e zero banche fiat
-                    </span>
-                  </div>
+                  <span className="text-xs font-bold text-white">Regole &amp; Tutela Scambi</span>
                 </div>
-                <span className="text-xs font-bold text-purple-400">Consulta →</span>
+                <span className="text-xs font-bold text-purple-400">Leggi →</span>
               </button>
             </div>
           </div>
@@ -349,8 +308,8 @@ export default function InterruttoriRapidiModal({
 
         {/* Footer */}
         <div className="px-5 py-3 border-t border-zinc-800 bg-zinc-900/80 flex items-center justify-between">
-          <span className="text-[11px] text-zinc-400 font-mono">
-            HAVE2WANT PLUS • 100% P2P & Non-Custodial
+          <span className="text-xs text-zinc-400 font-bold">
+            HAVE2WANT PLUS
           </span>
           <button
             onClick={onClose}

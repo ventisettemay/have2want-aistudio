@@ -103,5 +103,1426 @@
     "details": {
       "test": true
     }
+  },
+  {
+    "id": "mx7y1emc-bc39d6f2",
+    "timestamp": 1796325862980,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx7y1f59-a91808db",
+    "timestamp": 1796325863661,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx7y37o6-c0b5d55c",
+    "timestamp": 1796325947286,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx7y3tkq-fc715bfb",
+    "timestamp": 1796325975674,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx7y5kyq-ba04bcf2",
+    "timestamp": 1796326057826,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx7yeqbd-b2bc1d84",
+    "timestamp": 1796326484666,
+    "action": "ads_auth_fail",
+    "ip": "127.0.0.1",
+    "path": "/api/ads/creative/projects",
+    "method": "GET",
+    "status": 401,
+    "success": false,
+    "error": "Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)"
+  },
+  {
+    "id": "mx7yeqbg-b4dac7cb",
+    "timestamp": 1796326484668,
+    "action": "ads_auth_fail",
+    "ip": "127.0.0.1",
+    "path": "/api/ads/creative/media",
+    "method": "GET",
+    "status": 401,
+    "success": false,
+    "error": "Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)"
+  },
+  {
+    "id": "mx7yeqd4-1f41ef25",
+    "timestamp": 1796326484728,
+    "action": "ads_auth_fail",
+    "ip": "127.0.0.1",
+    "path": "/api/ads/creative/projects",
+    "method": "GET",
+    "status": 401,
+    "success": false,
+    "error": "Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)"
+  },
+  {
+    "id": "mx7yeqd9-25002e33",
+    "timestamp": 1796326484733,
+    "action": "ads_auth_fail",
+    "ip": "127.0.0.1",
+    "path": "/api/ads/creative/media",
+    "method": "GET",
+    "status": 401,
+    "success": false,
+    "error": "Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)"
+  },
+  {
+    "id": "mx7yvr95-4fcd822e",
+    "timestamp": 1796327279033,
+    "action": "ads_auth_fail",
+    "ip": "127.0.0.1",
+    "path": "/api/ads/creative/projects",
+    "method": "GET",
+    "status": 401,
+    "success": false,
+    "error": "Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)"
+  },
+  {
+    "id": "mx7yvr9a-e7c6e8bc",
+    "timestamp": 1796327279038,
+    "action": "ads_auth_fail",
+    "ip": "127.0.0.1",
+    "path": "/api/ads/creative/media",
+    "method": "GET",
+    "status": 401,
+    "success": false,
+    "error": "Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)"
+  },
+  {
+    "id": "mx7yvr9f-1fa0e86c",
+    "timestamp": 1796327279043,
+    "action": "ads_auth_fail",
+    "ip": "127.0.0.1",
+    "path": "/api/ads/creative/projects",
+    "method": "GET",
+    "status": 401,
+    "success": false,
+    "error": "Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)"
+  },
+  {
+    "id": "mx7yvr9h-8f0424e0",
+    "timestamp": 1796327279045,
+    "action": "ads_auth_fail",
+    "ip": "127.0.0.1",
+    "path": "/api/ads/creative/media",
+    "method": "GET",
+    "status": 401,
+    "success": false,
+    "error": "Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)"
+  },
+  {
+    "id": "mx7z4369-746eecc1",
+    "timestamp": 1796327667729,
+    "action": "ads_auth_fail",
+    "ip": "127.0.0.1",
+    "path": "/api/ads/creative/projects",
+    "method": "GET",
+    "status": 401,
+    "success": false,
+    "error": "Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)"
+  },
+  {
+    "id": "mx7z436k-4de30073",
+    "timestamp": 1796327667740,
+    "action": "ads_auth_fail",
+    "ip": "127.0.0.1",
+    "path": "/api/ads/creative/media",
+    "method": "GET",
+    "status": 401,
+    "success": false,
+    "error": "Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)"
+  },
+  {
+    "id": "mx7z436o-6edd3746",
+    "timestamp": 1796327667744,
+    "action": "ads_auth_fail",
+    "ip": "127.0.0.1",
+    "path": "/api/ads/creative/projects",
+    "method": "GET",
+    "status": 401,
+    "success": false,
+    "error": "Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)"
+  },
+  {
+    "id": "mx7z436q-288105f6",
+    "timestamp": 1796327667747,
+    "action": "ads_auth_fail",
+    "ip": "127.0.0.1",
+    "path": "/api/ads/creative/media",
+    "method": "GET",
+    "status": 401,
+    "success": false,
+    "error": "Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)"
+  },
+  {
+    "id": "mx7zbfx4-13901b19",
+    "timestamp": 1796328010841,
+    "action": "ads_auth_fail",
+    "ip": "127.0.0.1",
+    "path": "/api/ads/creative/projects",
+    "method": "GET",
+    "status": 401,
+    "success": false,
+    "error": "Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)"
+  },
+  {
+    "id": "mx7zbfx6-c0d4db22",
+    "timestamp": 1796328010842,
+    "action": "ads_auth_fail",
+    "ip": "127.0.0.1",
+    "path": "/api/ads/creative/media",
+    "method": "GET",
+    "status": 401,
+    "success": false,
+    "error": "Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)"
+  },
+  {
+    "id": "mx7zbfx9-b43a70a2",
+    "timestamp": 1796328010845,
+    "action": "ads_auth_fail",
+    "ip": "127.0.0.1",
+    "path": "/api/ads/creative/projects",
+    "method": "GET",
+    "status": 401,
+    "success": false,
+    "error": "Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)"
+  },
+  {
+    "id": "mx7zbfxb-bfd0fa7a",
+    "timestamp": 1796328010847,
+    "action": "ads_auth_fail",
+    "ip": "127.0.0.1",
+    "path": "/api/ads/creative/media",
+    "method": "GET",
+    "status": 401,
+    "success": false,
+    "error": "Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)"
+  },
+  {
+    "id": "mx7zhk4y-3ea819b3",
+    "timestamp": 1796328296242,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx82nyoq-17f858b6",
+    "timestamp": 1796333633882,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8t8mis-addfa184",
+    "timestamp": 1796378267908,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8t8msa-a07ce437",
+    "timestamp": 1796378268251,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8t8n21-f5cefa59",
+    "timestamp": 1796378268601,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8te4j7-6ca73853",
+    "timestamp": 1796378524531,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8te54k-682811d0",
+    "timestamp": 1796378525300,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8te5h3-da1ad324",
+    "timestamp": 1796378525752,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8wvqno-72ff87fc",
+    "timestamp": 1796384385204,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8wvuxh-1be06b9a",
+    "timestamp": 1796384390741,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8wvyap-75c57f00",
+    "timestamp": 1796384395105,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8x5djt-908ea894",
+    "timestamp": 1796384834777,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8x5ebi-30fac349",
+    "timestamp": 1796384835775,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8x5eks-86a0f154",
+    "timestamp": 1796384836108,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xead7-d6903c33",
+    "timestamp": 1796385250555,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xealm-c97ad231",
+    "timestamp": 1796385250858,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xecaz-d39ba878",
+    "timestamp": 1796385253067,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xfg7n-c9d1c6d5",
+    "timestamp": 1796385304787,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xfh5o-deeaa1c0",
+    "timestamp": 1796385306013,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xfhlw-0e8d872c",
+    "timestamp": 1796385306597,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xhdql-79e9427c",
+    "timestamp": 1796385394893,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xhdzw-dfc95995",
+    "timestamp": 1796385395228,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xhhw2-e4e96080",
+    "timestamp": 1796385400274,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xlokz-22bf6504",
+    "timestamp": 1796385595571,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xlotz-9843b9ae",
+    "timestamp": 1796385595895,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xlp32-7dd7d637",
+    "timestamp": 1796385596223,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xqf9h-c87fbbcf",
+    "timestamp": 1796385816773,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xqg2n-4d54237e",
+    "timestamp": 1796385817823,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xqgcn-803ae69b",
+    "timestamp": 1796385818183,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xyxt1-c23f2df1",
+    "timestamp": 1796386214053,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xyyc7-5c4db9e6",
+    "timestamp": 1796386214743,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8xyyvu-fc83283f",
+    "timestamp": 1796386215450,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8y70n3-e83fc4ec",
+    "timestamp": 1796386590975,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8y70wu-555da267",
+    "timestamp": 1796386591327,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mx8y71hd-ab663bd0",
+    "timestamp": 1796386592065,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxc6b0ot-df66140a",
+    "timestamp": 1796581613118,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxc6b18l-3697f01e",
+    "timestamp": 1796581613829,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxc6b1sc-f2f723a3",
+    "timestamp": 1796581614541,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxc6ctlz-042be12c",
+    "timestamp": 1796581697255,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxd7b4jt-6f1b0e54",
+    "timestamp": 1796643763913,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxd7b4t0-9aaaa3e1",
+    "timestamp": 1796643764244,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxd7b51s-229d549b",
+    "timestamp": 1796643764560,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxd7ckrc-f564705d",
+    "timestamp": 1796643831577,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxd7cl97-2372b7c7",
+    "timestamp": 1796643832219,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxd7clq1-155770e4",
+    "timestamp": 1796643832825,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxd7deqb-1af52c5a",
+    "timestamp": 1796643870419,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxd80otq-320854c7",
+    "timestamp": 1796644956590,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxegwupn-f777d48c",
+    "timestamp": 1796720360315,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxegz24v-460a420d",
+    "timestamp": 1796720463248,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxegzgk7-343c32d0",
+    "timestamp": 1796720481943,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxegzgwd-993049db",
+    "timestamp": 1796720482381,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxeh199w-4fe62c6c",
+    "timestamp": 1796720565812,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxeh2mwn-73d905d8",
+    "timestamp": 1796720630136,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxetx4wl-dc17c149",
+    "timestamp": 1796742208533,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxetyvrw-bb9aa735",
+    "timestamp": 1796742290013,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxeu0r4s-d8a69850",
+    "timestamp": 1796742377308,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxevlulc-2350393e",
+    "timestamp": 1796745041185,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxevmxv5-b8b538e5",
+    "timestamp": 1796745092081,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxfyrdg4-abc3a64f",
+    "timestamp": 1796810803924,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxg35wpk-86255db1",
+    "timestamp": 1796818200537,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxg37r5s-88ec7ba6",
+    "timestamp": 1796818286656,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxg9l4fw-5b390362",
+    "timestamp": 1796828988092,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxg9mgdi-8738d03b",
+    "timestamp": 1796829050215,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxg9n8i2-d84ad8b9",
+    "timestamp": 1796829086666,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxg9pfs9-9871e0fc",
+    "timestamp": 1796829189417,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxg9r6jg-1b0ab086",
+    "timestamp": 1796829270748,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxg9skh5-a0e893c0",
+    "timestamp": 1796829335466,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxg9uahs-d2e9d972",
+    "timestamp": 1796829415841,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxg9vdym-19032101",
+    "timestamp": 1796829466991,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxg9xe2g-0702ffdd",
+    "timestamp": 1796829560441,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxgbi2nq-748556ef",
+    "timestamp": 1796832205046,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxgbjxby-2819e0a4",
+    "timestamp": 1796832291455,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxgclqls-dd547636",
+    "timestamp": 1796834055664,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxghfxbw-29fa9b20",
+    "timestamp": 1796842182524,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxghgvno-cf66c055",
+    "timestamp": 1796842227013,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxghjmjj-d6c60d4b",
+    "timestamp": 1796842355167,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxghkinv-127d0c1c",
+    "timestamp": 1796842396796,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
+  },
+  {
+    "id": "mxghvtqh-f6e8a2f5",
+    "timestamp": 1796842924361,
+    "action": "test_action",
+    "userId": "user_audit",
+    "role": "advertiser",
+    "ip": "1.2.3.4",
+    "path": "/api/ads/test",
+    "method": "POST",
+    "status": 200,
+    "success": true,
+    "details": {
+      "test": true
+    }
   }
 ]

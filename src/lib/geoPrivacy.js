@@ -31,28 +31,43 @@ const KNOWN_MUNICIPALITY_CENTROIDS = {
   'tokyo': { lat: 35.6762, lng: 139.6503 }
 };
 
+import { shouldRememberPreferences } from '@/lib/privacyConsent';
+
+let memoryTerritoryCoords = null;
+
 /**
- * Risoluzione dinamica delle coordinate territoriali di base (evita vincoli obbligatori su un singolo Paese)
+ * Risoluzione dinamica delle coordinate territoriali di base (RAM-first, nessuna memoria persistente automatica)
  */
 export function getDefaultTerritoryCoordinates() {
-  try {
-    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('h2w_user_country_coords') : null;
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (typeof parsed.lat === 'number' && typeof parsed.lng === 'number') {
-        return parsed;
+  if (memoryTerritoryCoords && typeof memoryTerritoryCoords.lat === 'number' && typeof memoryTerritoryCoords.lng === 'number') {
+    return memoryTerritoryCoords;
+  }
+  if (shouldRememberPreferences()) {
+    try {
+      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('h2w_user_country_coords') : null;
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (typeof parsed.lat === 'number' && typeof parsed.lng === 'number') {
+          memoryTerritoryCoords = parsed;
+          return parsed;
+        }
       }
+    } catch (e) {
+      // fallback sicuro
     }
-  } catch (e) {
-    // fallback sicuro
   }
   return { lat: 0, lng: 0, label: 'Globale (nessun territorio preselezionato)' };
 }
 
 export function setDefaultTerritoryCoordinates(lat, lng, label = 'Territorio Selezionato') {
+  memoryTerritoryCoords = { lat, lng, label };
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('h2w_user_country_coords', JSON.stringify({ lat, lng, label }));
+      if (shouldRememberPreferences()) {
+        localStorage.setItem('h2w_user_country_coords', JSON.stringify(memoryTerritoryCoords));
+      } else {
+        localStorage.removeItem('h2w_user_country_coords');
+      }
     }
   } catch (e) {}
 }

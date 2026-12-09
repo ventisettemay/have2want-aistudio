@@ -150,8 +150,16 @@ describe('Punti 3/11/14 — Provider Registry (AdCreative 1.0)', () => {
   });
 
   it('Gemini adapter non disponibile senza API key', () => {
-    const gemini = new GeminiAdapter();
-    expect(gemini.isAvailable()).toBe(false);
+    const prevKey = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    try {
+      const gemini = new GeminiAdapter();
+      expect(gemini.isAvailable()).toBe(false);
+    } finally {
+      if (prevKey !== undefined) {
+        process.env.GEMINI_API_KEY = prevKey;
+      }
+    }
   });
 });
 

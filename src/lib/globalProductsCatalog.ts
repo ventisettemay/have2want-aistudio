@@ -44,9 +44,9 @@ export function getPartnerWalletConfig(): PartnerWalletConfig {
     console.warn('Errore lettura config wallet partner:', e);
   }
   return {
-    payoutWalletAddress: 'TFrw8xP2qM3Zk1B5vE8nH7yJ4cL9wD6sA1', // Indirizzo TRC20 configurabile
+    payoutWalletAddress: '',
     partnerTrackingId: 'have2want_global',
-    piPublicWallet: 'GD4HAVE2WANTPIWALLETCOMMISSIONSOFFICIALKEY',
+    piPublicWallet: '',
     network: 'USDT_TRC20',
   };
 }
@@ -63,12 +63,15 @@ export function savePartnerWalletConfig(config: PartnerWalletConfig): void {
 export function buildMonetizedProductUrl(product: GlobalProduct, config?: PartnerWalletConfig): string {
   const currentConfig = config || getPartnerWalletConfig();
   const tag = currentConfig.partnerTrackingId || 'have2want_global';
+  const customRef = currentConfig.payoutWalletAddress
+    ? currentConfig.payoutWalletAddress.slice(0, 10)
+    : 'h2w';
 
   if (product.store === 'eBay Partner Network') {
-    return `${product.rawUrl}&campid=${encodeURIComponent(tag)}&customid=${encodeURIComponent(currentConfig.payoutWalletAddress.slice(0, 10))}`;
+    return `${product.rawUrl}&campid=${encodeURIComponent(tag)}&customid=${encodeURIComponent(customRef)}`;
   }
   if (product.store === 'AliExpress Global') {
-    return `${product.rawUrl}&sub_id=${encodeURIComponent(tag)}&wallet=${encodeURIComponent(currentConfig.payoutWalletAddress.slice(0, 8))}`;
+    return `${product.rawUrl}&sub_id=${encodeURIComponent(tag)}`;
   }
   return product.rawUrl;
 }

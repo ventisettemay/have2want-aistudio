@@ -2,7 +2,8 @@
 // Compatibile con Pi Browser nativo (window.Pi), backend Express (/api/pi/*) e Cloudflare Workers
 
 import { buildApiUrl } from './apiConfig';
-import { signInWithFirebaseCustomToken, signOutFirebase } from './firebase';
+import { auth, signInWithFirebaseCustomToken, signOutFirebase } from './firebase';
+import { getSessionPioneerUsername, setSessionPioneerUsername } from './privacyConsent';
 
 interface PiAdsInterface {
   showRewardedVideo: (options: {
@@ -152,8 +153,38 @@ function setCurrentPiAccessToken(token: string | null) {
   }
 }
 
+export async function getH2WAuthHeaders(
+  extraHeaders: Record<string, string> = {},
+  explicitAccessToken?: string | null
+): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { ...extraHeaders };
+  const piToken = explicitAccessToken || getCurrentPiAccessToken();
+  if (piToken) {
+    headers.Authorization = `Bearer ${piToken}`;
+  }
+  try {
+    const firebaseUser = auth?.currentUser;
+    if (firebaseUser && typeof firebaseUser.getIdToken === 'function') {
+      const idToken = await firebaseUser.getIdToken();
+      if (idToken) {
+        headers['X-Firebase-Token'] = idToken;
+      }
+    }
+  } catch {
+    // ignore Firebase token fetch errors in offline/preview mode
+  }
+  return headers;
+}
+
 export async function clearPiSession(): Promise<void> {
   setCurrentPiAccessToken(null);
+  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem('pi_access_token');
+    } catch {
+      // ignore
+    }
+  }
   await signOutFirebase();
 }
 
@@ -233,10 +264,10 @@ export async function authenticateWithPiPortal(sandboxOverride?: boolean): Promi
       };
     } else {
       setCurrentPiAccessToken(null);
-      const storedPioneer = localStorage.getItem('have2want_pioneer_user');
+      const storedPioneer = getSessionPioneerUsername();
       const pioneerUsername = storedPioneer || `@pioneer_${Math.floor(1000 + Math.random() * 9000)}`;
       if (!storedPioneer) {
-        localStorage.setItem('have2want_pioneer_user', pioneerUsername);
+        setSessionPioneerUsername(pioneerUsername);
       }
 
       return {

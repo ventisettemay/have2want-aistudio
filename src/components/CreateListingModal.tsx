@@ -1,5 +1,5 @@
-import React, { useState, useRef } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import React, { useState, useRef, useEffect } from "react";
+import { motion } from "motion/react";
 import {
   Plus,
   X,
@@ -8,16 +8,21 @@ import {
   Sparkles,
   MapPin,
   GraduationCap,
-  Image as ImageIcon,
   CheckCircle2,
   Mic,
-  MicOff,
-  Upload,
   Camera,
   Trash2,
   FlaskConical,
-  Globe,
-  ArrowRightLeft
+  ArrowRightLeft,
+  SlidersHorizontal,
+  Film,
+  Sprout,
+  Megaphone,
+  ShoppingBag,
+  Wand2,
+  Link2,
+  Loader2,
+  Music,
 } from "lucide-react";
 import {
   HaveWantListing,
@@ -25,20 +30,73 @@ import {
   InteractionForm9,
   RealCategoryKey,
   RealSubcategoryKey,
-  PioneerUser
+  PioneerUser,
 } from "../types";
 import { REAL_CATEGORIES_MATRIX } from "../categories";
 import { toast } from "sonner";
 import { publishProductApi } from "../lib/testnetEngine";
 import { spendPoints } from "../lib/communityRewardsService";
-import {
-  getCachedPiMarketData,
-  PI_COMMUNITY_BASELINE_EUR,
-  PI_COMMUNITY_BASELINE_USD
-} from "../lib/piRealPriceService";
+import { getCachedPiMarketData } from "../lib/piRealPriceService";
 import { findCountryByNameOrCode, isValidCoord, WORLD_COUNTRIES } from "../lib/worldAtlas";
+import { getCurrentPiAccessToken } from "../lib/piSdkService";
+import { buildApiUrl } from "../lib/apiConfig";
+import {
+  publishDefiancePostToCloud,
+  publishKm0ListingToCloud,
+  publishShopToCloud,
+} from "../lib/firestoreService";
+import { publishSyncMessage } from "../lib/freeServicesConfig";
+import { DisappearingAdBanner, useCommandAdPair } from "./have2want/DisappearingAdBanner";
+import illustrationP2p from "@/assets/images/ad_illustration_p2p_1796831877688.jpg";
+import illustrationKm0 from "@/assets/images/ad_illustration_km0_1796831877862.jpg";
+import illustrationPulse from "@/assets/images/ad_illustration_pulse_1796831879603.jpg";
+import illustrationSponsor from "@/assets/images/ad_illustration_sponsor_1796831878336.jpg";
 
-// Coordinates dictionary for major Italian cities and default centroid
+type TargetSection = "LISTING" | "KM0" | "PULSE" | "AD";
+type PulseMediaKind = "VIDEO" | "MUSIC_VIDEO" | "AUDIO";
+
+const TARGET_SECTION_CARDS: Array<{
+  id: TargetSection;
+  label: string;
+  hint: string;
+  illustration: string;
+  badge: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  {
+    id: "LISTING",
+    label: "Annuncio / Scambio",
+    hint: "Vendo, Baratto, Cerco",
+    illustration: illustrationP2p,
+    badge: "P2P",
+    icon: ShoppingBag,
+  },
+  {
+    id: "KM0",
+    label: "Km0 / Vetrina",
+    hint: "Produttori locali",
+    illustration: illustrationKm0,
+    badge: "Km 0",
+    icon: Sprout,
+  },
+  {
+    id: "PULSE",
+    label: "Video / Musica",
+    hint: "Defiance Pulse",
+    illustration: illustrationPulse,
+    badge: "Pulse",
+    icon: Film,
+  },
+  {
+    id: "AD",
+    label: "Pubblicità H2W",
+    hint: "Spot interno & Globo",
+    illustration: illustrationSponsor,
+    badge: "Sponsor",
+    icon: Megaphone,
+  },
+];
+
 const CITY_COORDINATES: Record<string, { lat: number; lng: number }> = {
   asti: { lat: 44.9008, lng: 8.2068 },
   torino: { lat: 45.0703, lng: 7.6869 },
@@ -52,7 +110,7 @@ const CITY_COORDINATES: Record<string, { lat: number; lng: number }> = {
   padova: { lat: 45.4064, lng: 11.8768 },
   biella: { lat: 45.5637, lng: 8.0577 },
   alessandria: { lat: 44.9126, lng: 8.6153 },
-  cuneo: { lat: 44.3845, lng: 7.5427 }
+  cuneo: { lat: 44.3845, lng: 7.5427 },
 };
 
 interface CreateListingModalProps {
@@ -62,6 +120,7 @@ interface CreateListingModalProps {
   currentUser: PioneerUser;
   defaultIntent?: InteractionIntent;
   defaultCategory?: RealCategoryKey;
+  defaultSection?: TargetSection;
 }
 
 const INTERACTION_FORMS_9_OPTIONS: { value: InteractionForm9; label: string }[] = [
@@ -82,20 +141,31 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
   onAddListing,
   currentUser,
   defaultIntent = "BARATTO_SCAMBIO",
-  defaultCategory = "casa_fai_da_te"
+  defaultCategory = "casa_fai_da_te",
+  defaultSection = "LISTING",
 }) => {
+  const [targetSection, setTargetSection] = useState<TargetSection>(defaultSection);
+  const [lensInput, setLensInput] = useState("");
+  const [mediaUrlInput, setMediaUrlInput] = useState("");
+  const [pulseMediaKind, setPulseMediaKind] = useState<PulseMediaKind>("VIDEO");
+  const [isAiAnalyzing, setIsAiAnalyzing] = useState(false);
+  const [aiReady, setAiReady] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  const [isPublishing, setIsPublishing] = useState(false);
+
   const [newTitle, setNewTitle] = useState("");
   const [newIntent, setNewIntent] = useState<InteractionIntent>(defaultIntent);
   const [newInteractionForm, setNewInteractionForm] = useState<InteractionForm9>("baratto_puro");
   const [newCategory, setNewCategory] = useState<RealCategoryKey>(defaultCategory);
   const [newSubcategory, setNewSubcategory] = useState<RealSubcategoryKey>("arredamento_mobili");
   const [newDescription, setNewDescription] = useState("");
-  const [newPiPrice, setNewPiPrice] = useState<number>(148.37);
-  const [localFiatPrice, setLocalFiatPrice] = useState<number>(10.00);
+  const [newPiPrice, setNewPiPrice] = useState<number>(14.5);
+  const [localFiatPrice, setLocalFiatPrice] = useState<number>(10.0);
   const [selectedCurrency, setSelectedCurrency] = useState<string>("EUR");
 
   const marketData = getCachedPiMarketData();
-  const currentRate = selectedCurrency === "USD" ? marketData.marketPrice.priceUsd : marketData.marketPrice.priceEur;
+  const currentRate =
+    selectedCurrency === "USD" ? marketData.marketPrice.priceUsd : marketData.marketPrice.priceEur;
 
   const handleFiatChange = (valStr: string) => {
     const val = parseFloat(valStr);
@@ -127,14 +197,109 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
   const [newImageUrl, setNewImageUrl] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [selectedVideoOrAudioUrl, setSelectedVideoOrAudioUrl] = useState<string>("");
   const [isDragging, setIsDragging] = useState(false);
-  const [isDemoListing, setIsDemoListing] = useState<boolean>(false);
-  const [dictatingField, setDictatingField] = useState<"title" | "description" | "exchange" | null>(null);
+  const [dictatingField, setDictatingField] = useState<"lens" | "title" | "description" | "exchange" | null>(null);
   const [hasUsedVoiceAI, setHasUsedVoiceAI] = useState(false);
+  const [isDemoListing, setIsDemoListing] = useState<boolean>(false);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const activeRecognitionRef = useRef<any>(null);
 
-  const startVoiceDictation = (field: "title" | "description" | "exchange") => {
+  const {
+    activeAd: commandAd,
+    triggerLoadAd,
+    triggerPublishAd,
+    clearAd,
+  } = useCommandAdPair("Creazione Unificata H2W");
+
+  useEffect(() => {
+    if (isOpen) {
+      triggerLoadAd();
+      setTargetSection(defaultSection);
+    }
+  }, [isOpen, defaultSection, triggerLoadAd]);
+
+  const runGoogleLensAssist = async (opts?: {
+    overridePrompt?: string;
+    overrideImageBase64?: string;
+    overrideMimeType?: string;
+    overrideMediaUrl?: string;
+    section?: TargetSection;
+  }) => {
+    const activeSection = opts?.section || targetSection;
+    const promptText = (opts?.overridePrompt ?? lensInput).trim();
+    const imgData =
+      opts?.overrideImageBase64 ??
+      (imagePreview && imagePreview.startsWith("data:image/") ? imagePreview : "");
+    const urlText = (opts?.overrideMediaUrl ?? (mediaUrlInput || newImageUrl)).trim();
+
+    if (!promptText && !imgData && !urlText) {
+      toast.info("Inserisci una Foto, detta con la Voce o scrivi 2 parole / URL.");
+      return;
+    }
+
+    setIsAiAnalyzing(true);
+    try {
+      const res = await fetch(buildApiUrl("/api/ai/assist"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetSection: activeSection,
+          textPrompt: promptText,
+          imageBase64: imgData,
+          mimeType: opts?.overrideMimeType || selectedFile?.type || "image/jpeg",
+          mediaUrl: urlText,
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !payload?.success || !payload?.suggestion) {
+        const msg =
+          payload?.error ||
+          "Assistente AI non disponibile: puoi completare manualmente i dettagli qui sotto.";
+        toast.warning(msg);
+        if (promptText && !newTitle) setNewTitle(promptText.slice(0, 55));
+        if (promptText && !newDescription) setNewDescription(promptText);
+        setShowDetails(true);
+        return;
+      }
+
+      const s = payload.suggestion;
+      if (s.title) setNewTitle(String(s.title).slice(0, 65));
+      if (s.description) setNewDescription(String(s.description));
+
+      const matchedCat = REAL_CATEGORIES_MATRIX.find((c) => c.key === s.category);
+      if (matchedCat) {
+        setNewCategory(matchedCat.key);
+        if (matchedCat.subcategories[0]) {
+          setNewSubcategory(matchedCat.subcategories[0].key as RealSubcategoryKey);
+        }
+      }
+
+      if (s.intent === "VENDO" || s.intent === "BARATTO_SCAMBIO" || s.intent === "ACQUISTO_CERCO") {
+        setNewIntent(s.intent);
+      }
+      if (typeof s.estimatedPriceEur === "number" && s.estimatedPriceEur > 0) {
+        const eur = Number(s.estimatedPriceEur.toFixed(2));
+        setLocalFiatPrice(eur);
+        setNewPiPrice(Number((eur / (currentRate || 1)).toFixed(2)));
+      }
+      if (s.mediaKind === "VIDEO" || s.mediaKind === "MUSIC_VIDEO" || s.mediaKind === "AUDIO") {
+        setPulseMediaKind(s.mediaKind);
+      }
+
+      setAiReady(true);
+      toast.success("AI Google Lens: anteprima pronta!");
+    } catch {
+      toast.warning("Connessione AI non raggiunta: apriamo i campi rapidi per te.");
+      if (promptText && !newTitle) setNewTitle(promptText.slice(0, 55));
+      setShowDetails(true);
+    } finally {
+      setIsAiAnalyzing(false);
+    }
+  };
+
+  const startVoiceDictation = (field: "lens" | "title" | "description" | "exchange") => {
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
@@ -147,7 +312,7 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
       if (activeRecognitionRef.current) {
         try {
           activeRecognitionRef.current.stop();
-        } catch (e) {}
+        } catch {}
       }
       setDictatingField(null);
       return;
@@ -156,7 +321,7 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
     if (activeRecognitionRef.current) {
       try {
         activeRecognitionRef.current.abort();
-      } catch (e) {}
+      } catch {}
     }
 
     const rec = new SpeechRecognition();
@@ -166,53 +331,74 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
 
     rec.onstart = () => {
       setDictatingField(field);
-      toast.info(`Ascolto attivo per: ${field === "title" ? "Titolo" : field === "description" ? "Descrizione" : "Cosa cerchi"}`);
+      toast.info("Ascolto attivo...");
     };
 
     rec.onresult = (event: any) => {
       const transcript = event.results[0][0].transcript;
-      if (field === "title") {
+      setHasUsedVoiceAI(true);
+      setDictatingField(null);
+      if (field === "lens") {
+        const combined = lensInput ? `${lensInput} ${transcript}` : transcript;
+        setLensInput(combined);
+        void runGoogleLensAssist({ overridePrompt: combined });
+      } else if (field === "title") {
         setNewTitle((prev) => (prev ? `${prev} ${transcript}` : transcript));
       } else if (field === "description") {
         setNewDescription((prev) => (prev ? `${prev} ${transcript}` : transcript));
       } else if (field === "exchange") {
         setNewDesiredExchange((prev) => (prev ? `${prev} ${transcript}` : transcript));
       }
-      setHasUsedVoiceAI(true);
-      setDictatingField(null);
-      toast.success("Testo acquisito a voce!");
     };
 
-    rec.onerror = (err: any) => {
-      console.warn("Errore vocale:", err.error);
-      setDictatingField(null);
-    };
-
-    rec.onend = () => {
-      setDictatingField(null);
-    };
+    rec.onerror = () => setDictatingField(null);
+    rec.onend = () => setDictatingField(null);
 
     activeRecognitionRef.current = rec;
     rec.start();
   };
 
   const handleFileUpload = (file: File) => {
-    if (!file.type.startsWith("image/")) {
-      toast.error("Seleziona un file immagine valido (JPEG, PNG, WEBP)");
+    const isMedia =
+      file.type.startsWith("image/") ||
+      file.type.startsWith("video/") ||
+      file.type.startsWith("audio/");
+
+    if (!isMedia) {
+      toast.error("Seleziona un'immagine, un video o un file audio valido");
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error("L'immagine non deve superare 5MB");
+    if (file.size > 15 * 1024 * 1024) {
+      toast.error("Il file non deve superare 15MB");
       return;
     }
 
     setSelectedFile(file);
+
+    if (file.type.startsWith("video/") || file.type.startsWith("audio/")) {
+      const objUrl = URL.createObjectURL(file);
+      setSelectedVideoOrAudioUrl(objUrl);
+      setTargetSection("PULSE");
+      setPulseMediaKind(file.type.startsWith("audio/") ? "AUDIO" : "VIDEO");
+      const baseTitle = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+      setLensInput(baseTitle);
+      void runGoogleLensAssist({
+        overridePrompt: baseTitle,
+        overrideMediaUrl: objUrl,
+        section: "PULSE",
+      });
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = (ev) => {
       const result = ev.target?.result as string;
       setImagePreview(result);
       setNewImageUrl(result);
-      toast.success("Immagine caricata con successo!");
+      void runGoogleLensAssist({
+        overrideImageBase64: result,
+        overrideMimeType: file.type,
+      });
     };
     reader.readAsDataURL(file);
   };
@@ -227,541 +413,350 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
 
   if (!isOpen) return null;
 
+  const fallbackCoverUrl =
+    newImageUrl.trim() ||
+    imagePreview ||
+    (newCategory === "libri_scuola_cultura"
+      ? "https://images.unsplash.com/photo-1497633762265-9d179a990aa6?w=600&auto=format&fit=crop&q=80"
+      : newCategory === "auto_moto_veicoli"
+      ? "https://images.unsplash.com/photo-1485965120184-e220f721d03e?w=600&auto=format&fit=crop&q=80"
+      : newCategory === "elettronica_informatica"
+      ? "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&auto=format&fit=crop&q=80"
+      : newCategory === "alimentari_km0"
+      ? "https://images.unsplash.com/photo-1542838132-92c53300491e?w=600&auto=format&fit=crop&q=80"
+      : "https://images.unsplash.com/photo-1581783342308-f792dbdd27c5?w=600&auto=format&fit=crop&q=80");
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim() || !newDescription.trim()) {
-      toast.error("Compila titolo e descrizione per pubblicare");
+    const effectiveTitle = (newTitle || lensInput).trim();
+    const effectiveDescription = (newDescription || effectiveTitle).trim();
+
+    if (!effectiveTitle) {
+      toast.error("Inserisci una foto, 2 parole o un URL per pubblicare.");
       return;
     }
 
-    // === COSTO IN PUNTI ===
-    // Semplice (scritto a mano) = 2 punti | Con aiuto AI (voce) = 4 punti
-    const cost = hasUsedVoiceAI ? 4 : 2;
-    const spend = spendPoints(cost, `Pubblicazione annuncio: "${newTitle.trim()}"`);
-    if (!spend.success) {
-      toast.error(`Ti servono ${cost} punti per pubblicare.`, {
-        description: `Saldo attuale: ${spend.newBalance} punti. Guarda un video nell'Hub Ricompense per guadagnarli.`,
-      });
-      return;
-    }
+    setIsPublishing(true);
+    try {
+      const effectiveCity = newCity.trim() || currentUser.city?.split("/")[0]?.trim() || "Italia";
+      const normCity = effectiveCity.toLowerCase();
+      let cityCoord: { lat: number; lng: number } | null = CITY_COORDINATES[normCity] || null;
+      let resolvedCountryCode: string | undefined;
 
-    const normCity = newCity.trim().toLowerCase();
-    let cityCoord: { lat: number; lng: number } | null = CITY_COORDINATES[normCity] || null;
-    let resolvedCountryCode: string | undefined;
-
-    if (!cityCoord && normCity) {
-      const matchedCountry = findCountryByNameOrCode(newCity.trim());
-      if (matchedCountry && isValidCoord(matchedCountry.lat, matchedCountry.lng)) {
-        cityCoord = { lat: matchedCountry.lat, lng: matchedCountry.lng };
-        resolvedCountryCode = matchedCountry.code;
-      } else {
-        for (const c of WORLD_COUNTRIES) {
-          const reg = c.regions?.find(
-            (r) => r.name.toLowerCase() === normCity || (r.capital && r.capital.toLowerCase() === normCity)
-          );
-          if (reg && isValidCoord(reg.lat, reg.lng)) {
-            cityCoord = { lat: reg.lat, lng: reg.lng };
-            resolvedCountryCode = c.code;
-            break;
-          }
-        }
-      }
-    }
-
-    // Geocodifica reale OpenStreetMap Nominatim se il comune non è nel dizionario rapido
-    if (!cityCoord && newCity.trim().length >= 2 && typeof fetch === "function") {
-      try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 2200);
-        const nomRes = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(
-            [newCity.trim(), newProvince.trim()].filter(Boolean).join(", ")
-          )}`,
-          { signal: controller.signal }
-        );
-        clearTimeout(timer);
-        if (nomRes.ok) {
-          const nomData = await nomRes.json();
-          if (Array.isArray(nomData) && nomData[0]) {
-            const pLat = parseFloat(nomData[0].lat);
-            const pLng = parseFloat(nomData[0].lon);
-            if (isValidCoord(pLat, pLng)) {
-              cityCoord = { lat: pLat, lng: pLng };
+      if (!cityCoord && normCity) {
+        const matchedCountry = findCountryByNameOrCode(effectiveCity);
+        if (matchedCountry && isValidCoord(matchedCountry.lat, matchedCountry.lng)) {
+          cityCoord = { lat: matchedCountry.lat, lng: matchedCountry.lng };
+          resolvedCountryCode = matchedCountry.code;
+        } else {
+          for (const c of WORLD_COUNTRIES) {
+            const reg = c.regions?.find(
+              (r) =>
+                r.name.toLowerCase() === normCity ||
+                (r.capital && r.capital.toLowerCase() === normCity)
+            );
+            if (reg && isValidCoord(reg.lat, reg.lng)) {
+              cityCoord = { lat: reg.lat, lng: reg.lng };
+              resolvedCountryCode = c.code;
+              break;
             }
           }
         }
-      } catch {
-        // Offline o timeout: nessuna coordinata inventata
       }
-    }
 
-    if (!cityCoord && isValidCoord((currentUser as any)?.lat, (currentUser as any)?.lng)) {
-      cityCoord = { lat: (currentUser as any).lat, lng: (currentUser as any).lng };
-    }
+      if (targetSection === "PULSE") {
+        const finalMediaUrl = selectedVideoOrAudioUrl || mediaUrlInput.trim();
+        const postId = `pulse-${Date.now()}`;
+        await publishDefiancePostToCloud({
+          id: postId,
+          title: effectiveTitle,
+          kind: pulseMediaKind === "AUDIO" ? "track" : "reel",
+          authorHandle: currentUser.username || currentUser.name || "@pioniere",
+          tag: newCategory,
+          description: effectiveDescription,
+          mediaUrl: finalMediaUrl || undefined,
+          placement: "CREATOR_SPACE",
+        }).catch(() => false);
 
-    const fuzzyOffsetLat = (Math.random() - 0.5) * 0.012;
-    const fuzzyOffsetLng = (Math.random() - 0.5) * 0.012;
+        publishSyncMessage("CREATOR_PROMO_PUBLISHED", {
+          id: postId,
+          title: effectiveTitle,
+          mediaKind: pulseMediaKind,
+          mediaUrl: finalMediaUrl,
+          posterUrl: imagePreview || newImageUrl || undefined,
+          creatorName: currentUser.name || "Pioniere H2W",
+          creatorHandle: currentUser.username || "@pioniere",
+          countryCode: resolvedCountryCode || "IT",
+          description: effectiveDescription,
+          durationKind: "short",
+          createdAt: new Date().toISOString(),
+        });
 
-    const hasValidCoord = Boolean(cityCoord && isValidCoord(cityCoord.lat, cityCoord.lng));
-    const fuzzyLat = hasValidCoord ? cityCoord!.lat + fuzzyOffsetLat : undefined;
-    const fuzzyLng = hasValidCoord ? cityCoord!.lng + fuzzyOffsetLng : undefined;
+        triggerPublishAd();
+        toast.success("Pubblicato su Defiance Pulse!");
+        onClose();
+        return;
+      }
 
-    const newListing: HaveWantListing = {
-      id: `list-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      intent: newIntent,
-      interactionForm: newInteractionForm,
-      title: newTitle.trim(),
-      description: newDescription.trim(),
-      category: newCategory,
-      subcategory: newSubcategory,
-      piPrice: (newIntent === "VENDO" || newIntent === "ACQUISTO_CERCO") ? Number(newPiPrice) : 0,
-      price: (newIntent === "VENDO" || newIntent === "ACQUISTO_CERCO") ? Number(localFiatPrice) : 0,
-      currency: selectedCurrency,
-      concreteExchange: newIntent !== "VENDO" && newDesiredExchange.trim() ? {
-        offer: {
-          item: newTitle.trim(),
-          quantity: 1,
-          unit: "pezzi",
-          condition: "usato_ottimo"
+      if (targetSection === "KM0") {
+        const okKm0 = await publishKm0ListingToCloud({
+          name: effectiveTitle,
+          description: effectiveDescription,
+          imageUrl: fallbackCoverUrl,
+          category: newCategory || "alimentari_km0",
+          location: effectiveCity,
+          pricePi: Math.max(0.25, Number(newPiPrice) || 2),
+          acceptsPi: true,
+        }).catch(() => false);
+
+        publishSyncMessage("LISTING_SYNC", {
+          section: "KM0",
+          title: effectiveTitle,
+          location: effectiveCity,
+          pricePi: Math.max(0.25, Number(newPiPrice) || 2),
+        });
+
+        triggerPublishAd();
+        toast.success(okKm0 ? "Prodotto Km0 pubblicato in vetrina!" : "Prodotto Km0 inviato in coda locale!");
+        onClose();
+        return;
+      }
+
+      if (targetSection === "AD") {
+        const shopPayload = {
+          id: `ad-h2w-${Date.now()}`,
+          name: effectiveTitle,
+          category: newCategory,
+          city: effectiveCity,
+          description: effectiveDescription,
+          approvedH2W: true,
+          createdInApp: true,
+          isAd: true,
+          piAccepted: true,
+          adHeadline: effectiveTitle,
+          flyerUrl: fallbackCoverUrl,
+          lat: cityCoord?.lat ?? 41.8902,
+          lng: cityCoord?.lng ?? 12.4922,
+          countryCode: resolvedCountryCode || "IT",
+        };
+        await publishShopToCloud(shopPayload).catch(() => false);
+        triggerPublishAd();
+        toast.success("Spazio Pubblicitario H2W approvato e pubblicato!");
+        onClose();
+        return;
+      }
+
+      // === TARGET_SECTION === 'LISTING' ===
+      const cost = hasUsedVoiceAI ? 4 : 2;
+      const spend = spendPoints(cost, `Pubblicazione annuncio: "${effectiveTitle}"`);
+      if (!spend.success) {
+        toast.error(`Ti servono ${cost} punti per pubblicare.`, {
+          description: `Saldo attuale: ${spend.newBalance} punti.`,
+        });
+        return;
+      }
+
+      if (!cityCoord && effectiveCity.length >= 2 && typeof fetch === "function") {
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 2200);
+          const nomRes = await fetch(
+            `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(
+              [effectiveCity, newProvince.trim()].filter(Boolean).join(", ")
+            )}`,
+            { signal: controller.signal }
+          );
+          clearTimeout(timer);
+          if (nomRes.ok) {
+            const nomData = await nomRes.json();
+            if (Array.isArray(nomData) && nomData[0]) {
+              const pLat = parseFloat(nomData[0].lat);
+              const pLng = parseFloat(nomData[0].lon);
+              if (isValidCoord(pLat, pLng)) cityCoord = { lat: pLat, lng: pLng };
+            }
+          }
+        } catch {}
+      }
+
+      if (!cityCoord && isValidCoord((currentUser as any)?.lat, (currentUser as any)?.lng)) {
+        cityCoord = { lat: (currentUser as any).lat, lng: (currentUser as any).lng };
+      }
+
+      const fuzzyOffsetLat = (Math.random() - 0.5) * 0.012;
+      const fuzzyOffsetLng = (Math.random() - 0.5) * 0.012;
+      const hasValidCoord = Boolean(cityCoord && isValidCoord(cityCoord.lat, cityCoord.lng));
+      const fuzzyLat = hasValidCoord ? cityCoord!.lat + fuzzyOffsetLat : undefined;
+      const fuzzyLng = hasValidCoord ? cityCoord!.lng + fuzzyOffsetLng : undefined;
+
+      const newListing: HaveWantListing = {
+        id: `list-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        intent: newIntent,
+        interactionForm: newInteractionForm,
+        title: effectiveTitle,
+        description: effectiveDescription,
+        category: newCategory,
+        subcategory: newSubcategory,
+        piPrice: newIntent === "VENDO" || newIntent === "ACQUISTO_CERCO" ? Number(newPiPrice) : 0,
+        price: newIntent === "VENDO" || newIntent === "ACQUISTO_CERCO" ? Number(localFiatPrice) : 0,
+        currency: selectedCurrency,
+        concreteExchange:
+          newIntent !== "VENDO" && newDesiredExchange.trim()
+            ? {
+                offer: {
+                  item: effectiveTitle,
+                  quantity: 1,
+                  unit: "pezzi",
+                  condition: "usato_ottimo",
+                },
+                wanted: {
+                  item: newDesiredExchange.trim(),
+                  quantity: 1,
+                  unit: "pezzi",
+                },
+                territorialScope: "citta_area",
+                itemOrServiceAccepted: newDesiredExchange.trim(),
+              }
+            : undefined,
+        author: {
+          name: currentUser.name || "Pioniere Solidale",
+          username: currentUser.username || "@pioniere_001",
+          avatar:
+            currentUser.avatar ||
+            "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
+          reputation: currentUser.reputation || 5.0,
+          isPioneerVerified: true,
+          city: effectiveCity,
+          province: newProvince.trim().toUpperCase(),
         },
-        wanted: {
-          item: newDesiredExchange.trim(),
-          quantity: 1,
-          unit: "pezzi"
-        },
-        territorialScope: "citta_area",
-        itemOrServiceAccepted: newDesiredExchange.trim()
-      } : undefined,
-      author: {
-        name: currentUser.name || "Pioniere Solidale",
-        username: currentUser.username || "@pioniere_001",
-        avatar: currentUser.avatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
-        reputation: currentUser.reputation || 5.0,
-        isPioneerVerified: true,
-        city: newCity.trim(),
-        province: newProvince.trim().toUpperCase()
-      },
-      ...(hasValidCoord && isValidCoord(fuzzyLat, fuzzyLng)
-        ? { lat: fuzzyLat, lng: fuzzyLng }
-        : {}),
-      ...(resolvedCountryCode ? { countryCode: resolvedCountryCode } : {}),
-      locationArea: newProvince.trim()
-        ? `${newCity.trim()} (${newProvince.trim().toUpperCase()})`
-        : newCity.trim(),
-      isFuzzyLocation: true,
-      imageUrl: newImageUrl.trim() || (
-        newCategory === "libri_scuola_cultura"
-          ? "https://images.unsplash.com/photo-1497633762265-9d179a990aa6?w=600&auto=format&fit=crop&q=80"
-          : newCategory === "auto_moto_veicoli"
-          ? "https://images.unsplash.com/photo-1485965120184-e220f721d03e?w=600&auto=format&fit=crop&q=80"
-          : newCategory === "elettronica_informatica"
-          ? "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&auto=format&fit=crop&q=80"
-          : "https://images.unsplash.com/photo-1581783342308-f792dbdd27c5?w=600&auto=format&fit=crop&q=80"
-      ),
-      createdAt: new Date().toISOString(),
-      tags: [newCategory, newIntent, newSubcategory, newInteractionForm],
-      status: "active",
-      isDemo: isDemoListing
-    };
+        ...(hasValidCoord && isValidCoord(fuzzyLat, fuzzyLng)
+          ? { lat: fuzzyLat, lng: fuzzyLng }
+          : {}),
+        ...(resolvedCountryCode ? { countryCode: resolvedCountryCode } : {}),
+        locationArea: newProvince.trim()
+          ? `${effectiveCity} (${newProvince.trim().toUpperCase()})`
+          : effectiveCity,
+        isFuzzyLocation: true,
+        imageUrl: fallbackCoverUrl,
+        createdAt: new Date().toISOString(),
+        tags: [newCategory, newIntent, newSubcategory, newInteractionForm],
+        status: "active",
+        isDemo: isDemoListing,
+        isExternal: false,
+        originType: "REAL_P2P",
+        piAuthenticated: Boolean(
+          (currentUser as any)?.piAuthenticated ||
+            currentUser?.verifiedKYC ||
+            getCurrentPiAccessToken()
+        ),
+      };
 
-    onAddListing(newListing);
+      onAddListing(newListing);
+      triggerPublishAd();
 
-    // Sincronizzazione con il Flat DB / Backend API REST Testnet solo con coordinate valide (zero Null Island / crash null)
-    if (isValidCoord(fuzzyLat, fuzzyLng)) {
-      publishProductApi({
-        product_name: newTitle.trim(),
-        specs_anno: "2024",
-        user_lat: fuzzyLat!,
-        user_lng: fuzzyLng!,
-        is_18_plus: false,
-        imageFile: selectedFile,
-        imageUrl: newImageUrl.trim() || undefined
-      }).catch((err) => {
-        console.warn("Testnet sync notification:", err);
+      if (isValidCoord(fuzzyLat, fuzzyLng)) {
+        publishProductApi({
+          product_name: effectiveTitle,
+          specs_anno: "2024",
+          user_lat: fuzzyLat!,
+          user_lng: fuzzyLng!,
+          is_18_plus: false,
+          imageFile: selectedFile,
+          imageUrl: newImageUrl.trim() || undefined,
+        }).catch(() => {});
+      }
+
+      toast.success("Annuncio pubblicato!", {
+        description: `Spesi ${cost} punti · Saldo: ${spend.newBalance} pt`,
       });
+      setHasUsedVoiceAI(false);
+      onClose();
+    } finally {
+      setIsPublishing(false);
     }
-
-    toast.success("🎉 Annuncio Pubblicato!", {
-      description: `Spesi ${cost} punti. Saldo rimasto: ${spend.newBalance} punti.`,
-    });
-
-    setHasUsedVoiceAI(false);
-    onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md overflow-y-auto">
       <motion.div
-        initial={{ scale: 0.95, opacity: 0, y: 15 }}
+        initial={{ scale: 0.96, opacity: 0, y: 12 }}
         animate={{ scale: 1, opacity: 1, y: 0 }}
-        exit={{ scale: 0.95, opacity: 0, y: 15 }}
-        className="w-full max-w-xl bg-slate-900 rounded-3xl border border-slate-700/80 p-5 sm:p-7 space-y-4 sm:space-y-5 shadow-2xl my-6 text-slate-100 relative"
+        exit={{ scale: 0.96, opacity: 0, y: 12 }}
+        className="w-full max-w-xl bg-slate-900 rounded-3xl border border-slate-700/80 p-5 sm:p-6 space-y-4 shadow-2xl my-6 text-slate-100 relative"
       >
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+        {/* Header Essenziale */}
+        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-amber-400 text-slate-950 flex items-center justify-center font-black shadow-md">
-              <Plus className="w-5 h-5 stroke-[3]" />
+              <Wand2 className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base sm:text-lg font-black text-white">Pubblica Nuovo Annuncio</h3>
-              <p className="text-xs text-slate-400">What you have → What you want • 0 Commissioni</p>
+              <h3 className="text-base font-black text-white">Crea con AI · Google Lens</h3>
+              <p className="text-[11px] text-slate-400">Foto, Voce o URL · pubblica nella sezione scelta</p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-all cursor-pointer"
+            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
+        {/* Banner 1+1 (Caricamento) Pi Ads / H2W */}
+        {commandAd && (
+          <DisappearingAdBanner ad={commandAd} onDismiss={clearAd} variant="inline" />
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-4">
-          {/* 3 Action Switches */}
-          <div>
-            <label className="block text-xs font-bold text-slate-300 mb-1.5">
-              Intento di Scambio <span className="text-amber-400">*</span>
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => setNewIntent("VENDO")}
-                className={`py-2.5 px-2 rounded-2xl font-black text-xs transition-all flex flex-col items-center gap-1 cursor-pointer ${
-                  newIntent === "VENDO"
-                    ? "bg-emerald-400 text-slate-950 shadow-md shadow-emerald-500/20 ring-2 ring-emerald-300"
-                    : "bg-slate-950 text-slate-400 border border-slate-800 hover:bg-slate-800"
-                }`}
-              >
-                <Coins className="w-4 h-4" />
-                <span>VENDO (in π)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setNewIntent("BARATTO_SCAMBIO")}
-                className={`py-2.5 px-2 rounded-2xl font-black text-xs transition-all flex flex-col items-center gap-1 cursor-pointer ${
-                  newIntent === "BARATTO_SCAMBIO"
-                    ? "bg-amber-400 text-slate-950 shadow-md shadow-amber-500/20 ring-2 ring-amber-300"
-                    : "bg-slate-950 text-slate-400 border border-slate-800 hover:bg-slate-800"
-                }`}
-              >
-                <HeartHandshake className="w-4 h-4" />
-                <span>SCAMBIO</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setNewIntent("ACQUISTO_CERCO")}
-                className={`py-2.5 px-2 rounded-2xl font-black text-xs transition-all flex flex-col items-center gap-1 cursor-pointer ${
-                  newIntent === "ACQUISTO_CERCO"
-                    ? "bg-sky-400 text-slate-950 shadow-md shadow-sky-500/20 ring-2 ring-sky-300"
-                    : "bg-slate-950 text-slate-400 border border-slate-800 hover:bg-slate-800"
-                }`}
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>CERCO</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Title */}
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="block text-xs font-bold text-slate-300">
-                Titolo dell'Oggetto, Bene o Servizio <span className="text-amber-400">*</span>
-              </label>
-              <button
-                type="button"
-                onClick={() => startVoiceDictation("title")}
-                className={`text-[11px] px-2 py-0.5 rounded-lg border flex items-center gap-1 transition-all cursor-pointer ${
-                  dictatingField === "title"
-                    ? "bg-red-500 text-white border-red-400 animate-pulse"
-                    : "bg-slate-950 text-slate-400 hover:text-amber-300 border-slate-800"
-                }`}
-                title="Detta il titolo a voce"
-              >
-                {dictatingField === "title" ? <Mic className="w-3 h-3 animate-spin" /> : <Mic className="w-3 h-3" />}
-                <span>{dictatingField === "title" ? "In ascolto..." : "Detta a Voce"}</span>
-              </button>
-            </div>
-            <input
-              type="text"
-              required
-              placeholder="Es: Libri di Matematica 3° Superiore, Trapano Bosch, Bicicletta..."
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs sm:text-sm focus:outline-none focus:border-amber-400"
-            />
-          </div>
-
-          {/* Quick preset for Libri Scolastici & 9 Forme di Interazione */}
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setNewCategory("libri_scuola_cultura");
-                  setNewSubcategory("scambio_libri_scolastici");
-                  setNewInteractionForm("scambio_libri_scuola");
-                  if (!newTitle) setNewTitle("Libri Scolastici Usati");
-                  toast.info("Impostata categoria: Libri Scolastici e Cultura");
-                }}
-                className="text-[11px] px-2.5 py-1 rounded-xl bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border border-orange-500/30 font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <GraduationCap className="w-3.5 h-3.5" />
-                <span>Imposta per Libri Scolastici</span>
-              </button>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1">
-                Forma di Interazione Libera (9 Modalità Comunità)
-              </label>
-              <select
-                value={newInteractionForm}
-                onChange={(e) => {
-                  const form = e.target.value as InteractionForm9;
-                  setNewInteractionForm(form);
-                  if (form === "cessione_pi") setNewIntent("VENDO");
-                  else if (form === "ricerca_bisogno") setNewIntent("ACQUISTO_CERCO");
-                  else if (form === "baratto_puro" || form === "prestito_temporaneo") setNewIntent("BARATTO_SCAMBIO");
-                  else if (form === "passaggio_carpool") {
-                    setNewCategory("servizi_lavoro_buoni");
-                    setNewSubcategory("trasferte_passaggi_carpool");
-                  } else if (form === "scambio_libri_scuola") {
-                    setNewCategory("libri_scuola_cultura");
-                    setNewSubcategory("scambio_libri_scolastici");
-                  } else if (form === "competenza_servizio") {
-                    setNewCategory("servizi_lavoro_buoni");
-                    setNewSubcategory("manodopera_mestieri_riparazioni");
-                  } else if (form === "km0_filiera_corta") {
-                    setNewCategory("alimentari_km0");
-                    setNewSubcategory("ortofrutta_fresca_stagione");
-                  } else if (form === "orientamento_gratuito_specialista") {
-                    setNewCategory("rete_specialisti_supporto");
-                    setNewSubcategory("medici_comunita");
-                  }
-                }}
-                className="w-full px-3 py-2 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400 cursor-pointer"
-              >
-                {INTERACTION_FORMS_9_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Category & Subcategory */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1">Categoria Reale</label>
-              <select
-                value={newCategory}
-                onChange={(e) => {
-                  const catKey = e.target.value as RealCategoryKey;
-                  setNewCategory(catKey);
-                  const catObj = REAL_CATEGORIES_MATRIX.find((c) => c.key === catKey);
-                  if (catObj && catObj.subcategories[0]) {
-                    setNewSubcategory(catObj.subcategories[0].key as RealSubcategoryKey);
-                  }
-                }}
-                className="w-full px-3 py-2 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400 cursor-pointer"
-              >
-                {REAL_CATEGORIES_MATRIX.map((c) => (
-                  <option key={c.key} value={c.key}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1">Sottocategoria</label>
-              <select
-                value={newSubcategory}
-                onChange={(e) => setNewSubcategory(e.target.value as RealSubcategoryKey)}
-                className="w-full px-3 py-2 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400 cursor-pointer"
-              >
-                {(REAL_CATEGORIES_MATRIX.find((c) => c.key === newCategory)?.subcategories || []).map((sub) => (
-                  <option key={sub.key} value={sub.key}>
-                    {sub.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {newIntent === "VENDO" || newIntent === "ACQUISTO_CERCO" ? (
-              <div className="col-span-1 sm:col-span-2 py-3 border-y border-slate-800 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <label className="block text-xs font-bold text-slate-200">
-                    {newIntent === "VENDO" ? "Prezzo di Vendita" : "Budget / Prezzo d'Acquisto"} (Conversione Automatica)
-                  </label>
-                  {/* Riferimento Reale CoinMarketCap */}
-                  <div className="flex items-center gap-1.5 bg-slate-950 px-2.5 py-1 rounded-xl border border-slate-800 text-[10px] text-emerald-400 font-mono">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    CoinMarketCap Live: 1 π ≈ {currentRate} {selectedCurrency}
+          {/* 1. Scelta Sezione di Destinazione con Illustrazioni Grafiche per tipologia */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {TARGET_SECTION_CARDS.map((card) => {
+              const active = targetSection === card.id;
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  onClick={() => setTargetSection(card.id)}
+                  className={`group relative rounded-2xl border text-left transition-all cursor-pointer overflow-hidden p-1.5 flex flex-col gap-1.5 ${
+                    active
+                      ? "bg-amber-400 text-slate-950 border-amber-300 shadow-lg ring-2 ring-amber-300"
+                      : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
+                  }`}
+                >
+                  <div className="relative aspect-[16/11] w-full rounded-xl overflow-hidden bg-slate-900">
+                    <img
+                      src={card.illustration}
+                      alt={card.label}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                    <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-black text-white backdrop-blur-sm">
+                      {card.badge}
+                    </span>
                   </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-[1fr,auto,1fr] items-center gap-2.5">
-                  {/* Input Valuta Locale */}
-                  <div className="relative">
-                    <label className="text-[10px] text-slate-400 font-bold block mb-1">
-                      Prezzo in Valuta Locale ({selectedCurrency})
-                    </label>
-                    <div className="flex items-center rounded-xl bg-slate-950 border border-slate-700 overflow-hidden focus-within:border-amber-400">
-                      <select
-                        value={selectedCurrency}
-                        onChange={(e) => setSelectedCurrency(e.target.value)}
-                        className="bg-slate-900 text-white font-bold text-xs px-2.5 py-2 border-r border-slate-800 focus:outline-none cursor-pointer"
-                      >
-                        <option value="EUR">€ EUR</option>
-                        <option value="USD">$ USD</option>
-                        <option value="GBP">£ GBP</option>
-                        <option value="CHF">CHF</option>
-                      </select>
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        value={localFiatPrice || ""}
-                        onChange={(e) => handleFiatChange(e.target.value)}
-                        placeholder="Es: 50.00"
-                        className="w-full px-3 py-2 bg-transparent text-white font-mono font-bold text-xs focus:outline-none"
-                      />
-                    </div>
+                  <div className="px-1 pb-0.5">
+                    <span className="text-[11px] font-black leading-tight block truncate">
+                      {card.label}
+                    </span>
+                    <span
+                      className={`text-[9px] leading-tight block truncate ${
+                        active ? "text-slate-900 font-semibold" : "text-slate-400"
+                      }`}
+                    >
+                      {card.hint}
+                    </span>
                   </div>
-
-                  {/* Icona Sync Bidirezionale */}
-                  <div className="hidden sm:flex items-center justify-center pt-5 text-amber-400">
-                    <ArrowRightLeft className="w-4 h-4" />
-                  </div>
-
-                  {/* Input Pi Coin Calcolato Automaticamente */}
-                  <div className="relative">
-                    <label className="text-[10px] text-amber-400 font-bold block mb-1">
-                      Equivalente Convertito in Pi Coin (π)
-                    </label>
-                    <div className="flex items-center rounded-xl bg-slate-950 border border-amber-500/50 overflow-hidden focus-within:border-amber-400">
-                      <span className="px-3 py-2 bg-amber-500/10 text-amber-400 font-bold text-xs border-r border-slate-800 font-mono">
-                        π
-                      </span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        required
-                        value={newPiPrice || ""}
-                        onChange={(e) => handlePiChange(e.target.value)}
-                        placeholder="Es: 1.59"
-                        className="w-full px-3 py-2 bg-transparent text-amber-300 font-mono font-bold text-xs focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="text-[10px] text-slate-400 flex items-center justify-between pt-1">
-                  <span>Tasso di cambio: <strong>1 π ≈ {currentRate} {selectedCurrency}</strong></span>
-                  <span className="text-emerald-400 font-mono">Conversione automatica attiva ✓</span>
-                </div>
-              </div>
-            ) : (
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-bold text-slate-300">Formula Baratto: Cosa cerchi in cambio</label>
-                  <button
-                    type="button"
-                    onClick={() => startVoiceDictation("exchange")}
-                    className={`text-[10px] px-1.5 py-0.5 rounded border flex items-center gap-1 transition-all cursor-pointer ${
-                      dictatingField === "exchange"
-                        ? "bg-red-500 text-white border-red-400 animate-pulse"
-                        : "bg-slate-950 text-slate-400 hover:text-amber-300 border-slate-800"
-                    }`}
-                  >
-                    <Mic className="w-2.5 h-2.5" />
-                    <span>{dictatingField === "exchange" ? "Ascolto..." : "Detta"}</span>
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  placeholder="Es: Libri di narrativa, attrezzi..."
-                  value={newDesiredExchange}
-                  onChange={(e) => setNewDesiredExchange(e.target.value)}
-                  className="w-full px-3 py-2 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400"
-                />
-              </div>
-            )}
+                </button>
+              );
+            })}
           </div>
 
-          {/* Description */}
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="block text-xs font-bold text-slate-300">
-                Descrizione Dettagliata <span className="text-amber-400">*</span>
-              </label>
-              <button
-                type="button"
-                onClick={() => startVoiceDictation("description")}
-                className={`text-[11px] px-2 py-0.5 rounded-lg border flex items-center gap-1 transition-all cursor-pointer ${
-                  dictatingField === "description"
-                    ? "bg-red-500 text-white border-red-400 animate-pulse"
-                    : "bg-slate-950 text-slate-400 hover:text-amber-300 border-slate-800"
-                }`}
-                title="Detta la descrizione a voce"
-              >
-                <Mic className="w-3 h-3" />
-                <span>{dictatingField === "description" ? "In ascolto..." : "Detta Descrizione"}</span>
-              </button>
-            </div>
-            <textarea
-              rows={3}
-              required
-              placeholder="Descrivi dettagli, condizioni d'uso, disponibilità per lo scambio in presenza..."
-              value={newDescription}
-              onChange={(e) => setNewDescription(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400 resize-none"
-            />
-          </div>
-
-          {/* Location Area & Privacy Masking */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1">Città o Territorio</label>
-              <input
-                type="text"
-                required
-                value={newCity}
-                onChange={(e) => setNewCity(e.target.value)}
-                placeholder="Es. Roma, Paris, Madrid, New York..."
-                className="w-full px-3 py-2 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1">Regione / Sigla Territoriale</label>
-              <input
-                type="text"
-                maxLength={4}
-                value={newProvince}
-                onChange={(e) => setNewProvince(e.target.value.toUpperCase())}
-                placeholder="Es. RM, 75, NY, 28..."
-                className="w-full px-3 py-2 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400 uppercase font-mono"
-              />
-            </div>
-          </div>
-
-          {/* Image Upload & Drag-and-Drop */}
-          <div>
-            <label className="block text-xs font-bold text-slate-300 mb-1">
-              Foto dell'Articolo (Carica File o Incolla URL)
-            </label>
-
-            {/* Hidden native input */}
+          {/* 2. Box Cattura Unica Google Lens (Foto / Voce / URL o 2 Parole) */}
+          <div className="rounded-2xl bg-slate-950/90 border border-slate-800 p-3.5 space-y-3">
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept={targetSection === "PULSE" ? "image/*,video/*,audio/*" : "image/*"}
               className="hidden"
               onChange={(e) => {
                 if (e.target.files && e.target.files[0]) {
@@ -770,149 +765,465 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
               }}
             />
 
-            {imagePreview || newImageUrl ? (
-              <div className="relative rounded-2xl border border-slate-800 overflow-hidden bg-slate-950 p-2 flex items-center gap-3">
-                <img
-                  src={imagePreview || newImageUrl}
-                  alt="Anteprima"
-                  className="w-16 h-16 rounded-xl object-cover border border-slate-700 shrink-0"
-                />
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-bold text-slate-200">Immagine allegata</p>
-                  <p className="text-[10px] text-emerald-400 flex items-center gap-1 mt-0.5">
-                    <CheckCircle2 className="w-3 h-3" /> Pronta per la pubblicazione
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setImagePreview(null);
-                    setNewImageUrl("");
-                  }}
-                  className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 transition-colors cursor-pointer"
-                  title="Rimuovi immagine"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ) : (
-              <div
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
                 onDragOver={(e) => {
                   e.preventDefault();
                   setIsDragging(true);
                 }}
                 onDragLeave={() => setIsDragging(false)}
                 onDrop={handleDrop}
-                onClick={() => fileInputRef.current?.click()}
-                className={`p-4 rounded-2xl border-2 border-dashed transition-all cursor-pointer text-center flex flex-col items-center justify-center gap-2 ${
+                className={`py-3 px-3 rounded-2xl border-2 border-dashed flex items-center justify-center gap-2 text-xs font-black transition-all cursor-pointer ${
                   isDragging
-                    ? "border-amber-400 bg-amber-400/10"
-                    : "border-slate-800 hover:border-slate-700 bg-slate-950/60 hover:bg-slate-950"
+                    ? "border-amber-400 bg-amber-400/15 text-amber-300"
+                    : "border-slate-700 hover:border-amber-400/70 bg-slate-900 text-white"
                 }`}
               >
-                <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-amber-400">
-                  <Camera className="w-4 h-4" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-200">
-                    Clicca per scattare o scegliere una foto, oppure trascinala qui
-                  </p>
-                  <p className="text-[10px] text-slate-400 mt-0.5">
-                    Supporta fotocamera smartphone, PNG, JPG, WEBP fino a 5MB
-                  </p>
-                </div>
-              </div>
-            )}
+                <Camera className="w-4 h-4 text-amber-400" />
+                <span>{targetSection === "PULSE" ? "Foto / Video / Audio" : "Scatta o Carica Foto"}</span>
+              </button>
 
-            {/* Optional URL input fallback */}
-            <div className="mt-2">
+              <button
+                type="button"
+                onClick={() => startVoiceDictation("lens")}
+                className={`py-3 px-3 rounded-2xl border flex items-center justify-center gap-2 text-xs font-black transition-all cursor-pointer ${
+                  dictatingField === "lens"
+                    ? "bg-red-500 text-white border-red-400 animate-pulse"
+                    : "bg-slate-900 hover:bg-slate-800 text-white border-slate-700"
+                }`}
+              >
+                <Mic className="w-4 h-4 text-sky-400" />
+                <span>{dictatingField === "lens" ? "In ascolto..." : "Detta a Voce"}</span>
+              </button>
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                type="text"
+                placeholder="Scrivi 2 parole (es. Bici corsa usata, Miele acacia...)"
+                value={lensInput}
+                onChange={(e) => setLensInput(e.target.value)}
+                className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400"
+              />
+              <button
+                type="button"
+                disabled={isAiAnalyzing}
+                onClick={() => void runGoogleLensAssist()}
+                className="px-3.5 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white font-black text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                {isAiAnalyzing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                <span>Compila AI</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Link2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <input
                 type="url"
-                placeholder="Oppure inserisci URL immagine (https://...)"
-                value={imagePreview?.startsWith("data:") ? "" : newImageUrl}
+                placeholder={
+                  targetSection === "PULSE"
+                    ? "Incolla URL diretto video o audio (qualsiasi fonte dei 195 paesi)"
+                    : "Oppure incolla URL immagine o scheda (https://...)"
+                }
+                value={mediaUrlInput}
                 onChange={(e) => {
-                  setNewImageUrl(e.target.value);
-                  setImagePreview(e.target.value || null);
+                  const val = e.target.value;
+                  setMediaUrlInput(val);
+                  if (targetSection !== "PULSE") {
+                    setNewImageUrl(val);
+                    setImagePreview(val || null);
+                  }
                 }}
-                className="w-full px-3 py-1.5 rounded-xl bg-slate-950/60 border border-slate-800/80 text-white text-[11px] focus:outline-none focus:border-amber-400 placeholder-slate-500"
+                className="w-full px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-[11px] focus:outline-none focus:border-amber-400"
               />
             </div>
+
+            {targetSection === "PULSE" && (
+              <div className="flex items-center gap-1.5 pt-1">
+                {([
+                  { id: "VIDEO", label: "Video", icon: Film },
+                  { id: "MUSIC_VIDEO", label: "Video Musicale", icon: Sparkles },
+                  { id: "AUDIO", label: "Musica / Audio", icon: Music },
+                ] as const).map((m) => {
+                  const MIcon = m.icon;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setPulseMediaKind(m.id)}
+                      className={`flex-1 py-1.5 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 border cursor-pointer ${
+                        pulseMediaKind === m.id
+                          ? "bg-pink-500 text-white border-pink-400"
+                          : "bg-slate-900 text-slate-400 border-slate-800"
+                      }`}
+                    >
+                      <MIcon className="w-3 h-3" />
+                      <span>{m.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {/* Natura dell'Annuncio: Trasparenza Community (Reale vs Di Prova) */}
-          <div className="pt-2 border-t border-slate-800 space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-amber-400" />
-                <span>Natura dell'Annuncio (Trasparenza)</span>
-              </label>
-              <span className="text-[10px] font-mono text-slate-400">Etichetta Pubblica</span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setIsDemoListing(false)}
-                className={`p-2.5 rounded-xl border text-left flex items-start gap-2 transition-all cursor-pointer ${
-                  !isDemoListing
-                    ? "bg-emerald-500/10 border-emerald-500/60 text-emerald-300 ring-1 ring-emerald-500/40"
-                    : "bg-slate-900/50 border-slate-800 text-slate-400 hover:text-slate-300"
-                }`}
-              >
-                <CheckCircle2 className={`w-4 h-4 shrink-0 mt-0.5 ${!isDemoListing ? "text-emerald-400" : "text-slate-600"}`} />
-                <div>
-                  <div className="text-xs font-black">Annuncio Reale</div>
-                  <div className="text-[10px] text-slate-400 leading-tight mt-0.5">
-                    Oggetto o servizio realmente disponibile per lo scambio locale.
-                  </div>
+          {/* 3. Scheda Anteprima Pulita (AI-Populated) */}
+          {(aiReady || newTitle || imagePreview || selectedVideoOrAudioUrl) && (
+            <div className="rounded-2xl bg-slate-950 border border-emerald-500/35 p-3 flex items-center gap-3">
+              <img
+                src={fallbackCoverUrl}
+                alt="Anteprima"
+                className="w-16 h-16 rounded-xl object-cover border border-slate-700 shrink-0"
+              />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
+                    {targetSection === "LISTING"
+                      ? newIntent === "VENDO"
+                        ? `${newPiPrice} π`
+                        : newIntent === "ACQUISTO_CERCO"
+                        ? "CERCO"
+                        : "SCAMBIO"
+                      : targetSection}
+                  </span>
+                  <span className="text-[10px] text-slate-400 truncate">
+                    {REAL_CATEGORIES_MATRIX.find((c) => c.key === newCategory)?.label}
+                  </span>
                 </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsDemoListing(true)}
-                className={`p-2.5 rounded-xl border text-left flex items-start gap-2 transition-all cursor-pointer ${
-                  isDemoListing
-                    ? "bg-sky-500/10 border-sky-500/60 text-sky-300 ring-1 ring-sky-500/40"
-                    : "bg-slate-900/50 border-slate-800 text-slate-400 hover:text-slate-300"
-                }`}
-              >
-                <FlaskConical className={`w-4 h-4 shrink-0 mt-0.5 ${isDemoListing ? "text-sky-400" : "text-slate-600"}`} />
-                <div>
-                  <div className="text-xs font-black flex items-center gap-1">
-                    <span>Di Prova / Test</span>
-                    <span className="text-[9px] px-1 py-0.2 bg-sky-400/20 text-sky-300 rounded font-mono">🧪</span>
-                  </div>
-                  <div className="text-[10px] text-slate-400 leading-tight mt-0.5">
-                    Per prendere confidenza con l'app senza vincoli fisici di scambio.
-                  </div>
-                </div>
-              </button>
+                <p className="text-sm font-black text-white truncate mt-0.5">
+                  {newTitle || lensInput || "Bozza pronta"}
+                </p>
+                <p className="text-[11px] text-slate-400 line-clamp-1">
+                  {newDescription || "Pronto per la pubblicazione immediata"}
+                </p>
+              </div>
+              {imagePreview && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImagePreview(null);
+                    setNewImageUrl("");
+                    setSelectedFile(null);
+                  }}
+                  className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 cursor-pointer"
+                  title="Rimuovi foto"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
             </div>
-          </div>
+          )}
 
-          {/* Privacy Note */}
-          <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-start gap-2 text-[11px] text-slate-400">
-            <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-            <span>
-              <strong>Protezione Privacy:</strong> La posizione viene posizionata come baricentro urbano fuzzy per proteggere l'indirizzo privato. L'incontro avverrà nei Punti Certificati.
+          {/* Toggle Modifica Dettagli Completi (preserva tutte le 9 modalità, Pi/Fiat, città, libri) */}
+          <button
+            type="button"
+            onClick={() => setShowDetails((prev) => !prev)}
+            className="w-full py-2 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-300 flex items-center justify-between cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" />
+              <span>{showDetails ? "Nascondi dettagli avanzati" : "Modifica titolo, prezzo, baratto o città"}</span>
             </span>
-          </div>
+            <span className="text-[10px] text-slate-400">{showDetails ? "▲" : "▼"}</span>
+          </button>
+
+          {showDetails && (
+            <div className="space-y-3.5 pt-2 border-t border-slate-800">
+              {targetSection === "LISTING" && (
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setNewIntent("VENDO")}
+                    className={`py-2 px-2 rounded-xl font-black text-xs flex items-center justify-center gap-1 cursor-pointer ${
+                      newIntent === "VENDO"
+                        ? "bg-emerald-400 text-slate-950"
+                        : "bg-slate-950 text-slate-400 border border-slate-800"
+                    }`}
+                  >
+                    <Coins className="w-3.5 h-3.5" />
+                    <span>VENDO</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewIntent("BARATTO_SCAMBIO")}
+                    className={`py-2 px-2 rounded-xl font-black text-xs flex items-center justify-center gap-1 cursor-pointer ${
+                      newIntent === "BARATTO_SCAMBIO"
+                        ? "bg-amber-400 text-slate-950"
+                        : "bg-slate-950 text-slate-400 border border-slate-800"
+                    }`}
+                  >
+                    <HeartHandshake className="w-3.5 h-3.5" />
+                    <span>SCAMBIO</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewIntent("ACQUISTO_CERCO")}
+                    className={`py-2 px-2 rounded-xl font-black text-xs flex items-center justify-center gap-1 cursor-pointer ${
+                      newIntent === "ACQUISTO_CERCO"
+                        ? "bg-sky-400 text-slate-950"
+                        : "bg-slate-950 text-slate-400 border border-slate-800"
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>CERCO</span>
+                  </button>
+                </div>
+              )}
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-bold text-slate-300">Titolo</label>
+                  <button
+                    type="button"
+                    onClick={() => startVoiceDictation("title")}
+                    className="text-[11px] px-2 py-0.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-400 hover:text-amber-300 cursor-pointer flex items-center gap-1"
+                  >
+                    <Mic className="w-3 h-3" />
+                    <span>Detta</span>
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  placeholder="Titolo breve"
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-bold text-slate-300">Descrizione</label>
+                  <button
+                    type="button"
+                    onClick={() => startVoiceDictation("description")}
+                    className="text-[11px] px-2 py-0.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-400 hover:text-amber-300 cursor-pointer flex items-center gap-1"
+                  >
+                    <Mic className="w-3 h-3" />
+                    <span>Detta</span>
+                  </button>
+                </div>
+                <textarea
+                  rows={2}
+                  placeholder="Condizioni o dettagli..."
+                  value={newDescription}
+                  onChange={(e) => setNewDescription(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400 resize-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-300 mb-1">Categoria</label>
+                  <select
+                    value={newCategory}
+                    onChange={(e) => {
+                      const catKey = e.target.value as RealCategoryKey;
+                      setNewCategory(catKey);
+                      const catObj = REAL_CATEGORIES_MATRIX.find((c) => c.key === catKey);
+                      if (catObj && catObj.subcategories[0]) {
+                        setNewSubcategory(catObj.subcategories[0].key as RealSubcategoryKey);
+                      }
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs cursor-pointer"
+                  >
+                    {REAL_CATEGORIES_MATRIX.map((c) => (
+                      <option key={c.key} value={c.key}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-300 mb-1">Sottocategoria</label>
+                  <select
+                    value={newSubcategory}
+                    onChange={(e) => setNewSubcategory(e.target.value as RealSubcategoryKey)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs cursor-pointer"
+                  >
+                    {(REAL_CATEGORIES_MATRIX.find((c) => c.key === newCategory)?.subcategories || []).map(
+                      (sub) => (
+                        <option key={sub.key} value={sub.key}>
+                          {sub.label}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </div>
+              </div>
+
+              {targetSection === "LISTING" && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewCategory("libri_scuola_cultura");
+                      setNewSubcategory("scambio_libri_scolastici");
+                      setNewInteractionForm("scambio_libri_scuola");
+                      if (!newTitle) setNewTitle("Libri Scolastici Usati");
+                      toast.info("Impostata categoria: Libri Scolastici");
+                    }}
+                    className="text-[11px] px-2.5 py-1 rounded-xl bg-orange-500/20 text-orange-300 border border-orange-500/30 font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <GraduationCap className="w-3.5 h-3.5" />
+                    <span>Libri Scolastici</span>
+                  </button>
+
+                  <select
+                    value={newInteractionForm}
+                    onChange={(e) => {
+                      const form = e.target.value as InteractionForm9;
+                      setNewInteractionForm(form);
+                      if (form === "cessione_pi") setNewIntent("VENDO");
+                      else if (form === "ricerca_bisogno") setNewIntent("ACQUISTO_CERCO");
+                      else if (form === "baratto_puro" || form === "prestito_temporaneo")
+                        setNewIntent("BARATTO_SCAMBIO");
+                    }}
+                    className="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs cursor-pointer"
+                  >
+                    {INTERACTION_FORMS_9_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {(newIntent === "VENDO" || newIntent === "ACQUISTO_CERCO" || targetSection === "KM0") ? (
+                <div className="grid grid-cols-1 sm:grid-cols-[1fr,auto,1fr] items-center gap-2">
+                  <div className="flex items-center rounded-xl bg-slate-950 border border-slate-700 overflow-hidden">
+                    <select
+                      value={selectedCurrency}
+                      onChange={(e) => setSelectedCurrency(e.target.value)}
+                      className="bg-slate-900 text-white font-bold text-xs px-2 py-2 border-r border-slate-800"
+                    >
+                      <option value="EUR">EUR</option>
+                      <option value="USD">USD</option>
+                      <option value="GBP">GBP</option>
+                      <option value="CHF">CHF</option>
+                    </select>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={localFiatPrice || ""}
+                      onChange={(e) => handleFiatChange(e.target.value)}
+                      placeholder="Valore"
+                      className="w-full px-3 py-2 bg-transparent text-white font-mono text-xs focus:outline-none"
+                    />
+                  </div>
+                  <ArrowRightLeft className="w-4 h-4 text-amber-400 hidden sm:block" />
+                  <div className="flex items-center rounded-xl bg-slate-950 border border-amber-500/40 overflow-hidden">
+                    <span className="px-2.5 py-2 bg-amber-500/10 text-amber-400 font-bold text-xs font-mono">
+                      π
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={newPiPrice || ""}
+                      onChange={(e) => handlePiChange(e.target.value)}
+                      placeholder="Pi Coin"
+                      className="w-full px-3 py-2 bg-transparent text-amber-300 font-mono text-xs focus:outline-none"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="Cosa cerchi in cambio?"
+                    value={newDesiredExchange}
+                    onChange={(e) => setNewDesiredExchange(e.target.value)}
+                    className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => startVoiceDictation("exchange")}
+                    className="p-2 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 hover:text-amber-300 cursor-pointer"
+                  >
+                    <Mic className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  value={newCity}
+                  onChange={(e) => setNewCity(e.target.value)}
+                  placeholder="Città o Territorio"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs"
+                />
+                <input
+                  type="text"
+                  maxLength={4}
+                  value={newProvince}
+                  onChange={(e) => setNewProvince(e.target.value.toUpperCase())}
+                  placeholder="Sigla (es. RM, MI)"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs uppercase font-mono"
+                />
+              </div>
+
+              {targetSection === "LISTING" && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsDemoListing(false)}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                      !isDemoListing
+                        ? "bg-emerald-500/15 border-emerald-500/50 text-emerald-300"
+                        : "bg-slate-950 border-slate-800 text-slate-400"
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Annuncio Reale</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsDemoListing(true)}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                      isDemoListing
+                        ? "bg-sky-500/15 border-sky-500/50 text-sky-300"
+                        : "bg-slate-950 border-slate-800 text-slate-400"
+                    }`}
+                  >
+                    <FlaskConical className="w-3.5 h-3.5" />
+                    <span>Di Prova / Test</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 text-[10px] text-slate-400">
+                <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
+                <span>Posizione mascherata in baricentro urbano per proteggere la privacy.</span>
+              </div>
+            </div>
+          )}
 
           {/* Actions */}
           <div className="flex gap-2 pt-1">
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs transition-colors cursor-pointer"
+              className="flex-1 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs cursor-pointer"
             >
               Annulla
             </button>
             <button
               type="submit"
-              className="flex-1 py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 transition-all cursor-pointer"
+              disabled={isPublishing}
+              className="flex-1 py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 cursor-pointer flex items-center justify-center gap-1.5"
             >
-              Pubblica Subito
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>{isPublishing ? "Pubblicazione..." : "Pubblica"}</span>
             </button>
           </div>
         </form>
@@ -920,4 +1231,5 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
     </div>
   );
 };
+
 export default CreateListingModal;

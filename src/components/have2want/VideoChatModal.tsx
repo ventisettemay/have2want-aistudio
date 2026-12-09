@@ -14,7 +14,9 @@ interface VideoChatModalProps {
   otherUserName?: string;
   otherUserAvatar?: string;
   currentUserId?: string;
+  calleeUid?: string;
   iceServersOverride?: IceServerEntry[];
+  embedded?: boolean;
 }
 
 export function VideoChatModal({
@@ -22,7 +24,9 @@ export function VideoChatModal({
   onClose,
   listingId = "h2w_call",
   otherUserName = "Fornitore Partner",
+  calleeUid,
   iceServersOverride,
+  embedded = false,
 }: VideoChatModalProps) {
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
@@ -43,6 +47,7 @@ export function VideoChatModal({
   const localStreamRef = useRef<MediaStream | null>(null);
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const iceBufferRef = useRef<RTCIceCandidateInit[]>([]);
+  const processedSignalIdsRef = useRef<Set<string>>(new Set());
   const callRoomId = `call_${String(listingId || "h2w").replace(/[^a-zA-Z0-9_-]/g, "_")}`;
 
   useEffect(() => {
@@ -68,6 +73,7 @@ export function VideoChatModal({
     }
 
     let cancelled = false;
+    processedSignalIdsRef.current.clear();
     setConnectionState("awaiting_signaling");
     setIsMinimized(false);
     const pc = initializePeerConnection(iceServers);
@@ -78,23 +84,34 @@ export function VideoChatModal({
         if (cancelled || !peerRef.current) return;
         const myUid = auth.currentUser?.uid;
         if (!data || (myUid && data.senderUid === myUid)) return;
+        if (data.id) {
+          if (processedSignalIdsRef.current.has(data.id)) return;
+          processedSignalIdsRef.current.add(data.id);
+        }
         const conn = peerRef.current;
         try {
-          if (data.offer && conn.signalingState === "stable" && !conn.currentRemoteDescription) {
-            await conn.setRemoteDescription(new RTCSessionDescription(data.offer));
+          const offerDesc = data.offer || (data.type === "offer" ? data.payload : null);
+          const answerDesc = data.answer || (data.type === "answer" ? data.payload : null);
+          if (offerDesc && conn.signalingState === "stable" && !conn.currentRemoteDescription) {
+            await conn.setRemoteDescription(new RTCSessionDescription(offerDesc));
             const answer = await conn.createAnswer();
             await conn.setLocalDescription(answer);
-            await publishRtcSignalToCloud(callRoomId, {
-              answer: { type: answer.type, sdp: answer.sdp },
-            });
-          } else if (data.answer && !conn.currentRemoteDescription) {
-            await conn.setRemoteDescription(new RTCSessionDescription(data.answer));
+            await publishRtcSignalToCloud(
+              callRoomId,
+              { type: "answer", payload: { type: answer.type, sdp: answer.sdp } },
+              { calleeUid, listingId }
+            );
+          } else if (answerDesc && !conn.currentRemoteDescription) {
+            await conn.setRemoteDescription(new RTCSessionDescription(answerDesc));
           }
-          if (Array.isArray(data.candidates)) {
-            for (const c of data.candidates) {
-              if (c && c.candidate) {
-                await conn.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
-              }
+          const candidateList = Array.isArray(data.candidates)
+            ? data.candidates
+            : data.type === "ice-candidate" && data.payload
+              ? [data.payload]
+              : [];
+          for (const c of candidateList) {
+            if (c && c.candidate) {
+              await conn.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
             }
           }
         } catch (err) {
@@ -115,9 +132,11 @@ export function VideoChatModal({
           try {
             const offer = await pc.createOffer();
             await pc.setLocalDescription(offer);
-            const sigRes = await publishRtcSignalToCloud(callRoomId, {
-              offer: { type: offer.type, sdp: offer.sdp },
-            });
+            const sigRes = await publishRtcSignalToCloud(
+              callRoomId,
+              { type: "offer", payload: { type: offer.type, sdp: offer.sdp } },
+              { calleeUid, listingId }
+            );
             if (sigRes.ok && !cancelled) {
               setConnectionState("signaling_ready");
             }
@@ -133,7 +152,7 @@ export function VideoChatModal({
       unsubSignals();
       cleanup();
     };
-  }, [isOpen, callRoomId]);
+  }, [isOpen, callRoomId, calleeUid, listingId]);
 
   useEffect(() => {
     if (localVideoRef.current && localStream) {
@@ -173,10 +192,13 @@ export function VideoChatModal({
     const pc = new RTCPeerConnection({ iceServers: servers as RTCIceServer[] });
     pc.onicecandidate = (event) => {
       if (event.candidate) {
-        iceBufferRef.current = [...iceBufferRef.current.slice(-12), event.candidate.toJSON()];
-        void publishRtcSignalToCloud(callRoomId, {
-          candidates: iceBufferRef.current,
-        });
+        const candidateJson = event.candidate.toJSON();
+        iceBufferRef.current = [...iceBufferRef.current.slice(-12), candidateJson];
+        void publishRtcSignalToCloud(
+          callRoomId,
+          { type: "ice-candidate", payload: candidateJson },
+          { calleeUid, listingId }
+        );
       }
     };
     pc.ontrack = (event) => {
@@ -259,7 +281,7 @@ export function VideoChatModal({
     }
   };
 
-  if (!isOpen) return null;
+  if (!isOpen && !embedded) return null;
 
   if (isMinimized) {
     return (
@@ -297,9 +319,19 @@ export function VideoChatModal({
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.95 }}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-4"
+        className={
+          embedded
+            ? 'w-full flex-1 flex items-center justify-center bg-transparent p-2 sm:p-4'
+            : 'fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-4'
+        }
       >
-        <div className="w-full max-w-4xl h-[90vh] max-h-[90vh] bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden flex flex-col">
+        <div
+          className={
+            embedded
+              ? 'w-full max-w-4xl min-h-[520px] bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden flex flex-col'
+              : 'w-full max-w-4xl h-[90vh] max-h-[90vh] bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden flex flex-col'
+          }
+        >
           {/* Header */}
           <div className="flex items-center justify-between p-4 border-b border-slate-800 bg-slate-950/95 backdrop-blur-sm">
             <div className="flex items-center gap-3">

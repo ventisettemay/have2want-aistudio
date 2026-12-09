@@ -13,14 +13,23 @@ import { DriveExporter } from '@/components/DriveExporter';
 import { LegalWelcomeShield } from '@/components/LegalWelcomeShield';
 import { AuthorshipCertificateModal } from '@/components/AuthorshipCertificateModal';
 import { PiVerificationModal } from '@/components/PiVerificationModal';
-import WorldEmergencyModal from '@/components/have2want/WorldEmergencyModal';
 import GlobalCarpoolModal from '@/components/have2want/GlobalCarpoolModal';
 import AppTutorModal from '@/components/have2want/AppTutorModal';
 import InterruttoriRapidiModal from '@/components/have2want/InterruttoriRapidiModal';
-import AutoTutorPill from '@/components/have2want/AutoTutorPill';
-import ProfileWalletModal from '@/components/have2want/ProfileWalletModal';
-import { SATELLITE_TO_CHANNEL, resolveSatelliteChannel } from '@/lib/satelliteModularEngine';
-import { CONFIRMED_SATELLITES } from '@/lib/confirmedSatellites';
+import {
+  HOME_HORIZONTAL_INDEX,
+  HORIZONTAL_PAGES,
+  getHorizontalPageOrNull,
+  getVerticalLevelDef,
+  normalizeHorizontalPosition,
+  clampVerticalLevel,
+} from '@/lib/invertedTNavigation';
+import {
+  getSessionUserCity,
+  setSessionUserCity,
+  shouldRememberPreferences,
+  subscribePrivacyConsent,
+} from '@/lib/privacyConsent';
 import { DedicatedCategoryPage } from '@/components/DedicatedCategoryPage';
 import { CountrySelectorModal } from '@/components/CountrySelectorModal';
 import { COUNTRIES, getCountryForListing } from '@/data/countries';
@@ -40,7 +49,6 @@ import {
 } from '@/lib/geoPrivacy';
 import { INITIAL_LISTINGS, SALVAVATUTTO_GUIDES } from '@/data';
 import { REAL_CATEGORIES_MATRIX } from '@/categories';
-import { fetchExternal, getMarketplaces } from '@/lib/externalMarketplaces';
 import {
   subscribeToCloudListings,
   publishListingToCloud,
@@ -60,8 +68,6 @@ export {
 };
 import {
   Globe,
-  Globe2,
-  Building2,
   LayoutGrid,
   Plus,
   Sparkles,
@@ -71,11 +77,8 @@ import {
   X,
   Lock,
   Eye,
-  EyeOff,
   Compass,
-  CheckCircle2,
   MapPin,
-  Handshake,
   SlidersHorizontal,
   ChevronDown,
   Award,
@@ -83,12 +86,18 @@ import {
   Car,
   Wrench,
   Zap,
-  Play,
-  Pause,
+  GraduationCap,
+  PhoneCall,
+  Store,
+  Megaphone,
+  Activity,
+  MessageCircle,
+  ShoppingBag,
   ExternalLink,
-  Wallet,
-  Video,
-  Palette
+  Leaf,
+  User,
+  CloudSun,
+  Map as MapIcon,
 } from 'lucide-react';
 
 // Le funzioni geoPrivacy e Visibility Manager sono centralizzate e re-esportate da @/lib/geoPrivacy.
@@ -163,9 +172,10 @@ function Have2WantPlusMain() {
   const [listings, setListings] = useState(INITIAL_LISTINGS);
   const [guides, setGuides] = useState(() => {
     try {
-      const savedMap = typeof localStorage !== 'undefined'
-        ? JSON.parse(localStorage.getItem('h2w_salvavatutto_upvotes_v1') || '{}')
-        : {};
+      const savedMap =
+        shouldRememberPreferences() && typeof localStorage !== 'undefined'
+          ? JSON.parse(localStorage.getItem('h2w_salvavatutto_upvotes_v1') || '{}')
+          : {};
       return SALVAVATUTTO_GUIDES.map((g) =>
         typeof savedMap[g.id] === 'number' && savedMap[g.id] > (g.upvotes || 0)
           ? { ...g, upvotes: savedMap[g.id] }
@@ -235,69 +245,33 @@ function Have2WantPlusMain() {
   const [showGuides, setShowGuides] = useState(false);
   const [showDriveExport, setShowDriveExport] = useState(false);
   const [showLegalShield, setShowLegalShield] = useState(false);
-  const [showProfileWalletModal, setShowProfileWalletModal] = useState(false);
-  const [profileModalInitialTab, setProfileModalInitialTab] = useState('PROFILO');
-  const [savedUserCity, setSavedUserCity] = useState(() => {
-    try {
-      return localStorage.getItem('have2want_user_city') || '';
-    } catch {
-      return '';
-    }
-  });
+  const [savedUserCity, setSavedUserCity] = useState(() => getSessionUserCity());
+
+  useEffect(() => {
+    return subscribePrivacyConsent(() => {
+      setSavedUserCity(getSessionUserCity());
+    });
+  }, []);
   const [showAuthorshipModal, setShowAuthorshipModal] = useState(false);
-  const [showEmergencyModal, setShowEmergencyModal] = useState(false);
   const [showCarpoolModal, setShowCarpoolModal] = useState(false);
   const [activeSatelliteChannel, setActiveSatelliteChannel] = useState(null);
   const [focusedSatelliteId, setFocusedSatelliteId] = useState(null);
   const [focusSatelliteTrigger, setFocusSatelliteTrigger] = useState(0);
   const [showPiVerification, setShowPiVerification] = useState(false);
 
-  // Barra superiore rotante automatica (scorrimento orizzontale fluido + controllo Auto/Fermo)
-  const scrollBarRef = useRef(null);
-  const [isAutoScrollActive, setIsAutoScrollActive] = useState(true);
-  const [isBarHovered, setIsBarHovered] = useState(false);
-  const scrollDirectionRef = useRef(1);
-  const pauseTimeoutRef = useRef(null);
-  const isPausedAtEdgeRef = useRef(false);
+  // HAVE2WANT PLUS — Stato navigazione T rovesciata (Opzione 1: HOME=null centrale verticale, 11 pagine laterali 0..10 mod 11)
+  const [horizontalIndex, setHorizontalIndex] = useState(HOME_HORIZONTAL_INDEX);
+  const [verticalLevel, setVerticalLevel] = useState(0);
+  const [showSearchBarPanel, setShowSearchBarPanel] = useState(false);
+  const [showToolsMenu, setShowToolsMenu] = useState(false);
 
-  useEffect(() => {
-    if (viewMode === 'URBANO_3D' && !isClassicMode && !selectedDedicatedCategory) return;
-    if (!isAutoScrollActive || isBarHovered) return;
+  const handleHorizontalIndexChange = (nextIdx) => {
+    setHorizontalIndex(normalizeHorizontalPosition(nextIdx));
+  };
 
-    const intervalId = setInterval(() => {
-      const el = scrollBarRef.current;
-      if (!el || isPausedAtEdgeRef.current) return;
-      const maxScroll = el.scrollWidth - el.clientWidth;
-      if (maxScroll <= 4) return;
-
-      el.scrollLeft += scrollDirectionRef.current * 0.85;
-
-      if (el.scrollLeft >= maxScroll - 1 && scrollDirectionRef.current > 0) {
-        isPausedAtEdgeRef.current = true;
-        if (pauseTimeoutRef.current) clearTimeout(pauseTimeoutRef.current);
-        pauseTimeoutRef.current = setTimeout(() => {
-          scrollDirectionRef.current = -1;
-          isPausedAtEdgeRef.current = false;
-        }, 1200);
-      } else if (el.scrollLeft <= 1 && scrollDirectionRef.current < 0) {
-        isPausedAtEdgeRef.current = true;
-        if (pauseTimeoutRef.current) clearTimeout(pauseTimeoutRef.current);
-        pauseTimeoutRef.current = setTimeout(() => {
-          scrollDirectionRef.current = 1;
-          isPausedAtEdgeRef.current = false;
-        }, 1200);
-      }
-    }, 24);
-
-    return () => {
-      clearInterval(intervalId);
-      if (pauseTimeoutRef.current) {
-        clearTimeout(pauseTimeoutRef.current);
-        pauseTimeoutRef.current = null;
-      }
-      isPausedAtEdgeRef.current = false;
-    };
-  }, [isAutoScrollActive, isBarHovered, viewMode, isClassicMode, selectedDedicatedCategory]);
+  const handleVerticalLevelChange = (nextLvl) => {
+    setVerticalLevel(clampVerticalLevel(nextLvl));
+  };
 
   const pioneerUser = {
     name: user?.name || "Utente Have2Want",
@@ -306,7 +280,7 @@ function Have2WantPlusMain() {
     piBalance: typeof user?.credit_balance === 'number' ? user.credit_balance : 12.5,
     reputation: typeof user?.trust_rating === 'number' ? user.trust_rating : 4.9,
     city: user?.city || "Territorio Globale",
-    verifiedKYC: true,
+    verifiedKYC: Boolean(user?.verified_pioneer),
   };
 
   // Gestione toggle filtri ed esigenze utente (VENDO, SCAMBIO, CERCO, TRASFERTE, SERVIZI, LIBRI)
@@ -527,27 +501,35 @@ function Have2WantPlusMain() {
   const ensureGlobeMountedForAction = () => {
     setIsClassicMode(false);
     setSelectedDedicatedCategory(null);
-    if (viewMode !== 'GLOBO') setViewMode('GLOBO');
+    if (viewMode === 'BACHECA') setViewMode('GLOBO');
   };
 
   const handleOpenPiHub = () => {
     ensureGlobeMountedForAction();
     setOpenPiHubCount((prev) => prev + 1);
   };
+  const handleOpenShopsVetrina = () => {
+    ensureGlobeMountedForAction();
+    setHorizontalIndex(1);
+  };
   const handleOpenAdModal = () => {
     ensureGlobeMountedForAction();
+    setHorizontalIndex(2);
     setOpenAdModalCount((prev) => prev + 1);
   };
   const handleOpenVoiceChat = () => {
     ensureGlobeMountedForAction();
+    setHorizontalIndex(4);
     setOpenVoiceChatCount((prev) => prev + 1);
   };
   const handleOpenCreativeStudio = () => {
     ensureGlobeMountedForAction();
+    setHorizontalIndex(2);
     setOpenCreativeStudioCount((prev) => prev + 1);
   };
   const handleOpenVideoCreator = () => {
     ensureGlobeMountedForAction();
+    setHorizontalIndex(3);
     setOpenVideoCreatorCount((prev) => prev + 1);
   };
   const handleOpenZoneListings = () => {
@@ -556,12 +538,7 @@ function Have2WantPlusMain() {
   };
   const handleSaveUserCity = (cityName) => {
     setSavedUserCity(cityName);
-    try {
-      if (cityName) localStorage.setItem('have2want_user_city', cityName);
-      else localStorage.removeItem('have2want_user_city');
-    } catch {
-      // ignore storage errors
-    }
+    setSessionUserCity(cityName);
     if (updateUser) {
       updateUser({ city: cityName || 'Territorio Globale' });
     }
@@ -601,15 +578,14 @@ function Have2WantPlusMain() {
   };
 
   const handleOpenAdHub = () => {
-    setProfileModalInitialTab('PI_ADS');
-    setShowProfileWalletModal(true);
+    ensureGlobeMountedForAction();
+    setHorizontalIndex(10);
+    setActiveSatelliteChannel('PI_ADS');
   };
 
   const hasActiveModal = Boolean(
     showCreateModal ||
     showCarpoolModal ||
-    showEmergencyModal ||
-    showProfileWalletModal ||
     showAIAssistant ||
     showMeetingPoints ||
     showGuides ||
@@ -619,564 +595,282 @@ function Have2WantPlusMain() {
     showCountrySelector ||
     showInterruttoriModal ||
     showTutorModal ||
+    showToolsMenu ||
     selectedHandshakeListing
   );
 
   return (
     <div className="w-full h-full max-h-[100dvh] relative overflow-hidden bg-black text-white select-none flex flex-col font-sans">
       {/* =================================================================
-          SEZIONE SUPERIORE: HEADER & BARRA AZIONI SCORREVOLE ORIZZONTALMENTE
+          SEZIONE SUPERIORE: SOLO HOME MOSTRA LOGO · ALTRE VISTE SOLO SIMBOLO + NOME
           ================================================================= */}
-      <header
-        id="main-app-header"
-        className="relative shrink-0 w-full z-30 flex flex-col gap-1 px-3 py-2 bg-black border-b border-zinc-900 shadow-none pointer-events-auto"
-      >
-        {/* RIGA 1: LOGO IDENTITY COMPATTO & AZIONI PRINCIPALI */}
-        <div className="flex items-center justify-between gap-2">
-          {/* Brand Wordmark & Tagline (Cliccabile per aprire la Home o tornare al Globo 3D) */}
-          <div 
-            onClick={() => {
-              if (viewMode !== 'BACHECA') {
-                setViewMode('BACHECA');
-                toast.info('🏠 Apertura Home & Bacheca Annunci');
-              } else {
-                setViewMode('GLOBO');
-                toast.info('🌍 Ritorno alla Vista Globo 3D');
-              }
-            }}
-            className="flex items-center gap-2 min-w-0 cursor-pointer group"
-            title="Clicca per aprire la Home & Bacheca Annunci (oppure tornare al Globo 3D)"
+      {(() => {
+        const isHomeRootView =
+          viewMode === 'GLOBO' && horizontalIndex === HOME_HORIZONTAL_INDEX && verticalLevel === 0;
+        const activePage = getHorizontalPageOrNull(horizontalIndex);
+        const activeVert = getVerticalLevelDef(verticalLevel);
+
+        const renderSectionBadge = () => {
+          if (viewMode === 'BACHECA') {
+            return {
+              icon: <LayoutGrid className="w-4 h-4 text-[#00ff66] shrink-0" />,
+              label: 'Bacheca 2D',
+            };
+          }
+          if (activePage) {
+            const pageIcons = {
+              soccorso: <PhoneCall className="w-4 h-4 text-red-400 shrink-0" />,
+              vetrina_pin: <Store className="w-4 h-4 text-violet-400 shrink-0" />,
+              pubblicita: <Megaphone className="w-4 h-4 text-amber-400 shrink-0" />,
+              defiance: <Activity className="w-4 h-4 text-pink-400 shrink-0" />,
+              chat: <MessageCircle className="w-4 h-4 text-cyan-400 shrink-0" />,
+              marketplace: <ShoppingBag className="w-4 h-4 text-emerald-400 shrink-0" />,
+              supply_compare: <Scale className="w-4 h-4 text-teal-400 shrink-0" />,
+              market_esterni: <ExternalLink className="w-4 h-4 text-orange-400 shrink-0" />,
+              km0: <Leaf className="w-4 h-4 text-green-400 shrink-0" />,
+              actionflow: <Zap className="w-4 h-4 text-lime-400 shrink-0" />,
+              profilo: <User className="w-4 h-4 text-purple-400 shrink-0" />,
+            };
+            return {
+              icon: pageIcons[activePage.id] || <Compass className="w-4 h-4 text-[#00ff66] shrink-0" />,
+              label: activePage.label,
+            };
+          }
+          if (verticalLevel === 1) {
+            return {
+              icon: <Compass className="w-4 h-4 text-sky-400 shrink-0" />,
+              label: activeVert.label,
+            };
+          }
+          if (verticalLevel === 2) {
+            return {
+              icon: <MapIcon className="w-4 h-4 text-amber-400 shrink-0" />,
+              label: activeVert.label,
+            };
+          }
+          return {
+            icon: <CloudSun className="w-4 h-4 text-sky-400 shrink-0" />,
+            label: activeVert.label,
+          };
+        };
+
+        const sectionBadge = renderSectionBadge();
+
+        return (
+          <header
+            id="main-app-header"
+            className="relative shrink-0 w-full z-40 flex flex-col bg-black border-b border-zinc-900 pointer-events-auto"
           >
-            <div className="p-1.5 rounded-xl bg-zinc-900 group-hover:bg-zinc-800 flex items-center justify-center shrink-0 border border-zinc-800 transition-colors">
-              <Globe className="w-4 h-4 text-[#00ff66] stroke-[2.5]" />
-            </div>
-            <div className="flex flex-col leading-tight min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-xs sm:text-sm font-black tracking-wider text-white group-hover:text-[#00ff66] transition-colors whitespace-nowrap">
-                  HAVE2WANT <span className="text-[#00ff66]">PLUS</span>
-                </span>
-                <span className="hidden xs:inline-block px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-zinc-900 text-[#00ff66] border border-zinc-800 whitespace-nowrap">
-                  BARATTO & PI
-                </span>
-              </div>
-              <span className="text-[9px] sm:text-[10px] font-semibold text-zinc-300 hidden sm:inline">
-                Mappa Solidale: <span className="text-white font-bold">Cosa Hai</span> <span className="text-[#00ff66] font-black">➔</span> <span className="text-white font-bold">Cosa Cerchi</span>
-              </span>
-            </div>
-          </div>
-
-          {/* Azioni Primarie a Destra: Dual Mode & + Pubblica (Tutor è dentro Impostazioni) */}
-          <div className="flex items-center gap-1.5 shrink-0">
-
-            {/* INTERRUTTORE DUAL MODE: Vista 3D vs Vista Classica */}
-            <button
-              id="btn-toggle-dual-mode"
-              onClick={() => {
-                const nextMode = !isClassicMode;
-                setIsClassicMode(nextMode);
-                toast.info(nextMode ? "👓 Modalità Classica Attiva: testi grandi e layout essenziale" : "🌐 Modalità 3D Immersiva Attiva");
-              }}
-              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold tracking-wide flex items-center gap-1.5 cursor-pointer transition-colors ${
-                isClassicMode
-                  ? 'bg-[#00ff66] text-black font-black'
-                  : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300'
-              }`}
-              title={isClassicMode ? "Passa a Vista 3D Immersiva" : "Passa a Vista Classica (alta leggibilità)"}
-            >
-              <span>{isClassicMode ? '👓 Classica' : '🌐 3D'}</span>
-            </button>
-
-            {/* + Pubblica */}
-            <button
-              id="btn-create-listing"
-              onClick={() => setShowCreateModal(true)}
-              className="px-3 py-1.5 rounded-xl text-xs font-black bg-[#00ff66] hover:bg-[#00e65c] text-black flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 shadow-sm"
-              title="Pubblica un nuovo annuncio (What you have → What you want)"
-            >
-              <Plus className="w-4 h-4 stroke-[3]" />
-              <span>Pubblica</span>
-            </button>
-          </div>
-        </div>
-
-        {/* RIGA 2: BARRA ROTANTE ORIZZONTALE CONTINUA CON AUTO/FERMO E ACCESSI DIRETTI */}
-        {!(viewMode === 'URBANO_3D' && !isClassicMode && !selectedDedicatedCategory) && (
-        <div className="relative w-full flex items-center gap-1.5 pt-1.5 pb-0.5 border-t border-zinc-900">
-          <button
-            type="button"
-            id="btn-toggle-autoscroll"
-            onClick={() => setIsAutoScrollActive((prev) => !prev)}
-            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black flex items-center gap-1 cursor-pointer transition-colors shrink-0 border ${
-              isAutoScrollActive
-                ? 'bg-emerald-950/90 text-[#00ff66] border-emerald-500/50 hover:bg-emerald-900'
-                : 'bg-zinc-900 text-zinc-300 border-zinc-700 hover:bg-zinc-800'
-            }`}
-            title={isAutoScrollActive ? 'Ferma lo scorrimento automatico della barra' : 'Avvia lo scorrimento automatico della barra'}
-          >
-            {isAutoScrollActive ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-            <span>{isAutoScrollActive ? 'Auto' : 'Fermo'}</span>
-          </button>
-
-          <div
-            ref={scrollBarRef}
-            id="unified-horizontal-scroll-bar"
-            onMouseEnter={() => setIsBarHovered(true)}
-            onMouseLeave={() => setIsBarHovered(false)}
-            onTouchStart={() => setIsBarHovered(true)}
-            onTouchEnd={() => setIsBarHovered(false)}
-            className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar flex-1 min-w-0"
-          >
-            {/* 🌍 1. SELETTORE NAZIONE & MONDO */}
-            <button
-              id="btn-open-country-selector"
-              onClick={() => setShowCountrySelector(true)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shrink-0 whitespace-nowrap border ${
-                selectedCountry
-                  ? 'bg-emerald-950/90 text-emerald-300 border-[#00ff66]/70'
-                  : 'bg-zinc-900 hover:bg-zinc-800 text-white border-zinc-700 hover:border-[#00ff66]'
-              }`}
-              title="Scegli Stato / Territorio"
-            >
-              <span className="text-sm">{selectedCountry ? selectedCountry.flag : '🌍'}</span>
-              <span className="font-mono font-bold">
-                {selectedCountry ? selectedCountry.name.toUpperCase() : 'SCEGLI STATO'}
-              </span>
-              <ChevronDown className="w-3.5 h-3.5 text-[#00ff66]" />
-            </button>
-
-            <button
-              id="btn-nav-world"
-              onClick={handleResetToWorld}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center gap-1 shrink-0 whitespace-nowrap ${
-                !selectedCountry
-                  ? 'bg-[#00ff66] text-black font-black'
-                  : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-800'
-              }`}
-              title="Vista Macro Globale: Reset telecamera al Mondo intero"
-            >
-              <span>🌍</span>
-              <span>MONDO</span>
-            </button>
-
-            {/* Car Sharing · Passaggi (LED Ciano) */}
-            <button
-              id="btn-scroll-carpooling"
-              onClick={() => {
-                setShowCarpoolModal(true);
-                toast.info("🚗 Car Sharing · Passaggi: Viaggi e passaggi condivisi");
-              }}
-              className="px-3 py-1.5 rounded-xl text-xs font-black bg-zinc-950 hover:bg-cyan-950/60 border border-[#06b6d4] text-cyan-300 shadow-[0_0_12px_rgba(6,182,212,0.28)] flex items-center gap-1.5 cursor-pointer transition-all shrink-0 whitespace-nowrap active:scale-95"
-              title="Car Sharing · Passaggi condivisi tra privati"
-            >
-              <Car className="w-3.5 h-3.5 text-[#06b6d4] shrink-0" />
-              <span>Car Sharing · Passaggi</span>
-            </button>
-
-            {/* HOME / GLOBO 3D (LED Verde) */}
-            <button
-              id="btn-nav-bacheca"
-              onClick={() => {
-                if (viewMode === 'BACHECA') {
-                  setViewMode('GLOBO');
-                  toast.info('🌍 Vista Globo 3D Attiva');
-                } else {
-                  setViewMode('BACHECA');
-                  toast.info('🏠 Home & Bacheca Annunci Aperta');
-                }
-              }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all shrink-0 whitespace-nowrap border ${
-                viewMode === 'BACHECA'
-                  ? 'bg-[#00ff66] text-black border-[#00ff66] shadow-[0_0_14px_rgba(0,255,102,0.45)]'
-                  : 'bg-zinc-950 hover:bg-zinc-900 text-[#00ff66] border-[#00ff66]/65 shadow-[0_0_12px_rgba(0,255,102,0.22)]'
-              }`}
-              title="Apri la Home con tutti gli annunci, foto e categorie (o torna al Globo 3D)"
-            >
-              <LayoutGrid className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span>{viewMode === 'BACHECA' ? 'GLOBO 3D' : 'HOME / TUTTI GLI ANNUNCI'}</span>
-            </button>
-
-            {/* MENU A TENDINA CATEGORIE + BARRA DI RICERCA COMPATTA AD ALTO CONTRASTO */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              <div className="relative">
-                <button
-                  type="button"
-                  id="btn-category-dropdown-trigger"
-                  onClick={() => setShowCategoryDropdown((prev) => !prev)}
-                  className={`h-8 px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border whitespace-nowrap ${
-                    selectedCategory !== 'ALL'
-                      ? 'bg-[#00ff66] text-black border-[#00ff66] shadow-[0_0_12px_rgba(0,255,102,0.35)]'
-                      : 'bg-zinc-950 hover:bg-zinc-900 text-white border-emerald-500/45 shadow-[0_0_10px_rgba(16,185,129,0.18)]'
-                  }`}
-                  title="Scegli una categoria dal menu a tendina"
-                >
-                  <span>📂</span>
-                  <span>
-                    {selectedCategory === 'ALL'
-                      ? 'Tutte le Categorie'
-                      : REAL_CATEGORIES_MATRIX.find((c) => c.key === selectedCategory)?.label || selectedCategory}
-                  </span>
-                  <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-                </button>
-
-                {showCategoryDropdown && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-40"
-                      onClick={() => setShowCategoryDropdown(false)}
-                    />
-                    <div className="fixed left-3 top-24 w-72 max-h-80 overflow-y-auto bg-zinc-950 border-2 border-emerald-500/50 rounded-2xl p-1.5 z-50 shadow-2xl space-y-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedCategory('ALL');
-                          setShowCategoryDropdown(false);
-                          toast.info('Mostro tutte le categorie');
-                        }}
-                        className={`w-full px-3 py-2 rounded-xl text-xs font-bold text-left flex items-center gap-2 cursor-pointer transition-colors ${
-                          selectedCategory === 'ALL'
-                            ? 'bg-[#00ff66] text-black'
-                            : 'text-zinc-200 hover:bg-zinc-900'
-                        }`}
-                      >
-                        <span>🌍</span>
-                        <span>Tutte le Categorie</span>
-                      </button>
-                      {REAL_CATEGORIES_MATRIX.map((cat) => (
-                        <button
-                          key={cat.key}
-                          type="button"
-                          onClick={() => {
-                            setSelectedCategory(cat.key);
-                            setShowCategoryDropdown(false);
-                            toast.success(`Categoria: ${cat.label}`);
-                          }}
-                          className={`w-full px-3 py-2 rounded-xl text-xs font-bold text-left flex items-center gap-2 cursor-pointer transition-colors ${
-                            selectedCategory === cat.key
-                              ? 'bg-[#00ff66] text-black'
-                              : 'text-zinc-200 hover:bg-zinc-900'
-                          }`}
-                        >
-                          <span className="text-sm shrink-0">📌</span>
-                          <span className="break-words">{cat.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-
-              <div className="relative flex items-center w-44 sm:w-56">
-                <Search className="w-3.5 h-3.5 text-[#00ff66] absolute left-2.5 pointer-events-none stroke-[2.5]" />
-                <input
-                  type="text"
-                  id="input-user-need-search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cerca (bici, libro...)"
-                  className="w-full h-8 pl-8 pr-7 rounded-xl text-xs font-medium bg-zinc-900 text-white placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#00ff66] focus:bg-zinc-950 transition-all border border-zinc-700 focus:border-[#00ff66]"
-                />
-                {searchQuery && (
+            <div className="flex items-center justify-between gap-1.5 px-3 py-2 min-w-0">
+              {isHomeRootView ? (
+                <>
+                  {/* Logo HAVE2WANT PLUS mostrato SOLO nella HOME (Globo 3D) */}
                   <button
                     type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-2 w-4 h-4 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white flex items-center justify-center text-[10px] cursor-pointer"
-                    title="Cancella testo"
+                    onClick={() => {
+                      ensureGlobeMountedForAction();
+                      setHorizontalIndex(HOME_HORIZONTAL_INDEX);
+                      setVerticalLevel(0);
+                      setViewMode('GLOBO');
+                    }}
+                    className="flex items-center gap-1.5 sm:gap-2 min-w-0 cursor-pointer group text-left"
+                    title="Centro Globo 3D"
                   >
-                    ✕
+                    <div className="p-1.5 rounded-xl bg-zinc-900 group-hover:bg-zinc-800 flex items-center justify-center shrink-0 border border-zinc-800 transition-colors">
+                      <Globe className="w-4 h-4 text-[#00ff66] stroke-[2.5]" />
+                    </div>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-xs sm:text-sm font-black tracking-wide text-white group-hover:text-[#00ff66] transition-colors truncate">
+                        HAVE2WANT <span className="text-[#00ff66]">PLUS</span>
+                      </span>
+                    </div>
                   </button>
-                )}
-              </div>
 
-              {(selectedCategory !== 'ALL' || searchQuery || activeFilter) && (
+                  {/* Controlli essenziali HOME (zero menu hamburger, zero popup Modalità Classica) */}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      id="btn-open-country-selector"
+                      onClick={() => setShowCountrySelector(true)}
+                      className={`px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] font-black uppercase flex items-center gap-1 cursor-pointer transition-colors border ${
+                        selectedCountry
+                          ? 'bg-emerald-950/90 text-emerald-300 border-[#00ff66]/70'
+                          : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-zinc-800'
+                      }`}
+                      title="Scegli Stato / Territorio"
+                    >
+                      <span>{selectedCountry ? selectedCountry.flag : '🌍'}</span>
+                      <span className="hidden sm:inline font-mono">
+                        {selectedCountry ? (selectedCountry.code || selectedCountry.name).toString().toUpperCase().slice(0, 8) : 'STATO'}
+                      </span>
+                      <ChevronDown className="w-3 h-3 text-[#00ff66]" />
+                    </button>
+
+                    <button
+                      type="button"
+                      id="btn-toggle-search-panel"
+                      onClick={() => setShowSearchBarPanel((prev) => !prev)}
+                      className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors border ${
+                        showSearchBarPanel || searchQuery.trim() || selectedCategory !== 'ALL' || activeFilter
+                          ? 'bg-emerald-950/80 text-[#00ff66] border-[#00ff66]/60'
+                          : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-zinc-800'
+                      }`}
+                      title="Cerca annunci, categorie e marketplace"
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                      <span className="hidden md:inline">Cerca</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      id="btn-nav-bacheca"
+                      onClick={() => setViewMode('BACHECA')}
+                      className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl text-[11px] font-bold bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 flex items-center gap-1 cursor-pointer transition-colors"
+                      title="Bacheca Annunci 2D"
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5 text-[#00ff66]" />
+                      <span className="hidden sm:inline">2D</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      id="btn-create-listing"
+                      onClick={() => setShowCreateModal(true)}
+                      className="px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black bg-[#00ff66] hover:bg-[#00e65c] text-black flex items-center gap-1 cursor-pointer transition-colors active:scale-95 shadow-sm"
+                      title="Crea e Pubblica con AI"
+                    >
+                      <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3]" />
+                      <span>Pubblica</span>
+                    </button>
+                  </div>
+                </>
+              ) : (
+                /* TUTTE LE ALTRE VISTE E PAGINE: SOLO SIMBOLO SPECIFICO + NOME PAGINA (ZERO LOGO, ZERO HAMBURGER) */
                 <button
                   type="button"
-                  id="btn-reset-filter"
                   onClick={() => {
-                    setSelectedCategory('ALL');
-                    setSearchQuery('');
-                    setActiveFilter(null);
-                    toast.info('🌍 Ricerca azzerata: mostro tutto');
+                    ensureGlobeMountedForAction();
+                    setHorizontalIndex(HOME_HORIZONTAL_INDEX);
+                    setVerticalLevel(0);
+                    setViewMode('GLOBO');
                   }}
-                  className="h-8 px-2.5 rounded-xl text-xs font-bold text-zinc-300 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 cursor-pointer transition-colors shrink-0 flex items-center gap-1 whitespace-nowrap"
-                  title="Azzera filtri e ricerca"
+                  className="flex items-center gap-2 min-w-0 cursor-pointer text-left group"
+                  title={sectionBadge.label}
                 >
-                  <span>✕</span>
-                  <span className="hidden sm:inline">Pulisci</span>
+                  <div className="p-1.5 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
+                    {sectionBadge.icon}
+                  </div>
+                  <span className="text-sm font-black tracking-wide text-white truncate">
+                    {sectionBadge.label}
+                  </span>
                 </button>
               )}
             </div>
 
-            {/* TUTTI GLI 11 SATELLITI IN BARRA CON COLORI LED COORDINATI AI PIN SUL GLOBO (senza Lavoro, che è dentro Marketplace) */}
-            {CONFIRMED_SATELLITES.map((sat) => {
-              const targetChannel = SATELLITE_TO_CHANNEL[sat.id] || resolveSatelliteChannel(sat.id);
-              const isActiveSat = activeSatelliteChannel === targetChannel;
-              const shortLabelMap = {
-                MAP_SAT: 'Mappa 3D',
-                METEO_SAT: 'Meteo Live',
-                KM0_SAT: 'Km 0',
-                GLOBAL_MARKET_SAT: 'Marketplace',
-                PI_CHAT_SAT: 'Chat & Video',
-                SOCCORSO_SAT: 'Soccorso',
-                DEFIANCE_PULSE_SAT: 'Defiance Pulse',
-                ACTIONFLOW_SAT: 'ActionFlow',
-                EXTERNAL_MARKET_SAT: 'Market Esterni',
-                CREATOR_ADS_SAT: 'Pubblicità H2W',
-                PUBLISH_STORE_SAT: 'Vetrine & Negozi',
-              };
-              const ledColor =
-                sat.id === 'CREATOR_ADS_SAT'
-                  ? '#ffd700'
-                  : sat.id === 'PUBLISH_STORE_SAT'
-                  ? '#8b5cf6'
-                  : sat.color;
-              const secondaryRing =
-                sat.id === 'PUBLISH_STORE_SAT'
-                  ? '0 0 12px rgba(139,92,246,0.35), inset 0 0 0 1px rgba(255,215,0,0.45)'
-                  : `0 0 12px ${ledColor}40`;
+        {/* PANNELLO RICERCA & CATEGORIE ESPANDIBILE ON-DEMAND */}
+        {showSearchBarPanel && (
+          <div className="px-3 pb-2.5 pt-1.5 border-t border-zinc-900 bg-zinc-950/95 flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <button
+                type="button"
+                id="btn-category-dropdown-trigger"
+                onClick={() => setShowCategoryDropdown((prev) => !prev)}
+                className={`h-8 px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border whitespace-nowrap ${
+                  selectedCategory !== 'ALL'
+                    ? 'bg-[#00ff66] text-black border-[#00ff66]'
+                    : 'bg-zinc-900 hover:bg-zinc-800 text-white border-zinc-700'
+                }`}
+              >
+                <span>📂</span>
+                <span>
+                  {selectedCategory === 'ALL'
+                    ? 'Tutte le Categorie'
+                    : REAL_CATEGORIES_MATRIX.find((c) => c.key === selectedCategory)?.label || selectedCategory}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+              </button>
 
-              return (
-                <button
-                  key={sat.id}
-                  type="button"
-                  id={`btn-scroll-channel-${sat.id.toLowerCase()}`}
-                  onClick={() => {
-                    ensureGlobeMountedForAction();
-                    setFocusedSatelliteId(sat.id);
-                    setFocusSatelliteTrigger((c) => c + 1);
-                    setActiveSatelliteChannel((prev) => (prev === targetChannel ? null : targetChannel));
-                  }}
-                  style={{
-                    '--sat-led-color': ledColor,
-                    borderColor: isActiveSat ? ledColor : `${ledColor}99`,
-                    boxShadow: isActiveSat ? `0 0 18px ${ledColor}` : secondaryRing,
-                    color: isActiveSat ? '#000000' : sat.id === 'CREATOR_ADS_SAT' ? '#ffd700' : '#ffffff',
-                    backgroundColor: isActiveSat ? ledColor : '#09090b',
-                    animationDelay: `${(CONFIRMED_SATELLITES.indexOf(sat) * 0.14).toFixed(2)}s`,
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all shrink-0 whitespace-nowrap border active:scale-95 ${
-                    isActiveSat ? '' : 'h2w-sat-led-btn'
-                  }`}
-                  title={sat.shortDescription}
-                >
-                  <span
-                    className={`w-2.5 h-2.5 rounded-full shrink-0 ${isActiveSat ? '' : 'h2w-sat-led-dot'}`}
-                    style={{
-                      backgroundColor: isActiveSat ? '#000000' : ledColor,
-                      boxShadow: isActiveSat ? 'none' : `0 0 10px ${ledColor}`,
-                      animationDelay: `${(CONFIRMED_SATELLITES.indexOf(sat) * 0.14).toFixed(2)}s`,
-                    }}
+              {showCategoryDropdown && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setShowCategoryDropdown(false)}
                   />
-                  <span>{sat.icon}</span>
-                  <span>{shortLabelMap[sat.id] || sat.name}</span>
-                </button>
-              );
-            })}
+                  <div className="fixed left-3 top-28 w-72 max-h-80 overflow-y-auto bg-zinc-950 border-2 border-emerald-500/50 rounded-2xl p-1.5 z-50 shadow-2xl space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory('ALL');
+                        setShowCategoryDropdown(false);
+                      }}
+                      className={`w-full px-3 py-2 rounded-xl text-xs font-bold text-left flex items-center gap-2 cursor-pointer ${
+                        selectedCategory === 'ALL' ? 'bg-[#00ff66] text-black' : 'text-zinc-200 hover:bg-zinc-900'
+                      }`}
+                    >
+                      <span>🌍</span>
+                      <span>Tutte le Categorie</span>
+                    </button>
+                    {REAL_CATEGORIES_MATRIX.map((cat) => (
+                      <button
+                        key={cat.key}
+                        type="button"
+                        onClick={() => {
+                          setSelectedCategory(cat.key);
+                          setShowCategoryDropdown(false);
+                        }}
+                        className={`w-full px-3 py-2 rounded-xl text-xs font-bold text-left flex items-center gap-2 cursor-pointer ${
+                          selectedCategory === cat.key ? 'bg-[#00ff66] text-black' : 'text-zinc-200 hover:bg-zinc-900'
+                        }`}
+                      >
+                        <span className="text-sm shrink-0">📌</span>
+                        <span className="break-words">{cat.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
 
-            {/* CREAZIONE SEPARATA E VISIBILE: 1) PUBBLICITÀ H2W (Pin/Vetrine) · 2) VIDEO DEFIANCE (TikTok/Musica) */}
-            <button
-              type="button"
-              id="btn-scroll-create-h2w-ad"
-              onClick={handleOpenCreativeStudio}
-              className="px-3 py-1.5 rounded-xl text-xs font-black bg-zinc-950 hover:bg-amber-950/50 text-amber-300 border border-[#ffd700] shadow-[0_0_12px_rgba(255,215,0,0.32)] flex items-center gap-1.5 cursor-pointer transition-all shrink-0 whitespace-nowrap active:scale-95"
-              title="Crea banner, volantino o grafica pubblicitaria H2W per Pin e Vetrine Negozi"
-            >
-              <Palette className="w-3.5 h-3.5 text-[#ffd700]" />
-              <span>Crea Pubblicità H2W</span>
-            </button>
-
-            <button
-              type="button"
-              id="btn-scroll-create-defiance-video"
-              onClick={handleOpenVideoCreator}
-              className="px-3 py-1.5 rounded-xl text-xs font-black bg-zinc-950 hover:bg-pink-950/50 text-pink-300 border border-pink-500 shadow-[0_0_12px_rgba(236,72,153,0.32)] flex items-center gap-1.5 cursor-pointer transition-all shrink-0 whitespace-nowrap active:scale-95"
-              title="Crea video divertente, musicale o reel pubblicato in Defiance Pulse"
-            >
-              <Video className="w-3.5 h-3.5 text-pink-400" />
-              <span>Crea Video Defiance</span>
-            </button>
-
-            {/* PUBBLICITÀ PI SDK AUTONOMA (Guadagna punti Pi Ads separato dalle promo H2W) */}
-            <button
-              type="button"
-              id="btn-scroll-pi-ads"
-              onClick={handleOpenAdHub}
-              style={{ '--sat-led-color': '#00ff66' }}
-              className="h2w-sat-led-btn px-3 py-1.5 rounded-xl text-xs font-black bg-zinc-950 hover:bg-emerald-950/60 text-[#00ff66] border border-[#00ff66] flex items-center gap-1.5 cursor-pointer transition-all shrink-0 whitespace-nowrap active:scale-95"
-              title="Guarda inserzioni ufficiali Pi Network Ads SDK e accumula punti Pi sul tuo Wallet"
-            >
-              <span
-                className="h2w-sat-led-dot w-2.5 h-2.5 rounded-full shrink-0 bg-[#00ff66]"
-                style={{ boxShadow: '0 0 10px #00ff66' }}
+            <div className="relative flex-1 min-w-[180px]">
+              <Search className="w-3.5 h-3.5 text-[#00ff66] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                id="input-user-need-search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cerca (bici, libro, servizio...)"
+                className="w-full h-8 pl-8 pr-7 rounded-xl text-xs font-medium bg-zinc-900 text-white placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#00ff66] border border-zinc-700"
               />
-              <Zap className="w-3.5 h-3.5 text-[#00ff66]" />
-              <span>Pubblicità Pi SDK</span>
-            </button>
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-zinc-800 text-zinc-300 flex items-center justify-center text-[10px] cursor-pointer"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
 
-            {/* PROFILO UTENTE CON WALLET INTERNO & PI SDK ADS */}
-            <button
-              type="button"
-              id="btn-scroll-profile-wallet"
-              onClick={() => {
-                setProfileModalInitialTab('PROFILO');
-                setShowProfileWalletModal(true);
-              }}
-              className="px-3 py-1.5 rounded-xl text-xs font-black bg-zinc-950 hover:bg-purple-950/50 text-amber-200 border border-purple-500 shadow-[0_0_12px_rgba(139,92,246,0.35),inset_0_0_0_1px_rgba(255,215,0,0.35)] flex items-center gap-1.5 cursor-pointer transition-all shrink-0 whitespace-nowrap active:scale-95"
-              title="Profilo Utente, Città salvata, Wallet interno Pi/USDT e Pi SDK Ads"
-            >
-              <Wallet className="w-3.5 h-3.5 text-amber-400" />
-              <span>Profilo &amp; Wallet</span>
-            </button>
-
-            {/* ACCESSO DIRETTO NELLA BARRA ROTANTE A TUTTE LE SEZIONI E FUNZIONI (LED) */}
-            <button
-              type="button"
-              id="btn-scroll-interruttori"
-              onClick={() => setShowInterruttoriModal(true)}
-              className="px-3 py-1.5 rounded-xl text-xs font-black bg-zinc-950 hover:bg-zinc-900 text-white border border-emerald-400/70 shadow-[0_0_10px_rgba(16,185,129,0.22)] flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
-              title="Impostazioni, Interruttori Rapidi & Tutor Ufficiale"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[#00ff66]" />
-              <span>IMPOSTAZIONI</span>
-            </button>
-
-            <button
-              type="button"
-              id="btn-scroll-discreet-mode"
-              onClick={handleToggleDiscreetMode}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap border ${
-                isDiscreetMode
-                  ? 'bg-zinc-950 text-[#00ff66] border-[#00ff66]/70 shadow-[0_0_10px_rgba(0,255,102,0.22)] hover:bg-emerald-950/60'
-                  : 'bg-zinc-950 text-amber-300 border-amber-400/70 shadow-[0_0_10px_rgba(245,158,11,0.22)] hover:bg-zinc-900'
-              }`}
-              title="Attiva o disattiva Posizione Discreta (~2.5km)"
-            >
-              {isDiscreetMode ? <Lock className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              <span>{isDiscreetMode ? 'DISCRETA ON' : 'ESATTA'}</span>
-            </button>
-
-            <button
-              type="button"
-              id="btn-toggle-proximity-menu"
-              onClick={() => {
-                const next =
-                  proximityPreference === 'EVERYWHERE'
-                    ? 'COMMUNITY'
-                    : proximityPreference === 'COMMUNITY'
-                    ? 'NEAR_YOU'
-                    : 'EVERYWHERE';
-                setProximityPreference(next);
-                toast.info(
-                  next === 'NEAR_YOU'
-                    ? '📍 Vicinanza: Near You (entro 25 km)'
-                    : next === 'COMMUNITY'
-                    ? '🏘️ Vicinanza: Community (entro 80 km)'
-                    : '🌍 Vicinanza: Everywhere (Mondo)'
-                );
-              }}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-950 hover:bg-zinc-900 text-zinc-200 border border-sky-400/60 shadow-[0_0_10px_rgba(56,189,248,0.2)] flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
-              title="Cambia raggio di vicinanza ricerca (Mondo / ≤80km / ≤25km)"
-            >
-              <Compass className="w-3.5 h-3.5 text-[#00ff66]" />
-              <span>
-                {proximityPreference === 'NEAR_YOU'
-                  ? 'Vicinanza: ≤25km'
-                  : proximityPreference === 'COMMUNITY'
-                  ? 'Vicinanza: ≤80km'
-                  : 'Vicinanza: Mondo'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              id="btn-pi-hub"
-              onClick={handleOpenPiHub}
-              className="px-3 py-1.5 rounded-xl text-xs font-black bg-zinc-950 hover:bg-zinc-900 text-white border border-amber-400/70 shadow-[0_0_10px_rgba(245,158,11,0.22)] flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
-              title="Apri Pi Studio Hub"
-            >
-              <span className="w-4 h-4 rounded-full bg-[#00ff66] text-black font-black flex items-center justify-center text-[10px]">π</span>
-              <span>Pi Studio Hub</span>
-            </button>
-
-            <button
-              type="button"
-              id="btn-meeting-points"
-              onClick={() => setShowMeetingPoints(true)}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-950 hover:bg-zinc-900 text-zinc-200 border border-emerald-500/60 shadow-[0_0_10px_rgba(16,185,129,0.18)] flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
-              title="Punti di Incontro Sicuri"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-[#00ff66]" />
-              <span>Punti Sicuri</span>
-            </button>
-
-            <button
-              type="button"
-              id="btn-ai-assistant"
-              onClick={() => setShowAIAssistant(true)}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-950 hover:bg-zinc-900 text-zinc-200 border border-cyan-400/60 shadow-[0_0_10px_rgba(6,182,212,0.18)] flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
-              title="Assistente AI Discreta"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-[#00ff66]" />
-              <span>AI Discreta</span>
-            </button>
-
-            <button
-              type="button"
-              id="btn-guides"
-              onClick={() => setShowGuides(true)}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-950 hover:bg-zinc-900 text-zinc-200 border border-emerald-400/60 shadow-[0_0_10px_rgba(16,185,129,0.18)] flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
-              title="Salvavatutto: Conoscenze & Guide"
-            >
-              <Wrench className="w-3.5 h-3.5 text-[#00ff66]" />
-              <span>Conoscenze &amp; Guide</span>
-            </button>
-
-            <button
-              type="button"
-              id="btn-drive-export"
-              onClick={() => setShowDriveExport(true)}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-950 hover:bg-zinc-900 text-zinc-200 border border-sky-400/60 shadow-[0_0_10px_rgba(56,189,248,0.18)] flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
-              title="Backup Accordi su Google Drive"
-            >
-              <CloudUpload className="w-3.5 h-3.5 text-[#00ff66]" />
-              <span>Backup Accordi</span>
-            </button>
-
-            <button
-              type="button"
-              id="btn-legal-shield"
-              onClick={() => setShowLegalShield(true)}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-950 hover:bg-zinc-900 text-emerald-300 border border-emerald-500/60 shadow-[0_0_10px_rgba(16,185,129,0.18)] flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
-              title="Regolamento & Privacy"
-            >
-              <Scale className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Regolamento &amp; Privacy</span>
-            </button>
-
-            <button
-              type="button"
-              id="btn-pi-verification"
-              onClick={() => setShowPiVerification(true)}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-950 hover:bg-zinc-900 text-amber-300 border border-amber-400/60 shadow-[0_0_10px_rgba(245,158,11,0.2)] flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
-              title="Stato Connessione Pi"
-            >
-              <Zap className="w-3.5 h-3.5 text-amber-400" />
-              <span>Stato Pi</span>
-            </button>
-
-            <button
-              type="button"
-              id="btn-authorship-seal-owner"
-              onClick={() => setShowAuthorshipModal(true)}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-950 hover:bg-zinc-900 text-amber-300 border border-amber-400/60 shadow-[0_0_10px_rgba(245,158,11,0.2)] flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
-              title="Paternità & Crediti"
-            >
-              <Award className="w-3.5 h-3.5 text-amber-400" />
-              <span>© Paternità &amp; Crediti</span>
-            </button>
+            {(selectedCategory !== 'ALL' || searchQuery || activeFilter) && (
+              <button
+                type="button"
+                id="btn-reset-filter"
+                onClick={() => {
+                  setSelectedCategory('ALL');
+                  setSearchQuery('');
+                  setActiveFilter(null);
+                }}
+                className="h-8 px-2.5 rounded-xl text-xs font-bold text-zinc-300 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 cursor-pointer"
+              >
+                ✕ Pulisci
+              </button>
+            )}
           </div>
-        </div>
         )}
       </header>
+        );
+      })()}
 
 
       {/* =================================================================
@@ -1188,9 +882,9 @@ function Have2WantPlusMain() {
           <div className="max-w-5xl mx-auto space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#00ff66] animate-ping" />
+                <span className="w-2.5 h-2.5 rounded-full bg-[#00ff66] shrink-0" />
                 <span className="text-xs sm:text-sm font-black text-white">
-                  Risultati per:{' '}
+                  Risultati:{' '}
                   <span className="text-[#00ff66]">
                     {searchQuery ? `"${searchQuery}"` : ''}
                     {searchQuery && selectedCategory !== 'ALL' ? ' in ' : ''}
@@ -1236,7 +930,6 @@ function Have2WantPlusMain() {
                 onClick={() => {
                   setActiveFilter('VENDO');
                   setViewMode('BACHECA');
-                  toast.success(`🟢 Entro in VENDO: ${vendoCount} annunci trovati`);
                 }}
                 className={`p-3 rounded-2xl text-left transition-all cursor-pointer border-2 flex items-center justify-between group ${
                   activeFilter === 'VENDO'
@@ -1251,14 +944,14 @@ function Have2WantPlusMain() {
                       VENDO
                     </span>
                   </div>
-                  <p className="text-[11px] text-zinc-400">Chi offre questo bene</p>
+                  <p className="text-xs text-zinc-400">Offerte attive</p>
                 </div>
                 <div className="text-right">
                   <span className="text-base font-mono font-black text-[#00ff66] block">
                     {vendoCount}
                   </span>
-                  <span className="text-[10px] font-bold text-zinc-300 group-hover:underline">
-                    Vedi →
+                  <span className="text-xs font-bold text-zinc-300 group-hover:underline">
+                    Apri →
                   </span>
                 </div>
               </button>
@@ -1269,7 +962,6 @@ function Have2WantPlusMain() {
                 onClick={() => {
                   setActiveFilter('SCAMBIO');
                   setViewMode('BACHECA');
-                  toast.success(`🟡 Entro in SCAMBIO: ${scambioCount} annunci trovati`);
                 }}
                 className={`p-3 rounded-2xl text-left transition-all cursor-pointer border-2 flex items-center justify-between group ${
                   activeFilter === 'SCAMBIO' || activeFilter === 'BARATTO'
@@ -1284,14 +976,14 @@ function Have2WantPlusMain() {
                       SCAMBIO
                     </span>
                   </div>
-                  <p className="text-[11px] text-zinc-400">Chi vuole scambiare</p>
+                  <p className="text-xs text-zinc-400">Baratto diretto</p>
                 </div>
                 <div className="text-right">
                   <span className="text-base font-mono font-black text-amber-400 block">
                     {scambioCount}
                   </span>
-                  <span className="text-[10px] font-bold text-zinc-300 group-hover:underline">
-                    Vedi →
+                  <span className="text-xs font-bold text-zinc-300 group-hover:underline">
+                    Apri →
                   </span>
                 </div>
               </button>
@@ -1302,7 +994,6 @@ function Have2WantPlusMain() {
                 onClick={() => {
                   setActiveFilter('CERCO');
                   setViewMode('BACHECA');
-                  toast.success(`🔵 Entro in CERCO: ${cercoCount} annunci trovati`);
                 }}
                 className={`p-3 rounded-2xl text-left transition-all cursor-pointer border-2 flex items-center justify-between group ${
                   activeFilter === 'CERCO'
@@ -1317,55 +1008,60 @@ function Have2WantPlusMain() {
                       CERCO
                     </span>
                   </div>
-                  <p className="text-[11px] text-zinc-400">Chi lo sta cercando</p>
+                  <p className="text-xs text-zinc-400">Richieste utenti</p>
                 </div>
                 <div className="text-right">
                   <span className="text-base font-mono font-black text-blue-400 block">
                     {cercoCount}
                   </span>
-                  <span className="text-[10px] font-bold text-zinc-300 group-hover:underline">
-                    Vedi →
+                  <span className="text-xs font-bold text-zinc-300 group-hover:underline">
+                    Apri →
                   </span>
                 </div>
               </button>
             </div>
 
-            {/* 🌍 MARKETPLACE MONDIALI COLLEGATI (EBAY & LEADER GLOBALI) */}
+            {/* 🔗 COLLEGAMENTO DIRETTO SETTORI MERCATO H2W */}
             {searchQuery.trim() && (
               <div className="pt-2.5 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 animate-in fade-in duration-200">
                 <div className="flex items-center gap-1.5 text-xs text-zinc-300 font-bold">
                   <span className="text-base">🌐</span>
-                  <span>Cerca <strong>"{searchQuery}"</strong> sui Marketplace del Mondo:</span>
+                  <span>Cerca <strong>"{searchQuery}"</strong> nei settori dedicati:</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
-                      setActiveFilter('ESTERNI');
-                      setViewMode('BACHECA');
+                      ensureGlobeMountedForAction();
+                      setHorizontalIndex(5);
                     }}
                     className="px-2.5 py-1 rounded-lg bg-emerald-950 hover:bg-emerald-900 text-[#00ff66] border border-emerald-500/50 text-[11px] font-black flex items-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer"
                   >
                     <span>📦</span>
-                    <span>Catalogo Fisico & Wallet USDT</span>
+                    <span>Marketplace Interno</span>
                   </button>
-                  {getMarketplaces(selectedCountry?.id || 'GLOBAL').slice(0, 6).map((mp) => {
-                    const searchUrl = mp.url.replace('{query}', encodeURIComponent(searchQuery.trim()));
-                    return (
-                      <a
-                        key={mp.id}
-                        href={searchUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 hover:text-white border border-zinc-700 hover:border-[#00ff66] text-[11px] font-black flex items-center gap-1.5 transition-all shadow-sm active:scale-95"
-                        title={`Apri ricerca in tempo reale su ${mp.name}`}
-                      >
-                        <span>{mp.flag || '🌐'}</span>
-                        <span>{mp.name}</span>
-                        <ExternalLink className="w-3 h-3 text-[#00ff66]" />
-                      </a>
-                    );
-                  })}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      ensureGlobeMountedForAction();
+                      setHorizontalIndex(6);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-teal-950 hover:bg-teal-900 text-teal-300 border border-teal-500/50 text-[11px] font-black flex items-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer"
+                  >
+                    <span>⚖️</span>
+                    <span>Supply Compare</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      ensureGlobeMountedForAction();
+                      setHorizontalIndex(7);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-orange-950 hover:bg-orange-900 text-orange-300 border border-orange-500/50 text-[11px] font-black flex items-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer"
+                  >
+                    <span>🛒</span>
+                    <span>Market Esterni</span>
+                  </button>
                 </div>
               </div>
             )}
@@ -1376,7 +1072,7 @@ function Have2WantPlusMain() {
       {/* =================================================================
           AREA CENTRALE: MAPPA & STATO VUOTO (O VISTA CLASSICA ACCESSIBILE)
           ================================================================= */}
-      <main className="w-full flex-1 min-h-0 relative overflow-hidden">
+      <main className="w-full flex-1 min-h-0 relative overflow-hidden flex flex-col">
         {isClassicMode ? (
           <ClassicEssentialView
             listings={listings}
@@ -1384,7 +1080,11 @@ function Have2WantPlusMain() {
             onSelectListing={(item) => handleTriggerHandshake(item)}
             onTriggerHandshake={(item) => handleTriggerHandshake(item)}
             onBackTo3D={() => setIsClassicMode(false)}
-            onOpenEmergency={() => setShowEmergencyModal(true)}
+            onOpenEmergency={() => {
+              setIsClassicMode(false);
+              setViewMode('GLOBO');
+              setHorizontalIndex(0);
+            }}
             onOpenCarpool={() => setShowCarpoolModal(true)}
             onOpenMemory={() => setShowGuides(true)}
             onOpenLegalShield={() => setShowLegalShield(true)}
@@ -1405,7 +1105,8 @@ function Have2WantPlusMain() {
               onOpenWeather={() => {
                 setSelectedDedicatedCategory(null);
                 setViewMode('GLOBO');
-                setActiveSatelliteChannel('WEATHER');
+                setHorizontalIndex(HOME_HORIZONTAL_INDEX);
+                setVerticalLevel(3);
               }}
               onOpenCraftKnowledge={() => {
                 setSelectedDedicatedCategory(null);
@@ -1421,9 +1122,18 @@ function Have2WantPlusMain() {
               onAddListing={handleAddListing}
               onSelectListingForTrade={(item) => handleTriggerHandshake(item)}
               onNavigate={(tab) => {
-                if (tab === 'citta-viva' || tab === 'map') setViewMode('URBANO_3D');
-                else if (tab === 'universe') setViewMode('GLOBO');
-                else if (tab === 'salvavatutto') setShowGuides(true);
+                if (tab === 'citta-viva' || tab === 'map') {
+                  setViewMode('URBANO_3D');
+                  setHorizontalIndex(HOME_HORIZONTAL_INDEX);
+                  setVerticalLevel(2);
+                } else if (tab === 'universe') {
+                  setViewMode('GLOBO');
+                  setHorizontalIndex(HOME_HORIZONTAL_INDEX);
+                  setVerticalLevel(0);
+                } else if (tab === 'market_esterni') {
+                  ensureGlobeMountedForAction();
+                  setHorizontalIndex(7);
+                } else if (tab === 'salvavatutto') setShowGuides(true);
               }}
               onReportAbuse={async (payload) => {
                 const ok = await submitAbuseReportToCloud({
@@ -1449,7 +1159,7 @@ function Have2WantPlusMain() {
             />
           </div>
         ) : (
-          <div className="w-full h-full relative">
+          <div className="w-full flex-1 h-full min-h-0 relative flex flex-col">
             <MapView3DContainer
               listings={listings}
               currentProfile={user}
@@ -1474,41 +1184,32 @@ function Have2WantPlusMain() {
               openVideoCreatorTrigger={openVideoCreatorCount}
               openZoneListingsTrigger={openZoneListingsCount}
               savedUserCity={savedUserCity}
+              onSaveUserCity={handleSaveUserCity}
+              onOpenPiVerification={() => setShowPiVerification(true)}
+              onOpenAuthorship={() => setShowAuthorshipModal(true)}
+              onOpenCountrySelector={() => setShowCountrySelector(true)}
               isDiscreetMode={isDiscreetMode}
               onToggleDiscreetMode={handleToggleDiscreetMode}
               proximityPreference={proximityPreference}
               onProximityPreferenceChange={setProximityPreference}
               onTriggerHandshake={handleTriggerHandshake}
               onAddListing={handleAddListing}
-              onSelectListing={(item) => {
-                // Selezione listing
-              }}
+              onSelectListing={() => {}}
               onOpenAdHub={handleOpenAdHub}
               onOpenTutor={() => setShowTutorModal(true)}
               activeSatelliteChannel={activeSatelliteChannel}
               onActiveSatelliteChannelChange={setActiveSatelliteChannel}
               focusedSatelliteId={focusedSatelliteId}
               focusSatelliteTrigger={focusSatelliteTrigger}
+              horizontalIndex={horizontalIndex}
+              onHorizontalIndexChange={handleHorizontalIndexChange}
+              verticalLevel={verticalLevel}
+              onVerticalLevelChange={handleVerticalLevelChange}
+              isClassicMode={isClassicMode}
             />
           </div>
         )}
       </main>
-
-      {/* 💡 TUTOR AUTOMATICO: Attivo nelle viste testuali e bacheca, nascosto sul Globo 3D per visuale 100% pulita */}
-      {viewMode !== 'GLOBO' && (
-        <AutoTutorPill
-          currentView={viewMode}
-          isClassicMode={isClassicMode}
-          isDiscreetMode={isDiscreetMode}
-          activeFilter={activeFilter}
-          selectedCountry={selectedCountry}
-          hasActiveModal={hasActiveModal}
-          isEnabled={isAutoTutorActive}
-          onToggleEnabled={() => setIsAutoTutorActive((prev) => !prev)}
-          onOpenInterruttori={() => setShowInterruttoriModal(true)}
-          onOpenTutor={() => setShowTutorModal(true)}
-        />
-      )}
 
       {/* =================================================================
           3. LOGICA "STRETTA DI MANO" (Transaction Flow Modal)
@@ -1639,7 +1340,7 @@ function Have2WantPlusMain() {
                 onRedirectToDefiancePulse={() => {
                   setShowGuides(false);
                   ensureGlobeMountedForAction();
-                  setActiveSatelliteChannel('DEFIANCE_PULSE');
+                  setHorizontalIndex(3);
                 }}
                 onAddGuide={async (newGuide) => {
                   setGuides((prev) => [newGuide, ...prev]);
@@ -1717,17 +1418,6 @@ function Have2WantPlusMain() {
         </div>
       )}
 
-      {/* PROFILO UTENTE CON WALLET INTERNO & PI SDK ADS */}
-      <ProfileWalletModal
-        isOpen={showProfileWalletModal}
-        onClose={() => setShowProfileWalletModal(false)}
-        savedCity={savedUserCity}
-        onSaveCity={handleSaveUserCity}
-        onOpenPiVerification={() => setShowPiVerification(true)}
-        onOpenZoneListings={handleOpenZoneListings}
-        initialTab={profileModalInitialTab}
-      />
-
       {/* LEGAL SHIELD */}
       {showLegalShield && (
         <LegalWelcomeShield onAcceptTerms={() => setShowLegalShield(false)} />
@@ -1743,13 +1433,6 @@ function Have2WantPlusMain() {
       <PiVerificationModal
         isOpen={showPiVerification}
         onClose={() => setShowPiVerification(false)}
-      />
-
-      {/* MODALI EMERGENZE, TRASFERTE E MEMORIA STORICA (Trigger da Vista Classica) */}
-      <WorldEmergencyModal
-        isOpen={showEmergencyModal}
-        onClose={() => setShowEmergencyModal(false)}
-        defaultCountryCode={selectedCountry?.code || selectedCountry?.id || 'GLOBAL'}
       />
 
       <GlobalCarpoolModal
@@ -1801,7 +1484,6 @@ function Have2WantPlusMain() {
         isClassicMode={isClassicMode}
         onToggleClassicMode={() => {
           setIsClassicMode((prev) => !prev);
-          toast.info(!isClassicMode ? "👓 Modalità Classica Attiva" : "🌐 Modalità 3D Attiva");
         }}
         isDiscreetMode={isDiscreetMode}
         onToggleDiscreetMode={handleToggleDiscreetMode}
@@ -1813,7 +1495,7 @@ function Have2WantPlusMain() {
         onOpenCreateModal={() => setShowCreateModal(true)}
         onOpenVoiceChat={handleOpenVoiceChat}
         onOpenCarpool={() => setShowCarpoolModal(true)}
-        onOpenShops={handleOpenAdModal}
+        onOpenShops={handleOpenShopsVetrina}
         onOpenTutor={() => setShowTutorModal(true)}
         onOpenLegalShield={() => setShowLegalShield(true)}
         onOpenSafePoints={() => setShowMeetingPoints(true)}

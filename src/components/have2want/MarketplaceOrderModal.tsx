@@ -328,7 +328,7 @@ export default function MarketplaceOrderModal({
               <div className="p-3.5 rounded-2xl bg-zinc-900/50 border border-zinc-800 space-y-2.5">
                 <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
                   <Wallet className="w-4 h-4" />
-                  <span>Wallet Esterno Non-Custodial (Pi / USDT / P2P)</span>
+                  <span>Wallet Esterno Non-Custodial Pi Network (π)</span>
                 </div>
                 <div className="flex gap-2">
                   <input

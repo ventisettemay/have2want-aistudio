@@ -40,12 +40,13 @@ service cloud.firestore {
 
     function isValidListing(data) {
       return data.keys().hasAll(['id', 'ownerUid', 'title'])
-        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
-        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
         && (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 4000))
         && (!data.keys().hasAny(['status']) || (data.status is string && data.status.size() <= 32))
-        && (!data.keys().hasAny(['handshakeBuyerUid']) || (data.handshakeBuyerUid is string && data.handshakeBuyerUid.size() >= 1 && data.handshakeBuyerUid.size() <= 128));
+        && (!data.keys().hasAny(['handshakeBuyerUid']) || isValidId(data.handshakeBuyerUid))
+        && (!data.keys().hasAny(['tags']) || (data.tags is list && data.tags.size() <= 20 && (data.tags.size() == 0 || data.tags[0] is string)));
     }
 
     // Proposta di Stretta di Mano P2P: solo utenti non-owner su annuncio 'active' possono prenotarsi come handshakeBuyerUid
@@ -97,8 +98,8 @@ service cloud.firestore {
 
     function isValidShop(data) {
       return data.keys().hasAll(['id', 'ownerUid', 'name'])
-        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
-        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
         && (!data.keys().hasAny(['city']) || (data.city is string && data.city.size() <= 120))
         && (!data.keys().hasAny(['category']) || (data.category is string && data.category.size() <= 100));
@@ -157,6 +158,154 @@ service cloud.firestore {
         && (!incoming().keys().hasAny(['adStreamEnabled']) || incoming().adStreamEnabled is bool);
     }
 
+    function isValidGuide(data) {
+      return data.keys().hasAll(['id', 'authorUid', 'title', 'content'])
+        && isValidId(data.id)
+        && isValidId(data.authorUid)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 12000
+        && (!data.keys().hasAny(['summary']) || (data.summary is string && data.summary.size() <= 500))
+        && (!data.keys().hasAny(['category']) || (data.category is string && data.category.size() <= 100))
+        && (!data.keys().hasAny(['steps']) || (data.steps is list && data.steps.size() >= 1 && data.steps.size() <= 50 && data.steps[0] is string))
+        && (!data.keys().hasAny(['tags']) || (data.tags is list && data.tags.size() <= 20 && (data.tags.size() == 0 || data.tags[0] is string)))
+        && (!data.keys().hasAny(['author']) || (data.author is string && data.author.size() >= 1 && data.author.size() <= 120))
+        && (!data.keys().hasAny(['authorName']) || (data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120))
+        && (!data.keys().hasAny(['city']) || (data.city is string && data.city.size() <= 120))
+        && (!data.keys().hasAny(['country']) || (data.country is string && data.country.size() <= 64))
+        && (!data.keys().hasAny(['upvotes']) || (data.upvotes is number && data.upvotes >= 0 && data.upvotes <= 1000000))
+        && (!data.keys().hasAny(['readTimeMin']) || (data.readTimeMin is number && data.readTimeMin >= 1 && data.readTimeMin <= 60))
+        && (!data.keys().hasAny(['lastUpdated']) || (data.lastUpdated is string && data.lastUpdated.size() <= 64))
+        && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!data.keys().hasAny(['updatedAt']) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidMarketplaceOrder(data) {
+      return data.keys().hasAll(['id', 'buyerUid', 'buyerUsername', 'status'])
+        && isValidId(data.id)
+        && isValidId(data.buyerUid)
+        && (!data.keys().hasAny(['sellerUid']) || isValidId(data.sellerUid))
+        && data.buyerUsername is string && data.buyerUsername.size() >= 1 && data.buyerUsername.size() <= 120
+        && (!data.keys().hasAny(['sellerUsername']) || (data.sellerUsername is string && data.sellerUsername.size() <= 120))
+        && (!data.keys().hasAny(['sellerName']) || (data.sellerName is string && data.sellerName.size() <= 120))
+        && (!data.keys().hasAny(['itemTitle']) || (data.itemTitle is string && data.itemTitle.size() >= 1 && data.itemTitle.size() <= 200))
+        && (!data.keys().hasAny(['listingTitle']) || (data.listingTitle is string && data.listingTitle.size() >= 1 && data.listingTitle.size() <= 200))
+        && (!data.keys().hasAny(['listingId']) || isValidId(data.listingId))
+        && (!data.keys().hasAny(['itemPricePi']) || (data.itemPricePi is number && data.itemPricePi >= 0 && data.itemPricePi <= 1000000))
+        && (!data.keys().hasAny(['pricePi']) || (data.pricePi is number && data.pricePi > 0 && data.pricePi <= 1000000))
+        && (!data.keys().hasAny(['shippingFeePi']) || (data.shippingFeePi is number && data.shippingFeePi >= 0 && data.shippingFeePi <= 10000))
+        && (!data.keys().hasAny(['totalPi']) || (data.totalPi is number && data.totalPi >= 0 && data.totalPi <= 1000000))
+        && (!data.keys().hasAny(['ecoFeePi']) || (data.ecoFeePi is number && data.ecoFeePi >= 0 && data.ecoFeePi <= 100000))
+        && (!data.keys().hasAny(['netToSellerPi']) || (data.netToSellerPi is number && data.netToSellerPi >= 0 && data.netToSellerPi <= 1000000))
+        && (!data.keys().hasAny(['isKmZeroPickup']) || data.isKmZeroPickup is bool)
+        && (!data.keys().hasAny(['shippingAddress']) || (data.shippingAddress is string && data.shippingAddress.size() <= 300))
+        && (!data.keys().hasAny(['qrPickupCode']) || (data.qrPickupCode is string && data.qrPickupCode.size() <= 80))
+        && (!data.keys().hasAny(['qrPickupValidated']) || data.qrPickupValidated is bool)
+        && (!data.keys().hasAny(['trackingNumber']) || (data.trackingNumber is string && data.trackingNumber.size() <= 128))
+        && (!data.keys().hasAny(['handshakeTxId']) || (data.handshakeTxId is string && data.handshakeTxId.size() <= 128))
+        && (!data.keys().hasAny(['txId']) || (data.txId is string && data.txId.size() <= 128))
+        && (!data.keys().hasAny(['paymentError']) || (data.paymentError is string && data.paymentError.size() <= 300))
+        && (!data.keys().hasAny(['recipientUsername']) || (data.recipientUsername is string && data.recipientUsername.size() <= 120))
+        && (!data.keys().hasAny(['giftMessage']) || (data.giftMessage is string && data.giftMessage.size() <= 500))
+        && (!data.keys().hasAny(['pickupConfirmedAt']) || (data.pickupConfirmedAt is string && data.pickupConfirmedAt.size() <= 64))
+        && (!data.keys().hasAny(['pickupConfirmedBy']) || (data.pickupConfirmedBy is string && data.pickupConfirmedBy.size() <= 120))
+        && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!data.keys().hasAny(['updatedAt']) || (data.updatedAt is string && data.updatedAt.size() <= 64))
+        && data.status in [
+          'in_attesa_pagamento',
+          'pagato_in_preparazione',
+          'spedito',
+          'in_consegna',
+          'completato_ritirato',
+          'contestato',
+          'pending_payment',
+          'paid',
+          'cancelled',
+          'annullato'
+        ];
+    }
+
+    function isValidDefiancePost(data) {
+      return data.keys().hasAll(['id', 'authorUid', 'title', 'kind'])
+        && isValidId(data.id)
+        && isValidId(data.authorUid)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.kind in ['reel', 'post', 'track']
+        && (!data.keys().hasAny(['authorHandle']) || (data.authorHandle is string && data.authorHandle.size() >= 1 && data.authorHandle.size() <= 100))
+        && (!data.keys().hasAny(['tag']) || (data.tag is string && data.tag.size() <= 80))
+        && (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 2000))
+        && (!data.keys().hasAny(['mediaUrl']) || (data.mediaUrl is string && data.mediaUrl.size() <= 1024))
+        && (!data.keys().hasAny(['placement']) || data.placement in ['PIN', 'BANNER', 'CREATOR_SPACE'])
+        && (!data.keys().hasAny(['likesCount']) || (data.likesCount is number && data.likesCount >= 0 && data.likesCount <= 10000000))
+        && (!data.keys().hasAny(['commentsCount']) || (data.commentsCount is number && data.commentsCount >= 0 && data.commentsCount <= 10000000))
+        && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!data.keys().hasAny(['updatedAt']) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidDefianceComment(data) {
+      return data.keys().hasAll(['id', 'postId', 'authorUid', 'text'])
+        && data.keys().hasOnly(['id', 'postId', 'authorUid', 'authorHandle', 'text', 'createdAt', 'serverTimestamp'])
+        && isValidId(data.id)
+        && isValidId(data.postId)
+        && isValidId(data.authorUid)
+        && (!data.keys().hasAny(['authorHandle']) || (data.authorHandle is string && data.authorHandle.size() >= 1 && data.authorHandle.size() <= 100))
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidDefianceReaction(data) {
+      return data.keys().hasAll(['id', 'postId', 'userUid', 'reactionType'])
+        && data.keys().hasOnly(['id', 'postId', 'userUid', 'reactionType', 'createdAt', 'serverTimestamp'])
+        && isValidId(data.id)
+        && isValidId(data.postId)
+        && isValidId(data.userUid)
+        && data.reactionType == 'like'
+        && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidKm0Listing(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'name', 'location', 'pricePi'])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'name', 'description', 'imageUrl',
+          'category', 'location', 'pricePi', 'acceptsPi',
+          'merchantId', 'status', 'createdAt', 'updatedAt', 'serverTimestamp'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 160
+        && data.pricePi is number && data.pricePi > 0 && data.pricePi <= 100000
+        && (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 2000))
+        && (!data.keys().hasAny(['imageUrl']) || (data.imageUrl is string && data.imageUrl.size() <= 1024))
+        && (!data.keys().hasAny(['category']) || (data.category is string && data.category.size() <= 80))
+        && (!data.keys().hasAny(['acceptsPi']) || data.acceptsPi is bool)
+        && (!data.keys().hasAny(['merchantId']) || (data.merchantId is string && data.merchantId.size() <= 128))
+        && (!data.keys().hasAny(['status']) || data.status in ['active', 'paused', 'archived'])
+        && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!data.keys().hasAny(['updatedAt']) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidP2PJob(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'titolo', 'azienda', 'location', 'compenso'])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'titolo', 'azienda', 'descrizione',
+          'tipo', 'location', 'compenso', 'acceptsPi',
+          'merchantId', 'status', 'createdAt', 'updatedAt', 'serverTimestamp'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && data.titolo is string && data.titolo.size() >= 1 && data.titolo.size() <= 200
+        && data.azienda is string && data.azienda.size() >= 1 && data.azienda.size() <= 160
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 160
+        && data.compenso is string && data.compenso.size() >= 1 && data.compenso.size() <= 160
+        && (!data.keys().hasAny(['descrizione']) || (data.descrizione is string && data.descrizione.size() <= 3000))
+        && (!data.keys().hasAny(['tipo']) || data.tipo in ['LAVORO_DIRETTO', 'SCAMBIO_MERCE_LAVORO'])
+        && (!data.keys().hasAny(['acceptsPi']) || data.acceptsPi is bool)
+        && (!data.keys().hasAny(['merchantId']) || (data.merchantId is string && data.merchantId.size() <= 128))
+        && (!data.keys().hasAny(['status']) || data.status in ['active', 'filled', 'archived'])
+        && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!data.keys().hasAny(['updatedAt']) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
     match /listings/{listingId} {
       // Lettura pubblica del catalogo annunci per mappa e feed
       allow get, list: if true;
@@ -190,13 +339,20 @@ service cloud.firestore {
           return get(/databases/$(database)/documents/listings/$(listingId)).data;
         }
 
-        allow get, list: if isSignedIn()
+        allow get: if isSignedIn()
           && isValidId(listingId)
           && isValidId(handshakeId)
           && (
             resource.data.proposerUid == request.auth.uid
             || resource.data.ownerUid == request.auth.uid
             || parentListing().ownerUid == request.auth.uid
+          );
+
+        allow list: if isSignedIn()
+          && isValidId(listingId)
+          && (
+            resource.data.proposerUid == request.auth.uid
+            || resource.data.ownerUid == request.auth.uid
           );
 
         allow create: if isSignedIn()
@@ -221,7 +377,8 @@ service cloud.firestore {
           && (
             request.auth.uid == existing().ownerUid
             || (incoming().status == 'cancelled' && request.auth.uid == existing().proposerUid)
-          );
+          )
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'serverTimestamp']);
 
         allow delete: if false;
       }
@@ -276,27 +433,27 @@ service cloud.firestore {
 
       allow create: if isSignedIn()
         && isValidId(guideId)
+        && isValidGuide(incoming())
         && incoming().id == guideId
         && incoming().authorUid == request.auth.uid
-        && incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 200
-        && incoming().content is string && incoming().content.size() >= 1 && incoming().content.size() <= 12000
-        && (!incoming().keys().hasAny(['category']) || (incoming().category is string && incoming().category.size() <= 100))
-        && (!incoming().keys().hasAny(['steps']) || (incoming().steps is list && incoming().steps.size() >= 1 && incoming().steps.size() <= 50))
-        && (!incoming().keys().hasAny(['tags']) || (incoming().tags is list && incoming().tags.size() <= 20))
-        && (!incoming().keys().hasAny(['author']) || (incoming().author is string && incoming().author.size() >= 1 && incoming().author.size() <= 120))
-        && (!incoming().keys().hasAny(['upvotes']) || (incoming().upvotes is number && incoming().upvotes == 1))
-        && (!incoming().keys().hasAny(['readTimeMin']) || (incoming().readTimeMin is number && incoming().readTimeMin >= 1 && incoming().readTimeMin <= 60))
-        && (!incoming().keys().hasAny(['lastUpdated']) || incoming().lastUpdated is string);
+        && (!incoming().keys().hasAny(['upvotes']) || incoming().upvotes == 1);
 
       allow update: if isSignedIn()
         && isValidId(guideId)
+        && isValidGuide(incoming())
         && (
           (existing().authorUid == request.auth.uid
            && incoming().authorUid == existing().authorUid
            && incoming().id == existing().id
-           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'steps', 'tags', 'author', 'readTimeMin', 'lastUpdated']))
+           && incoming().diff(existing()).affectedKeys().hasOnly([
+             'title', 'summary', 'content', 'category', 'steps', 'tags',
+             'author', 'authorName', 'city', 'country', 'readTimeMin',
+             'lastUpdated', 'updatedAt', 'serverTimestamp'
+           ]))
           ||
           (existing().authorUid != request.auth.uid
+           && incoming().authorUid == existing().authorUid
+           && incoming().id == existing().id
            && incoming().diff(existing()).affectedKeys().hasOnly(['upvotes'])
            && incoming().upvotes is number
            && existing().upvotes is number
@@ -310,7 +467,7 @@ service cloud.firestore {
 
     // Segnalazioni di abuso (creazione da parte di utenti autenticati, lettura solo propria)
     match /abuse_reports/{reportId} {
-      allow get: if isSignedIn() && existing().reporterUid == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(reportId) && existing().reporterUid == request.auth.uid;
       allow list: if false;
 
       allow create: if isSignedIn()
@@ -325,7 +482,7 @@ service cloud.firestore {
 
     // Chat P2P: una chat per coppia di utenti, messaggi in sotto-collezione
     match /chats/{chatId} {
-      allow get: if isChatParticipant(chatId);
+      allow get: if isValidId(chatId) && isChatParticipant(chatId);
       allow list: if isSignedIn() && (
         resource.data.participant1Uid == request.auth.uid
         || resource.data.participant2Uid == request.auth.uid
@@ -335,14 +492,15 @@ service cloud.firestore {
         && isValidId(chatId)
         && incoming().id == chatId
         && incoming().participant1Uid == request.auth.uid
-        && incoming().participant2Uid is string && incoming().participant2Uid.size() >= 1 && incoming().participant2Uid.size() <= 128
+        && isValidId(incoming().participant2Uid)
         && incoming().participant1Uid != incoming().participant2Uid
         && incoming().createdAt is timestamp
         && incoming().lastMessageAt is timestamp
         && incoming().lastMessagePreview is string && incoming().lastMessagePreview.size() <= 200
-        && (!incoming().keys().hasAny(['listingId']) || (incoming().listingId is string && incoming().listingId.size() >= 1 && incoming().listingId.size() <= 128));
+        && (!incoming().keys().hasAny(['listingId']) || isValidId(incoming().listingId));
 
-      allow update: if isChatParticipant(chatId)
+      allow update: if isValidId(chatId)
+        && isChatParticipant(chatId)
         && incoming().participant1Uid == existing().participant1Uid
         && incoming().participant2Uid == existing().participant2Uid
         && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageAt', 'lastMessagePreview', 'unreadCount']);
@@ -350,16 +508,20 @@ service cloud.firestore {
       allow delete: if false;
 
       match /messages/{messageId} {
-        allow get, list: if isChatParticipant(chatId);
+        allow get: if isValidId(chatId) && isValidId(messageId) && isChatParticipant(chatId);
+        allow list: if isValidId(chatId) && isChatParticipant(chatId);
 
-        allow create: if isChatParticipant(chatId)
+        allow create: if isValidId(chatId)
           && isValidId(messageId)
+          && isChatParticipant(chatId)
           && incoming().id == messageId
           && incoming().chatId == chatId
           && incoming().senderUid == request.auth.uid
           && incoming().content is string && incoming().content.size() >= 1 && incoming().content.size() <= 4000
           && incoming().type in ['text', 'voice', 'system']
           && incoming().timestamp is timestamp
+          && (!incoming().keys().hasAny(['senderName']) || (incoming().senderName is string && incoming().senderName.size() <= 80))
+          && (!incoming().keys().hasAny(['durationText']) || (incoming().durationText is string && incoming().durationText.size() <= 32))
           && (!incoming().keys().hasAny(['voiceNoteUrl', 'voiceDurationSec']) || (
               incoming().voiceNoteUrl is string && incoming().voiceNoteUrl.size() <= 512
               && incoming().voiceDurationSec is number && incoming().voiceDurationSec >= 1 && incoming().voiceDurationSec <= 300
@@ -371,7 +533,7 @@ service cloud.firestore {
 
     // WebRTC Signaling per videochiamate
     match /calls/{callId} {
-      allow get: if isCallParticipant(callId);
+      allow get: if isValidId(callId) && isCallParticipant(callId);
       allow list: if isSignedIn() && (
         resource.data.callerUid == request.auth.uid
         || resource.data.calleeUid == request.auth.uid
@@ -381,13 +543,14 @@ service cloud.firestore {
         && isValidId(callId)
         && incoming().id == callId
         && incoming().callerUid == request.auth.uid
-        && incoming().calleeUid is string && incoming().calleeUid.size() >= 1 && incoming().calleeUid.size() <= 128
+        && isValidId(incoming().calleeUid)
         && incoming().callerUid != incoming().calleeUid
         && incoming().status in ['ringing', 'connected', 'ended', 'rejected', 'missed']
         && incoming().createdAt is timestamp
-        && (!incoming().keys().hasAny(['listingId']) || (incoming().listingId is string && incoming().listingId.size() >= 1 && incoming().listingId.size() <= 128));
+        && (!incoming().keys().hasAny(['listingId']) || isValidId(incoming().listingId));
 
-      allow update: if isCallParticipant(callId)
+      allow update: if isValidId(callId)
+        && isCallParticipant(callId)
         && incoming().callerUid == existing().callerUid
         && incoming().calleeUid == existing().calleeUid
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endedAt', 'durationSec']);
@@ -395,10 +558,12 @@ service cloud.firestore {
       allow delete: if false;
 
       match /signaling/{signalId} {
-        allow get, list: if isCallParticipant(callId);
+        allow get: if isValidId(callId) && isValidId(signalId) && isCallParticipant(callId);
+        allow list: if isValidId(callId) && isCallParticipant(callId);
 
-        allow create: if isCallParticipant(callId)
+        allow create: if isValidId(callId)
           && isValidId(signalId)
+          && isCallParticipant(callId)
           && incoming().id == signalId
           && incoming().callId == callId
           && incoming().senderUid == request.auth.uid
@@ -408,6 +573,162 @@ service cloud.firestore {
 
         allow update, delete: if false;
       }
+    }
+
+    // Ordini Marketplace P2P e ritiro QR Km 0 (accesso limitato a buyer e seller)
+    match /marketplace_orders/{orderId} {
+      allow get: if isSignedIn()
+        && isValidId(orderId)
+        && (existing().buyerUid == request.auth.uid || existing().get('sellerUid', '') == request.auth.uid);
+
+      allow list: if isSignedIn()
+        && (resource.data.buyerUid == request.auth.uid || resource.data.get('sellerUid', '') == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && isValidId(orderId)
+        && isValidMarketplaceOrder(incoming())
+        && incoming().id == orderId
+        && incoming().buyerUid == request.auth.uid
+        && (!incoming().keys().hasAny(['sellerUid']) || incoming().sellerUid != request.auth.uid)
+        && incoming().status in ['in_attesa_pagamento', 'pagato_in_preparazione', 'pending_payment'];
+
+      allow update: if isSignedIn()
+        && isValidId(orderId)
+        && isValidMarketplaceOrder(incoming())
+        && (existing().buyerUid == request.auth.uid || existing().get('sellerUid', '') == request.auth.uid)
+        && !(existing().status in ['completato_ritirato', 'annullato', 'cancelled'])
+        && incoming().id == existing().id
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().get('sellerUid', '') == existing().get('sellerUid', '')
+        && incoming().get('itemPricePi', 0) == existing().get('itemPricePi', 0)
+        && incoming().get('pricePi', 0) == existing().get('pricePi', 0)
+        && incoming().get('totalPi', 0) == existing().get('totalPi', 0)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'trackingNumber',
+          'qrPickupValidated',
+          'handshakeTxId',
+          'txId',
+          'paymentError',
+          'pickupConfirmedAt',
+          'pickupConfirmedBy',
+          'updatedAt',
+          'serverTimestamp'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // Defiance Pulse: post, commenti e reazioni
+    match /defiance_posts/{postId} {
+      allow get, list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(postId)
+        && isValidDefiancePost(incoming())
+        && incoming().id == postId
+        && incoming().authorUid == request.auth.uid
+        && incoming().get('likesCount', 0) <= 1
+        && incoming().get('commentsCount', 0) == 0;
+
+      allow update: if isSignedIn()
+        && isValidId(postId)
+        && isValidDefiancePost(incoming())
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && (
+          (existing().authorUid == request.auth.uid
+           && incoming().diff(existing()).affectedKeys().hasOnly([
+             'title', 'tag', 'description', 'mediaUrl', 'placement', 'updatedAt', 'serverTimestamp'
+           ]))
+          ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'commentsCount', 'updatedAt'])
+           && incoming().get('likesCount', 0) >= 0
+           && incoming().get('likesCount', 0) <= existing().get('likesCount', 0) + 1
+           && incoming().get('commentsCount', 0) >= existing().get('commentsCount', 0)
+           && incoming().get('commentsCount', 0) <= existing().get('commentsCount', 0) + 1)
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(postId)
+        && existing().authorUid == request.auth.uid;
+    }
+
+    match /defiance_comments/{commentId} {
+      allow get, list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(commentId)
+        && isValidDefianceComment(incoming())
+        && incoming().id == commentId
+        && incoming().authorUid == request.auth.uid;
+
+      allow update: if false;
+
+      allow delete: if isSignedIn()
+        && isValidId(commentId)
+        && existing().authorUid == request.auth.uid;
+    }
+
+    match /defiance_reactions/{reactionId} {
+      allow get, list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(reactionId)
+        && isValidDefianceReaction(incoming())
+        && incoming().id == reactionId
+        && incoming().userUid == request.auth.uid
+        && reactionId == (incoming().postId + '_' + request.auth.uid);
+
+      allow update: if false;
+
+      allow delete: if isSignedIn()
+        && isValidId(reactionId)
+        && existing().userUid == request.auth.uid;
+    }
+
+    // Filiera agricola locale Km 0
+    match /km0_listings/{listingId} {
+      allow get, list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(listingId)
+        && isValidKm0Listing(incoming())
+        && incoming().id == listingId
+        && incoming().ownerUid == request.auth.uid;
+
+      allow update: if isSignedIn()
+        && isValidId(listingId)
+        && isValidKm0Listing(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && existing().ownerUid == request.auth.uid;
+
+      allow delete: if isSignedIn()
+        && isValidId(listingId)
+        && existing().ownerUid == request.auth.uid;
+    }
+
+    // Bacheca Lavoro P2P
+    match /p2p_jobs/{jobId} {
+      allow get, list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(jobId)
+        && isValidP2PJob(incoming())
+        && incoming().id == jobId
+        && incoming().ownerUid == request.auth.uid;
+
+      allow update: if isSignedIn()
+        && isValidId(jobId)
+        && isValidP2PJob(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && existing().ownerUid == request.auth.uid;
+
+      allow delete: if isSignedIn()
+        && isValidId(jobId)
+        && existing().ownerUid == request.auth.uid;
     }
 
     // Collezioni riservate esclusivamente a backend/Worker tramite Service Account

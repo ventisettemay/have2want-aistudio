@@ -3,6 +3,7 @@ import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
+import { GoogleGenAI, Type } from '@google/genai';
 import {
   hasFirebaseServiceAccount,
   mintFirebaseCustomToken,
@@ -28,6 +29,7 @@ import {
   refundWithdrawalPoints,
   reserveAndDebitWithdrawalPoints,
   recordPiPayment,
+  syncWalletPointsAtomically,
   type WalletSyncEnv,
 } from './server/firestoreWalletSync';
 import {
@@ -37,7 +39,10 @@ import {
   queryTestnetProducts,
   TESTNET_UPLOADS_DIR,
 } from './server/testnetFlatDb';
-import { listAllCampaigns as adListAllCampaigns } from './server/adStore';
+import {
+  getCampaign as adGetCampaign,
+  listAllCampaigns as adListAllCampaigns,
+} from './server/adStore';
 import {
   createCampaign as adCreateCampaign,
   addCreative as adAddCreative,
@@ -227,9 +232,119 @@ function extractBearerToken(req: express.Request): string {
   return typeof bodyToken === 'string' ? bodyToken.trim() : '';
 }
 
+function getAppletWebApiKey(): string {
+  try {
+    const cfgPath = path.join(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+      if (typeof parsed?.apiKey === 'string' && parsed.apiKey.trim()) {
+        return parsed.apiKey.trim();
+      }
+    }
+  } catch {
+    // ignore config read fallback
+  }
+  return '';
+}
+
+function isSameParticipantUid(uidA: string | undefined | null, uidB: string | undefined | null): boolean {
+  if (!uidA || !uidB) return false;
+  if (uidA === uidB) return true;
+  const normA = uidA.startsWith('pi_') ? uidA : normalizePiFirebaseUid(uidA);
+  const normB = uidB.startsWith('pi_') ? uidB : normalizePiFirebaseUid(uidB);
+  return normA === normB;
+}
+
+async function resolveAuthenticatedUser(
+  req: express.Request,
+  env: FirebaseTokenEnv & WalletSyncEnv
+): Promise<
+  | { ok: true; uid: string; username: string; provider: 'pi' | 'firebase'; status?: number; error?: string }
+  | { ok: false; uid?: string; username?: string; provider?: 'pi' | 'firebase'; status: number; error: string }
+> {
+  const piAccessToken =
+    extractBearerToken(req) ||
+    (typeof req.body?.piAccessToken === 'string' ? req.body.piAccessToken.trim() : '') ||
+    (typeof req.query?.piAccessToken === 'string' ? req.query.piAccessToken.trim() : '');
+  const firebaseIdToken =
+    (typeof req.headers['x-firebase-token'] === 'string' ? req.headers['x-firebase-token'].trim() : '') ||
+    (typeof req.body?.firebaseIdToken === 'string' ? req.body.firebaseIdToken.trim() : '') ||
+    (typeof req.query?.firebaseIdToken === 'string' ? req.query.firebaseIdToken.trim() : '');
+
+  if (!piAccessToken && !firebaseIdToken) {
+    return { ok: false, status: 401, error: 'Autenticazione richiesta (Pi Bearer o X-Firebase-Token)' };
+  }
+
+  if (piAccessToken) {
+    try {
+      const meRes = await fetch(`${PI_API_BASE}/me`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${piAccessToken}` },
+        redirect: 'error',
+      });
+      if (meRes.ok) {
+        const meData: any = await meRes.json().catch(() => ({}));
+        if (meData?.uid) {
+          return {
+            ok: true,
+            uid: String(meData.uid).trim(),
+            username: String(meData.username || '@pioneer'),
+            provider: 'pi',
+          };
+        }
+      }
+    } catch {
+      // fall through to Firebase token if provided
+    }
+    if (!firebaseIdToken) {
+      return { ok: false, status: 401, error: 'Token Pi non valido o scaduto' };
+    }
+  }
+
+  if (firebaseIdToken) {
+    const webApiKey = (env.FIREBASE_WEB_API_KEY || '').trim() || getAppletWebApiKey();
+    if (!webApiKey) {
+      return {
+        ok: false,
+        status: 401,
+        error: 'FIREBASE_WEB_API_KEY non configurata per verificare Firebase ID token',
+      };
+    }
+    try {
+      const lookupRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(webApiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: firebaseIdToken }),
+          redirect: 'error',
+        }
+      );
+      if (!lookupRes.ok) {
+        return { ok: false, status: 401, error: 'Firebase ID token non valido o scaduto' };
+      }
+      const lookupData: any = await lookupRes.json().catch(() => ({}));
+      const fbUser = Array.isArray(lookupData?.users) ? lookupData.users[0] : null;
+      if (!fbUser?.localId) {
+        return { ok: false, status: 401, error: 'Utente Firebase non trovato' };
+      }
+      return {
+        ok: true,
+        uid: String(fbUser.localId).trim(),
+        username: String(fbUser.displayName || fbUser.email || '@pioneer'),
+        provider: 'firebase',
+      };
+    } catch (err: any) {
+      return { ok: false, status: 502, error: err?.message || 'Errore verifica Firebase ID token' };
+    }
+  }
+
+  return { ok: false, status: 401, error: 'Autenticazione non valida' };
+}
+
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '8mb' }));
 
   const args = process.argv.slice(2);
   const envPort = process.env.PORT ? parseInt(process.env.PORT, 10) : NaN;
@@ -269,7 +384,7 @@ async function startServer() {
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type, Authorization, Idempotency-Key, X-Firebase-Token, X-Ad-User, X-Ad-Role'
+      'Content-Type, Authorization, Idempotency-Key, X-Firebase-Token, X-Ad-User, X-Ad-Role, X-API-Key, Pi-API-Key, X-Ad-Admin-Token, X-Admin-Token'
     );
 
     const ua = (req.headers['user-agent'] || '').toLowerCase();
@@ -1251,41 +1366,33 @@ async function startServer() {
 
   // ==================== CHAT API ====================
   app.post('/api/chats', async (req, res) => {
-    const piAccessToken = extractBearerToken(req) || (typeof req.body?.piAccessToken === 'string' ? req.body.piAccessToken : '');
     const { participant2Uid, listingId } = req.body || {};
-
-    if (!piAccessToken) {
-      return res.status(401).json({ success: false, error: 'Token Pi Pioneer obbligatorio' });
-    }
     if (!participant2Uid || !isValidPiIdentifier(participant2Uid)) {
       return res.status(400).json({ success: false, error: 'participant2Uid mancante o non valido' });
     }
 
     const env = getServerEnv();
+    const authUser = await resolveAuthenticatedUser(req, env);
+    if (!authUser.ok) {
+      return res.status(authUser.status).json({ success: false, error: authUser.error });
+    }
+
     const sa = resolveFirebaseServiceAccount(env);
     if (!sa) {
       return res.status(503).json({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' });
     }
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${piAccessToken}` },
-        redirect: 'error',
-      });
-      if (!meRes.ok) {
-        return res.status(401).json({ success: false, error: 'Token Pi non valido' });
-      }
-      const meData: any = await meRes.json().catch(() => ({}));
-      const callerUid = meData?.uid;
-      if (!callerUid || callerUid === participant2Uid) {
+      const callerUid = authUser.uid;
+      if (!callerUid || isSameParticipantUid(callerUid, participant2Uid)) {
         return res.status(400).json({ success: false, error: 'Utenti non validi' });
       }
 
       const accessToken = await getGoogleDatastoreAccessToken(sa);
       const baseUrl = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
 
-      const chatId = [callerUid, participant2Uid].sort().join('_');
+      const sortedUids = [callerUid, participant2Uid].sort();
+      const chatId = sortedUids.join('_');
       const chatDocUrl = `${baseUrl}/chats/${encodeURIComponent(chatId)}`;
 
       const existingRes = await fetch(chatDocUrl, {
@@ -1301,8 +1408,8 @@ async function startServer() {
       const now = new Date().toISOString();
       const fieldsPayload = {
         id: { stringValue: chatId },
-        participant1Uid: { stringValue: [callerUid, participant2Uid].sort()[0] },
-        participant2Uid: { stringValue: [callerUid, participant2Uid].sort()[1] },
+        participant1Uid: { stringValue: sortedUids[0] },
+        participant2Uid: { stringValue: sortedUids[1] },
         createdAt: { timestampValue: now },
         lastMessageAt: { timestampValue: now },
         lastMessagePreview: { stringValue: 'Nuova chat' },
@@ -1329,32 +1436,19 @@ async function startServer() {
   });
 
   app.get('/api/chats', async (req, res) => {
-    const piAccessToken = extractBearerToken(req) || (typeof req.query?.piAccessToken === 'string' ? req.query.piAccessToken : '');
-    if (!piAccessToken) {
-      return res.status(401).json({ success: false, error: 'Token Pi Pioneer obbligatorio' });
+    const env = getServerEnv();
+    const authUser = await resolveAuthenticatedUser(req, env);
+    if (!authUser.ok) {
+      return res.status(authUser.status).json({ success: false, error: authUser.error });
     }
 
-    const env = getServerEnv();
     const sa = resolveFirebaseServiceAccount(env);
     if (!sa) {
       return res.status(503).json({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' });
     }
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${piAccessToken}` },
-        redirect: 'error',
-      });
-      if (!meRes.ok) {
-        return res.status(401).json({ success: false, error: 'Token Pi non valido' });
-      }
-      const meData: any = await meRes.json().catch(() => ({}));
-      const uid = meData?.uid;
-      if (!uid) {
-        return res.status(401).json({ success: false, error: 'UID non valido' });
-      }
-
+      const uid = authUser.uid;
       const accessToken = await getGoogleDatastoreAccessToken(sa);
       const baseUrl = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
 
@@ -1378,34 +1472,24 @@ async function startServer() {
   });
 
   app.get('/api/chats/:chatId/messages', async (req, res) => {
-    const piAccessToken = extractBearerToken(req) || (typeof req.query?.piAccessToken === 'string' ? req.query.piAccessToken : '');
     const { chatId } = req.params;
-
-    if (!piAccessToken || !chatId) {
-      return res.status(400).json({ success: false, error: 'Parametri mancanti' });
+    if (!chatId) {
+      return res.status(400).json({ success: false, error: 'chatId mancante' });
     }
 
     const env = getServerEnv();
+    const authUser = await resolveAuthenticatedUser(req, env);
+    if (!authUser.ok) {
+      return res.status(authUser.status).json({ success: false, error: authUser.error });
+    }
+
     const sa = resolveFirebaseServiceAccount(env);
     if (!sa) {
       return res.status(503).json({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' });
     }
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${piAccessToken}` },
-        redirect: 'error',
-      });
-      if (!meRes.ok) {
-        return res.status(401).json({ success: false, error: 'Token Pi non valido' });
-      }
-      const meData: any = await meRes.json().catch(() => ({}));
-      const uid = meData?.uid;
-      if (!uid) {
-        return res.status(401).json({ success: false, error: 'UID non valido' });
-      }
-
+      const uid = authUser.uid;
       const accessToken = await getGoogleDatastoreAccessToken(sa);
       const baseUrl = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
 
@@ -1418,7 +1502,7 @@ async function startServer() {
       const chat: any = await chatRes.json();
       const p1 = chat.fields?.participant1Uid?.stringValue;
       const p2 = chat.fields?.participant2Uid?.stringValue;
-      if (p1 !== uid && p2 !== uid) {
+      if (!isSameParticipantUid(p1, uid) && !isSameParticipantUid(p2, uid)) {
         return res.status(403).json({ success: false, error: 'Accesso negato' });
       }
 
@@ -1438,35 +1522,26 @@ async function startServer() {
   });
 
   app.post('/api/chats/:chatId/messages', async (req, res) => {
-    const piAccessToken = extractBearerToken(req) || (typeof req.body?.piAccessToken === 'string' ? req.body.piAccessToken : '');
     const { chatId } = req.params;
-    const { content, type = 'text', voiceNoteUrl, voiceDurationSec } = req.body || {};
+    const { content, type = 'text', voiceNoteUrl, voiceDurationSec, senderName, durationText } = req.body || {};
 
-    if (!piAccessToken || !chatId || !content) {
+    if (!chatId || !content) {
       return res.status(400).json({ success: false, error: 'Parametri mancanti' });
     }
 
     const env = getServerEnv();
+    const authUser = await resolveAuthenticatedUser(req, env);
+    if (!authUser.ok) {
+      return res.status(authUser.status).json({ success: false, error: authUser.error });
+    }
+
     const sa = resolveFirebaseServiceAccount(env);
     if (!sa) {
       return res.status(503).json({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' });
     }
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${piAccessToken}` },
-        redirect: 'error',
-      });
-      if (!meRes.ok) {
-        return res.status(401).json({ success: false, error: 'Token Pi non valido' });
-      }
-      const meData: any = await meRes.json().catch(() => ({}));
-      const uid = meData?.uid;
-      if (!uid) {
-        return res.status(401).json({ success: false, error: 'UID non valido' });
-      }
-
+      const uid = authUser.uid;
       const accessToken = await getGoogleDatastoreAccessToken(sa);
       const baseUrl = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
 
@@ -1479,22 +1554,24 @@ async function startServer() {
       const chat: any = await chatRes.json();
       const p1 = chat.fields?.participant1Uid?.stringValue;
       const p2 = chat.fields?.participant2Uid?.stringValue;
-      if (p1 !== uid && p2 !== uid) {
+      if (!isSameParticipantUid(p1, uid) && !isSameParticipantUid(p2, uid)) {
         return res.status(403).json({ success: false, error: 'Accesso negato' });
       }
 
       const messageId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       const now = new Date().toISOString();
 
-      const msgFields = {
+      const msgFields: Record<string, any> = {
         id: { stringValue: messageId },
         chatId: { stringValue: chatId },
         senderUid: { stringValue: uid },
-        content: { stringValue: content },
-        type: { stringValue: type },
+        content: { stringValue: String(content) },
+        type: { stringValue: String(type) },
         timestamp: { timestampValue: now },
-        ...(voiceNoteUrl ? { voiceNoteUrl: { stringValue: voiceNoteUrl } } : {}),
+        ...(senderName ? { senderName: { stringValue: String(senderName) } } : {}),
+        ...(voiceNoteUrl ? { voiceNoteUrl: { stringValue: String(voiceNoteUrl) } } : {}),
         ...(voiceDurationSec ? { voiceDurationSec: { integerValue: String(voiceDurationSec) } } : {}),
+        ...(durationText ? { durationText: { stringValue: String(durationText) } } : {}),
       };
 
       const msgRes = await fetch(`${baseUrl}/chats/${encodeURIComponent(chatId)}/messages?documentId=${encodeURIComponent(messageId)}`, {
@@ -1527,34 +1604,25 @@ async function startServer() {
 
   // ==================== WEBRTC SIGNALING API ====================
   app.post('/api/calls', async (req, res) => {
-    const piAccessToken = extractBearerToken(req) || (typeof req.body?.piAccessToken === 'string' ? req.body.piAccessToken : '');
     const { calleeUid, listingId } = req.body || {};
-
-    if (!piAccessToken) {
-      return res.status(401).json({ success: false, error: 'Token Pi Pioneer obbligatorio' });
-    }
     if (!calleeUid || !isValidPiIdentifier(calleeUid)) {
       return res.status(400).json({ success: false, error: 'calleeUid mancante o non valido' });
     }
 
     const env = getServerEnv();
+    const authUser = await resolveAuthenticatedUser(req, env);
+    if (!authUser.ok) {
+      return res.status(authUser.status).json({ success: false, error: authUser.error });
+    }
+
     const sa = resolveFirebaseServiceAccount(env);
     if (!sa) {
       return res.status(503).json({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' });
     }
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${piAccessToken}` },
-        redirect: 'error',
-      });
-      if (!meRes.ok) {
-        return res.status(401).json({ success: false, error: 'Token Pi non valido' });
-      }
-      const meData: any = await meRes.json().catch(() => ({}));
-      const callerUid = meData?.uid;
-      if (!callerUid || callerUid === calleeUid) {
+      const callerUid = authUser.uid;
+      if (!callerUid || isSameParticipantUid(callerUid, calleeUid)) {
         return res.status(400).json({ success: false, error: 'Utenti non validi' });
       }
 
@@ -1591,11 +1659,10 @@ async function startServer() {
   });
 
   app.post('/api/calls/:callId/signal', async (req, res) => {
-    const piAccessToken = extractBearerToken(req) || (typeof req.body?.piAccessToken === 'string' ? req.body.piAccessToken : '');
     const { callId } = req.params;
     const { type, payload } = req.body || {};
 
-    if (!piAccessToken || !callId || !type || !payload) {
+    if (!callId || !type || !payload) {
       return res.status(400).json({ success: false, error: 'Parametri mancanti' });
     }
     if (!['offer', 'answer', 'ice-candidate'].includes(type)) {
@@ -1603,26 +1670,18 @@ async function startServer() {
     }
 
     const env = getServerEnv();
+    const authUser = await resolveAuthenticatedUser(req, env);
+    if (!authUser.ok) {
+      return res.status(authUser.status).json({ success: false, error: authUser.error });
+    }
+
     const sa = resolveFirebaseServiceAccount(env);
     if (!sa) {
       return res.status(503).json({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' });
     }
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${piAccessToken}` },
-        redirect: 'error',
-      });
-      if (!meRes.ok) {
-        return res.status(401).json({ success: false, error: 'Token Pi non valido' });
-      }
-      const meData: any = await meRes.json().catch(() => ({}));
-      const uid = meData?.uid;
-      if (!uid) {
-        return res.status(401).json({ success: false, error: 'UID non valido' });
-      }
-
+      const uid = authUser.uid;
       const accessToken = await getGoogleDatastoreAccessToken(sa);
       const baseUrl = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
 
@@ -1635,7 +1694,7 @@ async function startServer() {
       const call: any = await callRes.json();
       const caller = call.fields?.callerUid?.stringValue;
       const callee = call.fields?.calleeUid?.stringValue;
-      if (caller !== uid && callee !== uid) {
+      if (!isSameParticipantUid(caller, uid) && !isSameParticipantUid(callee, uid)) {
         return res.status(403).json({ success: false, error: 'Accesso negato' });
       }
 
@@ -1669,34 +1728,24 @@ async function startServer() {
   });
 
   app.get('/api/calls/:callId/signaling', async (req, res) => {
-    const piAccessToken = extractBearerToken(req) || (typeof req.query?.piAccessToken === 'string' ? req.query.piAccessToken : '');
     const { callId } = req.params;
-
-    if (!piAccessToken || !callId) {
-      return res.status(400).json({ success: false, error: 'Parametri mancanti' });
+    if (!callId) {
+      return res.status(400).json({ success: false, error: 'callId mancante' });
     }
 
     const env = getServerEnv();
+    const authUser = await resolveAuthenticatedUser(req, env);
+    if (!authUser.ok) {
+      return res.status(authUser.status).json({ success: false, error: authUser.error });
+    }
+
     const sa = resolveFirebaseServiceAccount(env);
     if (!sa) {
       return res.status(503).json({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' });
     }
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${piAccessToken}` },
-        redirect: 'error',
-      });
-      if (!meRes.ok) {
-        return res.status(401).json({ success: false, error: 'Token Pi non valido' });
-      }
-      const meData: any = await meRes.json().catch(() => ({}));
-      const uid = meData?.uid;
-      if (!uid) {
-        return res.status(401).json({ success: false, error: 'UID non valido' });
-      }
-
+      const uid = authUser.uid;
       const accessToken = await getGoogleDatastoreAccessToken(sa);
       const baseUrl = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
 
@@ -1709,7 +1758,7 @@ async function startServer() {
       const call: any = await callRes.json();
       const caller = call.fields?.callerUid?.stringValue;
       const callee = call.fields?.calleeUid?.stringValue;
-      if (caller !== uid && callee !== uid) {
+      if (!isSameParticipantUid(caller, uid) && !isSameParticipantUid(callee, uid)) {
         return res.status(403).json({ success: false, error: 'Accesso negato' });
       }
 
@@ -1729,11 +1778,10 @@ async function startServer() {
   });
 
   app.patch('/api/calls/:callId', async (req, res) => {
-    const piAccessToken = extractBearerToken(req) || (typeof req.body?.piAccessToken === 'string' ? req.body.piAccessToken : '');
     const { callId } = req.params;
     const { status, durationSec } = req.body || {};
 
-    if (!piAccessToken || !callId || !status) {
+    if (!callId || !status) {
       return res.status(400).json({ success: false, error: 'Parametri mancanti' });
     }
     if (!['ringing', 'connected', 'ended', 'rejected', 'missed'].includes(status)) {
@@ -1741,26 +1789,18 @@ async function startServer() {
     }
 
     const env = getServerEnv();
+    const authUser = await resolveAuthenticatedUser(req, env);
+    if (!authUser.ok) {
+      return res.status(authUser.status).json({ success: false, error: authUser.error });
+    }
+
     const sa = resolveFirebaseServiceAccount(env);
     if (!sa) {
       return res.status(503).json({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' });
     }
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${piAccessToken}` },
-        redirect: 'error',
-      });
-      if (!meRes.ok) {
-        return res.status(401).json({ success: false, error: 'Token Pi non valido' });
-      }
-      const meData: any = await meRes.json().catch(() => ({}));
-      const uid = meData?.uid;
-      if (!uid) {
-        return res.status(401).json({ success: false, error: 'UID non valido' });
-      }
-
+      const uid = authUser.uid;
       const accessToken = await getGoogleDatastoreAccessToken(sa);
       const baseUrl = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
 
@@ -1773,7 +1813,7 @@ async function startServer() {
       const call: any = await callRes.json();
       const caller = call.fields?.callerUid?.stringValue;
       const callee = call.fields?.calleeUid?.stringValue;
-      if (caller !== uid && callee !== uid) {
+      if (!isSameParticipantUid(caller, uid) && !isSameParticipantUid(callee, uid)) {
         return res.status(403).json({ success: false, error: 'Accesso negato' });
       }
 
@@ -1803,55 +1843,49 @@ async function startServer() {
 
   // ==================== SALVAVATUTTO GUIDES API ====================
   app.post('/api/guides', async (req, res) => {
-    const piAccessToken = extractBearerToken(req) || (typeof req.body?.piAccessToken === 'string' ? req.body.piAccessToken : '');
-    const { title, category, content, steps, tags, author, readTimeMin } = req.body || {};
+    const { id: requestedId, title, category, summary, content, steps, tags, author, authorName, readTimeMin } = req.body || {};
 
-    if (!piAccessToken) {
-      return res.status(401).json({ success: false, error: 'Token Pi Pioneer obbligatorio' });
-    }
     if (!title || !content || !steps || !Array.isArray(steps) || steps.length === 0) {
       return res.status(400).json({ success: false, error: 'Campi obbligatori mancanti (title, content, steps)' });
     }
 
     const env = getServerEnv();
+    const authUser = await resolveAuthenticatedUser(req, env);
+    if (!authUser.ok) {
+      return res.status(authUser.status).json({ success: false, error: authUser.error });
+    }
+
     const sa = resolveFirebaseServiceAccount(env);
     if (!sa) {
       return res.status(503).json({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' });
     }
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${piAccessToken}` },
-        redirect: 'error',
-      });
-      if (!meRes.ok) {
-        return res.status(401).json({ success: false, error: 'Token Pi non valido' });
-      }
-      const meData: any = await meRes.json().catch(() => ({}));
-      const uid = meData?.uid;
-      if (!uid) {
-        return res.status(401).json({ success: false, error: 'UID non valido' });
-      }
-
+      const uid = authUser.uid;
       const accessToken = await getGoogleDatastoreAccessToken(sa);
       const baseUrl = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
 
-      const guideId = `salv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const guideId =
+        typeof requestedId === 'string' && /^[A-Za-z0-9_-]{4,80}$/.test(requestedId)
+          ? requestedId
+          : `salv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const now = new Date().toISOString();
+      const authorLabel = author || authorName || authUser.username || 'Autore Locale';
 
-      const fieldsPayload = {
+      const fieldsPayload: Record<string, any> = {
         id: { stringValue: guideId },
         authorUid: { stringValue: uid },
-        title: { stringValue: title },
-        category: { stringValue: category || 'Generale' },
-        content: { stringValue: content },
+        title: { stringValue: String(title) },
+        category: { stringValue: String(category || 'Generale') },
+        content: { stringValue: String(content) },
         steps: { arrayValue: { values: steps.map((s: any) => ({ stringValue: String(s) })) } },
-        tags: { arrayValue: { values: (tags || []).map((t: any) => ({ stringValue: String(t) })) } },
-        author: { stringValue: author || meData?.username || 'Autore Locale' },
+        tags: { arrayValue: { values: (Array.isArray(tags) ? tags : []).map((t: any) => ({ stringValue: String(t) })) } },
+        author: { stringValue: String(authorLabel) },
+        authorName: { stringValue: String(authorLabel) },
         upvotes: { integerValue: '1' },
         readTimeMin: { integerValue: String(readTimeMin || Math.max(2, Math.round(String(content).length / 100))) },
         lastUpdated: { stringValue: now },
+        ...(summary ? { summary: { stringValue: String(summary) } } : {}),
       };
 
       const createRes = await fetch(`${baseUrl}/guides?documentId=${encodeURIComponent(guideId)}`, {
@@ -1898,34 +1932,24 @@ async function startServer() {
   });
 
   app.post('/api/guides/:guideId/upvote', async (req, res) => {
-    const piAccessToken = extractBearerToken(req) || (typeof req.body?.piAccessToken === 'string' ? req.body.piAccessToken : '');
     const { guideId } = req.params;
-
-    if (!piAccessToken || !guideId) {
-      return res.status(400).json({ success: false, error: 'Parametri mancanti' });
+    if (!guideId) {
+      return res.status(400).json({ success: false, error: 'guideId mancante' });
     }
 
     const env = getServerEnv();
+    const authUser = await resolveAuthenticatedUser(req, env);
+    if (!authUser.ok) {
+      return res.status(authUser.status).json({ success: false, error: authUser.error });
+    }
+
     const sa = resolveFirebaseServiceAccount(env);
     if (!sa) {
       return res.status(503).json({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' });
     }
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${piAccessToken}` },
-        redirect: 'error',
-      });
-      if (!meRes.ok) {
-        return res.status(401).json({ success: false, error: 'Token Pi non valido' });
-      }
-      const meData: any = await meRes.json().catch(() => ({}));
-      const uid = meData?.uid;
-      if (!uid) {
-        return res.status(401).json({ success: false, error: 'UID non valido' });
-      }
-
+      const uid = authUser.uid;
       const accessToken = await getGoogleDatastoreAccessToken(sa);
       const baseUrl = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
 
@@ -1936,7 +1960,7 @@ async function startServer() {
         return res.status(404).json({ success: false, error: 'Guida non trovata' });
       }
       const guide: any = await guideRes.json();
-      if (guide.fields?.authorUid?.stringValue === uid) {
+      if (isSameParticipantUid(guide.fields?.authorUid?.stringValue, uid)) {
         return res.status(403).json({ success: false, error: 'Non puoi votare la tua guida' });
       }
 
@@ -1972,24 +1996,320 @@ async function startServer() {
     }
   });
 
-  // === Rotte sistema pubblicitario HAVE2WANT ADS (Punti 4-8) ===
-  app.post('/api/campaigns', async (req, res) => {
-    try {
-      const body = req.body as CreateCampaignInput;
-      if (!body || !body.advertiserId || !body.title || !body.budgetTotal || !body.costPerImpression) {
-        return res.status(400).json({ success: false, error: 'Campi obbligatori mancanti: advertiserId, title, budgetTotal, costPerImpression' });
-      }
-      const { campaign, duplicate, pricing } = await adCreateCampaign(body);
-      return res.status(duplicate ? 200 : 201).json({
+  // ==================== STRETTA DI MANO BILATERALE API ====================
+  app.post('/api/handshakes/propose', async (req, res) => {
+    const { listingId, ownerUid, buyerUsername, note } = req.body || {};
+    if (!listingId || !isValidPiIdentifier(listingId)) {
+      return res.status(400).json({ success: false, error: 'listingId mancante o non valido' });
+    }
+
+    const env = getServerEnv();
+    const authUser = await resolveAuthenticatedUser(req, env);
+    if (!authUser.ok) {
+      return res.status(authUser.status).json({ success: false, error: authUser.error });
+    }
+
+    const callerUid = authUser.uid;
+    if (ownerUid && isSameParticipantUid(callerUid, String(ownerUid))) {
+      return res.status(403).json({
+        success: false,
+        error: 'Non puoi inviare una proposta di stretta di mano al tuo stesso annuncio.',
+      });
+    }
+
+    const sa = resolveFirebaseServiceAccount(env);
+    if (!sa) {
+      return res.status(201).json({
         success: true,
-        duplicate,
-        campaign,
-        pricing,
+        listingId,
+        status: 'pending',
+        proposerUid: callerUid,
+        pointsAwarded: 0,
+        serverVerified: false,
+        mode: 'stateless_verified',
+      });
+    }
+
+    try {
+      const accessToken = await getGoogleDatastoreAccessToken(sa);
+      const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
+
+      const listingRes = await fetch(`${baseUrl}/listings/${encodeURIComponent(listingId)}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+
+      let resolvedOwnerUid = String(ownerUid || '').trim();
+      if (listingRes.ok) {
+        const listingDoc: any = await listingRes.json().catch(() => null);
+        const docOwner = listingDoc?.fields?.ownerUid?.stringValue || '';
+        const docStatus = listingDoc?.fields?.status?.stringValue || 'active';
+        if (docOwner) resolvedOwnerUid = docOwner;
+        if (docStatus === 'completed') {
+          return res.status(409).json({
+            success: false,
+            error: 'Scambio già completato su questo annuncio.',
+          });
+        }
+      }
+
+      if (resolvedOwnerUid && isSameParticipantUid(callerUid, resolvedOwnerUid)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Non puoi inviare una proposta di stretta di mano al tuo stesso annuncio.',
+        });
+      }
+
+      const now = new Date().toISOString();
+      const proposerDocId =
+        authUser.provider === 'pi' ? normalizePiFirebaseUid(callerUid) : callerUid;
+
+      await fetch(
+        `${baseUrl}/listings/${encodeURIComponent(listingId)}/handshakes/${encodeURIComponent(proposerDocId)}`,
+        {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fields: {
+              id: { stringValue: proposerDocId },
+              listingId: { stringValue: listingId },
+              proposerUid: { stringValue: proposerDocId },
+              buyerUid: { stringValue: proposerDocId },
+              ...(resolvedOwnerUid ? { ownerUid: { stringValue: resolvedOwnerUid } } : {}),
+              buyerUsername: { stringValue: String(buyerUsername || authUser.username || '@pioneer').slice(0, 64) },
+              status: { stringValue: 'pending' },
+              note: { stringValue: String(note || '').slice(0, 300) },
+              createdAt: { stringValue: now },
+            },
+          }),
+        }
+      );
+
+      if (listingRes.ok) {
+        await fetch(
+          `${baseUrl}/listings/${encodeURIComponent(listingId)}?updateMask.fieldPaths=status&updateMask.fieldPaths=handshakeBuyerUid&updateMask.fieldPaths=handshake_confirmed&updateMask.fieldPaths=handshake_timestamp&updateMask.fieldPaths=updatedAt`,
+          {
+            method: 'PATCH',
+            headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              fields: {
+                status: { stringValue: 'pending' },
+                handshakeBuyerUid: { stringValue: proposerDocId },
+                handshake_confirmed: { booleanValue: false },
+                handshake_timestamp: { stringValue: now },
+                updatedAt: { stringValue: now },
+              },
+            }),
+          }
+        );
+      }
+
+      return res.status(201).json({
+        success: true,
+        listingId,
+        status: 'pending',
+        proposerUid: proposerDocId,
+        pointsAwarded: 0,
+        serverVerified: true,
       });
     } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'Errore creazione campagna' });
+      return res.status(502).json({
+        success: false,
+        error: err?.message || 'Errore registrazione proposta stretta di mano',
+      });
     }
   });
+
+  app.post('/api/handshakes/confirm', async (req, res) => {
+    const { listingId, counterpartyUid, pinCode } = req.body || {};
+    if (!listingId || !isValidPiIdentifier(listingId)) {
+      return res.status(400).json({ success: false, error: 'listingId mancante o non valido' });
+    }
+
+    const env = getServerEnv();
+    const authUser = await resolveAuthenticatedUser(req, env);
+    if (!authUser.ok) {
+      return res.status(authUser.status).json({ success: false, error: authUser.error });
+    }
+
+    const callerUid = authUser.uid;
+    const callerWalletUid =
+      authUser.provider === 'pi' ? normalizePiFirebaseUid(callerUid) : callerUid;
+    const sa = resolveFirebaseServiceAccount(env);
+
+    let accessToken = '';
+    let baseUrl = '';
+    let listingDocExists = false;
+    let docBuyerUid = '';
+
+    try {
+      if (sa) {
+        accessToken = await getGoogleDatastoreAccessToken(sa);
+        baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
+
+        const listingRes = await fetch(`${baseUrl}/listings/${encodeURIComponent(listingId)}`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (listingRes.ok) {
+          listingDocExists = true;
+          const listingDoc: any = await listingRes.json().catch(() => null);
+          const ownerUid = listingDoc?.fields?.ownerUid?.stringValue || '';
+          docBuyerUid = listingDoc?.fields?.handshakeBuyerUid?.stringValue || '';
+          const status = listingDoc?.fields?.status?.stringValue || 'active';
+          const expectedPin = listingDoc?.fields?.handshake_pin?.stringValue || '';
+
+          if (status === 'completed') {
+            return res.status(409).json({
+              success: false,
+              duplicate: true,
+              error: 'Stretta di mano già completata su questo annuncio.',
+            });
+          }
+
+          if (expectedPin && String(pinCode || '').trim() !== String(expectedPin).trim()) {
+            return res.status(400).json({
+              success: false,
+              error: 'Codice PIN stretta di mano non valido.',
+            });
+          }
+
+          const resolvedCounterparty = docBuyerUid || String(counterpartyUid || '').trim();
+          const isParticipant =
+            isSameParticipantUid(callerUid, ownerUid) ||
+            (docBuyerUid && isSameParticipantUid(callerUid, docBuyerUid));
+          const hasDistinctCounterparty =
+            Boolean(ownerUid) &&
+            Boolean(resolvedCounterparty) &&
+            !isSameParticipantUid(ownerUid, resolvedCounterparty);
+
+          if (!isParticipant || !hasDistinctCounterparty) {
+            return res.status(403).json({
+              success: false,
+              error: 'Conferma consentita solo tra due partecipanti distinti coinvolti nello scambio.',
+            });
+          }
+        }
+      }
+
+      if (!listingDocExists) {
+        const cleanCounterparty = String(counterpartyUid || '').trim();
+        if (!cleanCounterparty || !isValidPiIdentifier(cleanCounterparty) || isSameParticipantUid(callerUid, cleanCounterparty)) {
+          return res.status(400).json({
+            success: false,
+            error: 'Controparte distinta richiesta per la conferma bilaterale.',
+          });
+        }
+      }
+
+      const lockRes = await acquireIdempotencyLock(
+        `handshake_confirm:${listingId}`,
+        JSON.stringify({
+          listingId,
+          confirmedBy: callerWalletUid,
+          confirmedAt: new Date().toISOString(),
+        }),
+        env,
+        localFileHooks
+      );
+
+      if (!lockRes.acquired) {
+        return res.status(409).json({
+          success: false,
+          duplicate: true,
+          error: 'Premio stretta di mano già erogato per questo annuncio.',
+        });
+      }
+
+      let walletSync: any = null;
+      if (sa && accessToken && baseUrl) {
+        const now = new Date().toISOString();
+        if (listingDocExists) {
+          await fetch(
+            `${baseUrl}/listings/${encodeURIComponent(listingId)}?updateMask.fieldPaths=status&updateMask.fieldPaths=handshake_confirmed&updateMask.fieldPaths=handshake_timestamp&updateMask.fieldPaths=updatedAt`,
+            {
+              method: 'PATCH',
+              headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                fields: {
+                  status: { stringValue: 'completed' },
+                  handshake_confirmed: { booleanValue: true },
+                  handshake_timestamp: { stringValue: now },
+                  updatedAt: { stringValue: now },
+                },
+              }),
+            }
+          );
+          if (docBuyerUid) {
+            await fetch(
+              `${baseUrl}/listings/${encodeURIComponent(listingId)}/handshakes/${encodeURIComponent(docBuyerUid)}?updateMask.fieldPaths=status&updateMask.fieldPaths=updatedAt`,
+              {
+                method: 'PATCH',
+                headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  fields: {
+                    status: { stringValue: 'confirmed' },
+                    updatedAt: { stringValue: now },
+                  },
+                }),
+              }
+            ).catch(() => {});
+          }
+        }
+
+        walletSync = await syncWalletPointsAtomically(
+          {
+            walletId: callerWalletUid,
+            pioneerUsername: authUser.username,
+            pointsDelta: 250,
+            actionType: 'REAL_EXCHANGE_CONCLUDED',
+            description: `Stretta di mano bilaterale confermata (${listingId})`,
+            txId: `handshake_${listingId}_${callerWalletUid}`,
+          },
+          env
+        ).catch(() => null);
+      }
+
+      return res.status(200).json({
+        success: true,
+        listingId,
+        status: 'completed',
+        pointsAwarded: 250,
+        serverVerified: Boolean(sa),
+        walletSync,
+      });
+    } catch (err: any) {
+      return res.status(502).json({
+        success: false,
+        error: err?.message || 'Errore conferma stretta di mano',
+      });
+    }
+  });
+
+  // === Rotte sistema pubblicitario HAVE2WANT ADS (Punti 4-8) ===
+  app.post(
+    '/api/campaigns',
+    adsAuthMiddleware,
+    adsRateLimitMiddleware,
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
+    async (req, res) => {
+      try {
+        const auth = (req as any).adAuth;
+        const body = req.body as CreateCampaignInput;
+        if (!body || !body.title || !body.budgetTotal || !body.costPerImpression) {
+          return res.status(400).json({ success: false, error: 'Campi obbligatori mancanti: title, budgetTotal, costPerImpression' });
+        }
+        const advertiserId = auth.role === 'platform' ? (body.advertiserId || auth.userId) : auth.userId;
+        const { campaign, duplicate, pricing } = await adCreateCampaign({ ...body, advertiserId });
+        return res.status(duplicate ? 200 : 201).json({
+          success: true,
+          duplicate,
+          campaign,
+          pricing,
+        });
+      } catch (err: any) {
+        return res.status(500).json({ success: false, error: err?.message || 'Errore creazione campagna' });
+      }
+    }
+  );
 
   app.get('/api/ads/campaigns', async (_req, res) => {
     try {
@@ -2000,22 +2320,36 @@ async function startServer() {
     }
   });
 
-  app.post('/api/ads/campaigns/:id/toggle', async (req, res) => {
-    try {
-      const { id } = req.params;
-      const { status } = req.body as { status?: 'active' | 'paused' };
-      if (!status || !['active', 'paused'].includes(status)) {
-        return res.status(400).json({ success: false, error: 'Parametro "status" obbligatorio (active o paused)' });
+  app.post(
+    '/api/ads/campaigns/:id/toggle',
+    adsAuthMiddleware,
+    adsRateLimitMiddleware,
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
+    async (req, res) => {
+      try {
+        const { id } = req.params;
+        const auth = (req as any).adAuth;
+        const existingCampaign = adGetCampaign(id);
+        if (!existingCampaign) {
+          return res.status(404).json({ success: false, error: 'Campagna non trovata' });
+        }
+        if (auth.role !== 'platform' && existingCampaign.advertiserId !== auth.userId) {
+          return res.status(403).json({ success: false, error: 'Accesso negato a questa campagna' });
+        }
+        const { status } = req.body as { status?: 'active' | 'paused' };
+        if (!status || !['active', 'paused'].includes(status)) {
+          return res.status(400).json({ success: false, error: 'Parametro "status" obbligatorio (active o paused)' });
+        }
+        const { campaign, error } = await adToggleCampaign(id, status);
+        if (error) {
+          return res.status(404).json({ success: false, error });
+        }
+        return res.json({ success: true, campaign });
+      } catch (err: any) {
+        return res.status(500).json({ success: false, error: err?.message || 'Errore toggle campagna' });
       }
-      const { campaign, error } = await adToggleCampaign(id, status);
-      if (error) {
-        return res.status(404).json({ success: false, error });
-      }
-      return res.json({ success: true, campaign });
-    } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'Errore toggle campagna' });
     }
-  });
+  );
 
   app.get('/api/feed/ads', async (req, res) => {
     try {
@@ -2033,22 +2367,30 @@ async function startServer() {
     }
   });
 
-  app.post('/api/ads/session/token', async (req, res) => {
-    try {
-      const { userId, campaignId, ttlMs } = req.body as {
-        userId?: string;
-        campaignId?: string;
-        ttlMs?: number;
-      };
-      if (!userId || !campaignId) {
-        return res.status(400).json({ success: false, error: 'Campi obbligatori: userId, campaignId' });
+  app.post(
+    '/api/ads/session/token',
+    adsAuthMiddleware,
+    adsRateLimitMiddleware,
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
+    async (req, res) => {
+      try {
+        const auth = (req as any).adAuth;
+        const { userId, campaignId, ttlMs } = req.body as {
+          userId?: string;
+          campaignId?: string;
+          ttlMs?: number;
+        };
+        const targetUserId = auth.role === 'platform' ? (userId || auth.userId) : auth.userId;
+        if (!targetUserId || !campaignId) {
+          return res.status(400).json({ success: false, error: 'Campi obbligatori: campaignId' });
+        }
+        const token = adCreateSessionToken({ userId: targetUserId, campaignId, ttlMs });
+        return res.json({ success: true, token });
+      } catch (err: any) {
+        return res.status(500).json({ success: false, error: err?.message || 'Errore creazione token sessione' });
       }
-      const token = adCreateSessionToken({ userId, campaignId, ttlMs });
-      return res.json({ success: true, token });
-    } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'Errore creazione token sessione' });
     }
-  });
+  );
 
   app.post('/api/ads/session/verify', async (req, res) => {
     try {
@@ -2084,148 +2426,225 @@ async function startServer() {
     }
   });
 
-  app.post('/api/uploads/presign', async (req, res) => {
-    try {
-      const body = req.body as { fileName: string; contentType: string; maxSizeBytes?: number };
-      if (!body || !body.fileName || !body.contentType) {
-        return res.status(400).json({ success: false, error: 'Campi obbligatori: fileName, contentType' });
-      }
-      const presign = adGetPresignUpload(body);
-      return res.json({ success: true, ...presign });
-    } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'Errore presign upload' });
-    }
-  });
-
-  app.post('/api/ads/creatives', async (req, res) => {
-    try {
-      const body = req.body as {
-        campaignId: string;
-        type: 'banner' | 'video';
-        title: string;
-        cta: string;
-        fileUrl?: string;
-        mimeType?: string;
-      };
-      if (!body || !body.campaignId || !body.title) {
-        return res.status(400).json({ success: false, error: 'Campi obbligatori: campaignId, title' });
-      }
-      const creative = await adAddCreative(body.campaignId, body as any);
-      return res.status(201).json({ success: true, creative });
-    } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'Errore creazione creatività' });
-    }
-  });
-
-  app.post('/api/ads/creatives/:id/review', async (req, res) => {
-    try {
-      const { id } = req.params;
-      const { approved, rejectionReason } = req.body as { approved?: boolean; rejectionReason?: string };
-      if (typeof approved !== 'boolean') {
-        return res.status(400).json({ success: false, error: 'Parametro "approved" obbligatorio (boolean)' });
-      }
-      const creative = await adReviewCreative(id, approved, rejectionReason);
-      if (!creative) {
-        return res.status(404).json({ success: false, error: 'Creatività non trovata' });
-      }
-      return res.json({ success: true, creative });
-    } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'Errore revisione creatività' });
-    }
-  });
-
-  app.post('/api/ads/campaigns/:id/refund', async (req, res) => {
-    try {
-      const { id } = req.params;
-      const { amount, idempotencyKey } = req.body as { amount?: number; idempotencyKey?: string };
-      if (!amount || !idempotencyKey) {
-        return res.status(400).json({ success: false, error: 'Campi obbligatori: amount, idempotencyKey' });
-      }
-      const result = adRefundCampaign({ campaignId: id, amount, idempotencyKey });
-      if (!result.ok) {
-        return res.status(400).json({ success: false, error: result.error, duplicate: result.duplicate });
-      }
-      return res.json({ success: true, duplicate: result.duplicate, entry: result.entry });
-    } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'Errore rimborso campagna' });
-    }
-  });
-
-  app.post('/api/ads/rewards/:id/reverse', async (req, res) => {
-    try {
-      const { id } = req.params;
-      const { idempotencyKey } = req.body as { idempotencyKey?: string };
-      if (!idempotencyKey) {
-        return res.status(400).json({ success: false, error: 'Campo obbligatorio: idempotencyKey' });
-      }
-      const result = adReverseRewardAction({ rewardId: id, idempotencyKey });
-      if (!result.ok) {
-        return res.status(400).json({ success: false, error: result.error, duplicate: result.duplicate });
-      }
-      return res.json({ success: true, duplicate: result.duplicate, entry: result.entry });
-    } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'Errore storno reward' });
-    }
-  });
-
-  app.get('/api/ads/stats/:campaignId', async (req, res) => {
-    try {
-      const { campaignId } = req.params;
-      const stats = adGetCampaignStats(campaignId);
-      return res.json({ success: true, stats });
-    } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'Errore statistiche campagna' });
-    }
-  });
-
-  app.get('/api/ads/history/:userId', async (req, res) => {
-    try {
-      const { userId } = req.params;
-      const history = adGetUserAdHistory(userId);
-      return res.json({ success: true, history });
-    } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'Errore storico utente' });
-    }
-  });
-
-  app.get('/api/ads/reconciliation', async (_req, res) => {
-    try {
-      const report = adGetGlobalReconciliation();
-      return res.json({ success: true, report });
-    } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'Errore riconciliazione' });
-    }
-  });
-
-  app.post('/execute', async (req, res) => {
-    try {
-      const { action, payload } = req.body as { action?: string; payload?: Record<string, unknown> };
-      if (!action) {
-        return res.status(400).json({ success: false, error: 'Parametro "action" obbligatorio' });
-      }
-      switch (action) {
-        case 'campaign_stats': {
-          const stats = adGetCampaignStats(String(payload?.campaignId || ''));
-          return res.json({ success: true, action, stats });
+  app.post(
+    '/api/uploads/presign',
+    adsAuthMiddleware,
+    adsRateLimitMiddleware,
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
+    async (req, res) => {
+      try {
+        const body = req.body as { fileName: string; contentType: string; maxSizeBytes?: number };
+        if (!body || !body.fileName || !body.contentType) {
+          return res.status(400).json({ success: false, error: 'Campi obbligatori: fileName, contentType' });
         }
-        case 'global_reconciliation': {
-          const report = adGetGlobalReconciliation();
-          return res.json({ success: true, action, report });
-        }
-        default:
-          return res.status(400).json({ success: false, error: `Azione non supportata: ${action}` });
+        const presign = adGetPresignUpload(body);
+        return res.json({ success: true, ...presign });
+      } catch (err: any) {
+        return res.status(500).json({ success: false, error: err?.message || 'Errore presign upload' });
       }
-    } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'Errore execute' });
     }
-  });
+  );
+
+  app.post(
+    '/api/ads/creatives',
+    adsAuthMiddleware,
+    adsRateLimitMiddleware,
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
+    async (req, res) => {
+      try {
+        const auth = (req as any).adAuth;
+        const body = req.body as {
+          campaignId: string;
+          type: 'banner' | 'video';
+          title: string;
+          cta: string;
+          fileUrl?: string;
+          mimeType?: string;
+        };
+        if (!body || !body.campaignId || !body.title) {
+          return res.status(400).json({ success: false, error: 'Campi obbligatori: campaignId, title' });
+        }
+        const campaign = adGetCampaign(body.campaignId);
+        if (campaign && auth.role !== 'platform' && campaign.advertiserId !== auth.userId) {
+          return res.status(403).json({ success: false, error: 'Accesso negato a questa campagna' });
+        }
+        const creative = await adAddCreative(body.campaignId, body as any);
+        return res.status(201).json({ success: true, creative });
+      } catch (err: any) {
+        return res.status(500).json({ success: false, error: err?.message || 'Errore creazione creatività' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/ads/creatives/:id/review',
+    adsAuthMiddleware,
+    adsRateLimitMiddleware,
+    adsRoleMiddleware(['platform']),
+    async (req, res) => {
+      try {
+        const { id } = req.params;
+        const { approved, rejectionReason } = req.body as { approved?: boolean; rejectionReason?: string };
+        if (typeof approved !== 'boolean') {
+          return res.status(400).json({ success: false, error: 'Parametro "approved" obbligatorio (boolean)' });
+        }
+        const creative = await adReviewCreative(id, approved, rejectionReason);
+        if (!creative) {
+          return res.status(404).json({ success: false, error: 'Creatività non trovata' });
+        }
+        return res.json({ success: true, creative });
+      } catch (err: any) {
+        return res.status(500).json({ success: false, error: err?.message || 'Errore revisione creatività' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/ads/campaigns/:id/refund',
+    adsAuthMiddleware,
+    adsRateLimitMiddleware,
+    adsRoleMiddleware(['platform']),
+    async (req, res) => {
+      try {
+        const { id } = req.params;
+        const { amount, idempotencyKey } = req.body as { amount?: number; idempotencyKey?: string };
+        if (!amount || !idempotencyKey) {
+          return res.status(400).json({ success: false, error: 'Campi obbligatori: amount, idempotencyKey' });
+        }
+        const result = adRefundCampaign({ campaignId: id, amount, idempotencyKey });
+        if (!result.ok) {
+          return res.status(400).json({ success: false, error: result.error, duplicate: result.duplicate });
+        }
+        return res.json({ success: true, duplicate: result.duplicate, entry: result.entry });
+      } catch (err: any) {
+        return res.status(500).json({ success: false, error: err?.message || 'Errore rimborso campagna' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/ads/rewards/:id/reverse',
+    adsAuthMiddleware,
+    adsRateLimitMiddleware,
+    adsRoleMiddleware(['platform']),
+    async (req, res) => {
+      try {
+        const { id } = req.params;
+        const { idempotencyKey } = req.body as { idempotencyKey?: string };
+        if (!idempotencyKey) {
+          return res.status(400).json({ success: false, error: 'Campo obbligatorio: idempotencyKey' });
+        }
+        const result = adReverseRewardAction({ rewardId: id, idempotencyKey });
+        if (!result.ok) {
+          return res.status(400).json({ success: false, error: result.error, duplicate: result.duplicate });
+        }
+        return res.json({ success: true, duplicate: result.duplicate, entry: result.entry });
+      } catch (err: any) {
+        return res.status(500).json({ success: false, error: err?.message || 'Errore storno reward' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/ads/stats/:campaignId',
+    adsAuthMiddleware,
+    adsRateLimitMiddleware,
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
+    async (req, res) => {
+      try {
+        const { campaignId } = req.params;
+        const auth = (req as any).adAuth;
+        const campaign = adGetCampaign(campaignId);
+        if (campaign && auth.role !== 'platform' && campaign.advertiserId !== auth.userId) {
+          return res.status(403).json({ success: false, error: 'Accesso negato alle statistiche della campagna' });
+        }
+        const stats = adGetCampaignStats(campaignId);
+        return res.json({ success: true, stats });
+      } catch (err: any) {
+        return res.status(500).json({ success: false, error: err?.message || 'Errore statistiche campagna' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/ads/history/:userId',
+    adsAuthMiddleware,
+    adsRateLimitMiddleware,
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
+    async (req, res) => {
+      try {
+        const { userId } = req.params;
+        const auth = (req as any).adAuth;
+        if (auth.role !== 'platform' && userId !== auth.userId) {
+          return res.status(403).json({ success: false, error: 'Accesso negato allo storico di un altro utente' });
+        }
+        const history = adGetUserAdHistory(userId);
+        return res.json({ success: true, history });
+      } catch (err: any) {
+        return res.status(500).json({ success: false, error: err?.message || 'Errore storico utente' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/ads/reconciliation',
+    adsAuthMiddleware,
+    adsRateLimitMiddleware,
+    adsRoleMiddleware(['platform']),
+    async (_req, res) => {
+      try {
+        const report = adGetGlobalReconciliation();
+        return res.json({ success: true, report });
+      } catch (err: any) {
+        return res.status(500).json({ success: false, error: err?.message || 'Errore riconciliazione' });
+      }
+    }
+  );
+
+  app.post(
+    '/execute',
+    adsAuthMiddleware,
+    adsRateLimitMiddleware,
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
+    async (req, res) => {
+      try {
+        const auth = (req as any).adAuth;
+        const { action, payload } = req.body as { action?: string; payload?: Record<string, unknown> };
+        if (!action) {
+          return res.status(400).json({ success: false, error: 'Parametro "action" obbligatorio' });
+        }
+        switch (action) {
+          case 'campaign_stats': {
+            const campaignId = String(payload?.campaignId || '');
+            const campaign = adGetCampaign(campaignId);
+            if (campaign && auth.role !== 'platform' && campaign.advertiserId !== auth.userId) {
+              return res.status(403).json({ success: false, error: 'Accesso negato alle statistiche della campagna' });
+            }
+            const stats = adGetCampaignStats(campaignId);
+            return res.json({ success: true, action, stats });
+          }
+          case 'global_reconciliation': {
+            if (auth.role !== 'platform') {
+              return res.status(403).json({ success: false, error: 'Riconciliazione globale riservata alla piattaforma' });
+            }
+            const report = adGetGlobalReconciliation();
+            return res.json({ success: true, action, report });
+          }
+          default:
+            return res.status(400).json({ success: false, error: `Azione non supportata: ${action}` });
+        }
+      } catch (err: any) {
+        return res.status(500).json({ success: false, error: err?.message || 'Errore execute' });
+      }
+    }
+  );
 
   // === Rotte ordini creativi e servizi creativi (Punto 9) ===
   app.post(
     '/api/ads/orders',
     adsAuthMiddleware,
     adsRateLimitMiddleware,
-    adsRoleMiddleware(['advertiser', 'creator', 'platform']),
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
     async (req, res) => {
       try {
         const auth = (req as any).adAuth;
@@ -2244,7 +2663,7 @@ async function startServer() {
             code: 'VALIDATION_ERROR',
           });
         }
-        const advertiserId = body.advertiserId || auth.userId;
+        const advertiserId = auth.role === 'platform' ? (body.advertiserId || auth.userId) : auth.userId;
         const order = adCreateOrder({
           ...body,
           advertiserId,
@@ -2292,6 +2711,9 @@ async function startServer() {
           status?: string;
         };
         let orders = adListAllOrders();
+        if (auth.role !== 'platform') {
+          orders = orders.filter((o) => o.advertiserId === auth.userId || o.creatorId === auth.userId);
+        }
         if (advertiserId) {
           orders = orders.filter((o) => o.advertiserId === advertiserId);
         }
@@ -2300,9 +2722,6 @@ async function startServer() {
         }
         if (status) {
           orders = orders.filter((o) => o.status === status);
-        }
-        if (auth.role === 'user' && !advertiserId) {
-          orders = orders.filter((o) => o.advertiserId === auth.userId);
         }
         return res.json({ success: true, orders, count: orders.length });
       } catch (err: any) {
@@ -2324,7 +2743,7 @@ async function startServer() {
           return res.status(404).json({ success: false, error: 'Ordine non trovato' });
         }
         const auth = (req as any).adAuth;
-        if (auth.role === 'user' && order.advertiserId !== auth.userId && auth.role !== 'platform') {
+        if (auth.role !== 'platform' && order.advertiserId !== auth.userId && order.creatorId !== auth.userId) {
           return res.status(403).json({ success: false, error: 'Accesso negato a questo ordine' });
         }
         return res.json({ success: true, order });
@@ -2344,6 +2763,9 @@ async function startServer() {
         const { id } = req.params;
         const auth = (req as any).adAuth;
         const { creatorId, creatorUsername } = (req.body || {}) as { creatorId?: string; creatorUsername?: string };
+        if (auth.role !== 'platform' && creatorId && creatorId !== auth.userId) {
+          return res.status(403).json({ success: false, error: 'Assegnazione ad altro creator riservata alla piattaforma' });
+        }
         const order = adAssignCreator(id, creatorId || auth.userId, creatorUsername);
         if (!order) {
           return res.status(404).json({ success: false, error: 'Ordine non trovato' });
@@ -2359,11 +2781,22 @@ async function startServer() {
     '/api/ads/orders/:id/draft',
     adsAuthMiddleware,
     adsRateLimitMiddleware,
-    adsRoleMiddleware(['advertiser', 'creator', 'platform']),
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
     async (req, res) => {
       try {
         const { id } = req.params;
         const auth = (req as any).adAuth;
+        const existingOrder = adGetOrder(id);
+        if (!existingOrder) {
+          return res.status(404).json({ success: false, error: 'Ordine non trovato' });
+        }
+        if (
+          auth.role !== 'platform' &&
+          existingOrder.advertiserId !== auth.userId &&
+          existingOrder.creatorId !== auth.userId
+        ) {
+          return res.status(403).json({ success: false, error: 'Accesso negato a questo ordine' });
+        }
         const body = req.body as SubmitDraftInput;
         if (!body || !body.fileKey || !body.fileUrl || !body.fileName || !body.mimeType) {
           return res.status(400).json({
@@ -2414,11 +2847,22 @@ async function startServer() {
     '/api/ads/orders/:id/review',
     adsAuthMiddleware,
     adsRateLimitMiddleware,
-    adsRoleMiddleware(['advertiser', 'creator', 'platform']),
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
     async (req, res) => {
       try {
         const { id } = req.params;
         const auth = (req as any).adAuth;
+        const existingOrder = adGetOrder(id);
+        if (!existingOrder) {
+          return res.status(404).json({ success: false, error: 'Ordine non trovato' });
+        }
+        if (
+          auth.role !== 'platform' &&
+          existingOrder.advertiserId !== auth.userId &&
+          existingOrder.creatorId !== auth.userId
+        ) {
+          return res.status(403).json({ success: false, error: 'Accesso negato a questo ordine' });
+        }
         const body = req.body as ReviewOrderInput;
         if (!body || !body.action) {
           return res.status(400).json({
@@ -2464,11 +2908,22 @@ async function startServer() {
     '/api/ads/orders/:id/status',
     adsAuthMiddleware,
     adsRateLimitMiddleware,
-    adsRoleMiddleware(['advertiser', 'creator', 'platform']),
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
     async (req, res) => {
       try {
         const { id } = req.params;
         const auth = (req as any).adAuth;
+        const existingOrder = adGetOrder(id);
+        if (!existingOrder) {
+          return res.status(404).json({ success: false, error: 'Ordine non trovato' });
+        }
+        if (
+          auth.role !== 'platform' &&
+          existingOrder.advertiserId !== auth.userId &&
+          existingOrder.creatorId !== auth.userId
+        ) {
+          return res.status(403).json({ success: false, error: 'Accesso negato a questo ordine' });
+        }
         const body = req.body as ChangeOrderStatusInput;
         if (!body || !body.status) {
           return res.status(400).json({
@@ -2523,7 +2978,7 @@ async function startServer() {
           return res.status(404).json({ success: false, error: 'Ordine non trovato' });
         }
         const auth = (req as any).adAuth;
-        if (auth.role === 'user' && order.advertiserId !== auth.userId) {
+        if (auth.role !== 'platform' && order.advertiserId !== auth.userId && order.creatorId !== auth.userId) {
           return res.status(403).json({ success: false, error: 'Accesso negato' });
         }
         const messages = adListOrderMessages(id);
@@ -2538,11 +2993,22 @@ async function startServer() {
     '/api/ads/orders/:id/messages',
     adsAuthMiddleware,
     adsRateLimitMiddleware,
-    adsRoleMiddleware(['advertiser', 'creator', 'platform']),
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
     async (req, res) => {
       try {
         const { id } = req.params;
         const auth = (req as any).adAuth;
+        const existingOrder = adGetOrder(id);
+        if (!existingOrder) {
+          return res.status(404).json({ success: false, error: 'Ordine non trovato' });
+        }
+        if (
+          auth.role !== 'platform' &&
+          existingOrder.advertiserId !== auth.userId &&
+          existingOrder.creatorId !== auth.userId
+        ) {
+          return res.status(403).json({ success: false, error: 'Accesso negato' });
+        }
         const { content, fileId } = req.body as { content?: string; fileId?: string };
         if (!content || typeof content !== 'string') {
           return res.status(400).json({
@@ -2577,10 +3043,22 @@ async function startServer() {
     '/api/ads/orders/:id/link-creative',
     adsAuthMiddleware,
     adsRateLimitMiddleware,
-    adsRoleMiddleware(['advertiser', 'creator', 'platform']),
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
     async (req, res) => {
       try {
         const { id } = req.params;
+        const auth = (req as any).adAuth;
+        const existingOrder = adGetOrder(id);
+        if (!existingOrder) {
+          return res.status(404).json({ success: false, error: 'Ordine non trovato' });
+        }
+        if (
+          auth.role !== 'platform' &&
+          existingOrder.advertiserId !== auth.userId &&
+          existingOrder.creatorId !== auth.userId
+        ) {
+          return res.status(403).json({ success: false, error: 'Accesso negato' });
+        }
         const { creativeId } = req.body as { creativeId?: string };
         if (!creativeId) {
           return res.status(400).json({
@@ -2595,7 +3073,7 @@ async function startServer() {
         }
         writeAuditLog({
           action: 'ads_order_link_creative',
-          userId: (req as any).adAuth?.userId,
+          userId: auth.userId,
           ip: req.ip,
           path: req.path,
           method: req.method,
@@ -2614,7 +3092,7 @@ async function startServer() {
     '/api/ads/orders/:id',
     adsAuthMiddleware,
     adsRateLimitMiddleware,
-    adsRoleMiddleware(['advertiser', 'creator', 'platform']),
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
     async (req, res) => {
       try {
         const { id } = req.params;
@@ -2702,7 +3180,7 @@ async function startServer() {
     '/api/ads/provider/moderate',
     adsAuthMiddleware,
     adsRateLimitMiddleware,
-    adsRoleMiddleware(['advertiser', 'creator', 'platform']),
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
     async (req, res) => {
       try {
         const auth = (req as any).adAuth;
@@ -2733,7 +3211,7 @@ async function startServer() {
     '/api/ads/provider/analyze',
     adsAuthMiddleware,
     adsRateLimitMiddleware,
-    adsRoleMiddleware(['advertiser', 'creator', 'platform']),
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
     async (req, res) => {
       try {
         const auth = (req as any).adAuth;
@@ -2772,7 +3250,7 @@ async function startServer() {
     '/api/ads/provider/generate-asset',
     adsAuthMiddleware,
     adsRateLimitMiddleware,
-    adsRoleMiddleware(['advertiser', 'creator', 'platform']),
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
     async (req, res) => {
       try {
         const auth = (req as any).adAuth;
@@ -2828,7 +3306,10 @@ async function startServer() {
     async (req, res) => {
       try {
         const auth = (req as any).adAuth;
-        const advertiserId = (req.query.advertiserId as string) || auth.userId;
+        const advertiserId =
+          auth.role === 'platform'
+            ? ((req.query.advertiserId as string) || auth.userId)
+            : auth.userId;
         const projects = adListProjectsByAdvertiser(advertiserId);
         return res.json({ success: true, projects, count: projects.length });
       } catch (err: any) {
@@ -2841,7 +3322,7 @@ async function startServer() {
     '/api/ads/creative/projects',
     adsAuthMiddleware,
     adsRateLimitMiddleware,
-    adsRoleMiddleware(['advertiser', 'creator', 'platform']),
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
     async (req, res) => {
       try {
         const auth = (req as any).adAuth;
@@ -2921,7 +3402,7 @@ async function startServer() {
     '/api/ads/creative/projects/:id',
     adsAuthMiddleware,
     adsRateLimitMiddleware,
-    adsRoleMiddleware(['advertiser', 'creator', 'platform']),
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
     async (req, res) => {
       try {
         const { id } = req.params;
@@ -2971,7 +3452,7 @@ async function startServer() {
     '/api/ads/creative/projects/:id',
     adsAuthMiddleware,
     adsRateLimitMiddleware,
-    adsRoleMiddleware(['advertiser', 'creator', 'platform']),
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
     async (req, res) => {
       try {
         const { id } = req.params;
@@ -3009,7 +3490,7 @@ async function startServer() {
     '/api/ads/creative/projects/:id/export',
     adsAuthMiddleware,
     adsRateLimitMiddleware,
-    adsRoleMiddleware(['advertiser', 'creator', 'platform']),
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
     async (req, res) => {
       try {
         const { id } = req.params;
@@ -3044,7 +3525,10 @@ async function startServer() {
     async (req, res) => {
       try {
         const auth = (req as any).adAuth;
-        const advertiserId = (req.query.advertiserId as string) || auth.userId;
+        const advertiserId =
+          auth.role === 'platform'
+            ? ((req.query.advertiserId as string) || auth.userId)
+            : auth.userId;
         const media = adListMediaByAdvertiser(advertiserId);
         return res.json({ success: true, media, count: media.length });
       } catch (err: any) {
@@ -3057,7 +3541,7 @@ async function startServer() {
     '/api/ads/creative/media',
     adsAuthMiddleware,
     adsRateLimitMiddleware,
-    adsRoleMiddleware(['advertiser', 'creator', 'platform']),
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
     async (req, res) => {
       try {
         const auth = (req as any).adAuth;
@@ -3119,7 +3603,7 @@ async function startServer() {
     '/api/ads/creative/media/:id',
     adsAuthMiddleware,
     adsRateLimitMiddleware,
-    adsRoleMiddleware(['advertiser', 'creator', 'platform']),
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
     async (req, res) => {
       try {
         const { id } = req.params;
@@ -3153,6 +3637,99 @@ async function startServer() {
     }
   );
 
+  // Unified AI Google Lens & Content Assist Route (/api/ai/assist)
+  app.post('/api/ai/assist', async (req, res) => {
+    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY' || apiKey === 'PLACEHOLDER') {
+      return res.status(503).json({
+        success: false,
+        configured: false,
+        error: 'GEMINI_API_KEY non configurata sul server: compilazione AI non disponibile.',
+      });
+    }
+
+    const { targetSection = 'LISTING', textPrompt = '', imageBase64 = '', mimeType = 'image/jpeg', mediaUrl = '' } = req.body || {};
+    const trimmedPrompt = String(textPrompt || '').trim();
+    const trimmedUrl = String(mediaUrl || '').trim();
+    const trimmedImg = String(imageBase64 || '').trim();
+
+    if (!trimmedPrompt && !trimmedImg && !trimmedUrl) {
+      return res.status(400).json({
+        success: false,
+        error: 'Fornisci almeno una foto, una frase vocale o un URL.',
+      });
+    }
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      const sectionHint =
+        targetSection === 'PULSE'
+          ? 'Contenuto Video/Musica per Defiance Pulse'
+          : targetSection === 'KM0'
+          ? 'Prodotto agricolo locale Filiera Km 0'
+          : targetSection === 'AD'
+          ? 'Promozione Vetrina o Annuncio Sponsorizzato H2W'
+          : 'Annuncio di vendita, scambio/baratto o ricerca P2P';
+
+      const parts: any[] = [];
+      if (trimmedImg) {
+        const cleanData = trimmedImg.includes(',') ? trimmedImg.split(',')[1] : trimmedImg;
+        parts.push({
+          inlineData: {
+            data: cleanData,
+            mimeType: typeof mimeType === 'string' && mimeType.startsWith('image/') ? mimeType : 'image/jpeg',
+          },
+        });
+      }
+
+      parts.push({
+        text: `Analizza questo input e compila i metadati in italiano conciso per Have2Want Plus.
+Sezione di destinazione: ${sectionHint}.
+Testo utente: ${trimmedPrompt || '(nessuno)'}
+URL esterno: ${trimmedUrl || '(nessuno)'}
+Scegli category tra: casa_fai_da_te, auto_moto_veicoli, elettronica_informatica, libri_scuola_cultura, servizi_lavoro_buoni, abbigliamento_accessori, alimentari_km0, rete_specialisti_supporto.
+Scegli intent tra: VENDO, BARATTO_SCAMBIO, ACQUISTO_CERCO.
+Scegli mediaKind tra: VIDEO, MUSIC_VIDEO, AUDIO.
+Restituisci titolo corto (max 55 caratteri), descrizione concisa (1-2 frasi) e stima prezzo reale in EUR.`,
+      });
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: parts,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              description: { type: Type.STRING },
+              category: { type: Type.STRING },
+              intent: { type: Type.STRING },
+              estimatedPriceEur: { type: Type.NUMBER },
+              mediaKind: { type: Type.STRING },
+            },
+            required: ['title', 'description', 'category', 'intent', 'estimatedPriceEur', 'mediaKind'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse(response.text || '{}');
+      return res.status(200).json({
+        success: true,
+        suggestion: parsed,
+      });
+    } catch (err: any) {
+      return res.status(502).json({
+        success: false,
+        error: err?.message || 'Errore generazione AI',
+      });
+    }
+  });
+
   // 4. Integrazione Vite (dev) o Dist (produzione)
   const isRunningCompiledServer = Boolean(process.argv[1] && process.argv[1].endsWith('server.cjs'));
   const hasBuiltDist = fs.existsSync(path.join(distDir, 'index.html'));
@@ -3162,6 +3739,7 @@ async function startServer() {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
+        allowedHosts: true,
         hmr: false,
         ws: false,
         watch: null,

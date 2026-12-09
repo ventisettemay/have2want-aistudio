@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useH2W } from '../../lib/h2wContext';
+import { getSessionShareLocation, setSessionShareLocation } from '@/lib/privacyConsent';
+import { publishP2PJobToCloud, subscribeToP2PJobs } from '@/lib/firestoreService';
 
 interface BachecaLavoroP2PProps {
   currentUser?: any;
@@ -16,7 +18,7 @@ export default function BachecaLavoroP2P({
 }: BachecaLavoroP2PProps) {
   const { deductMerchantSubscription } = useH2W();
   const [acceptsPi, setAcceptsPi] = useState(false);
-  const [shareLocation, setShareLocation] = useState(() => localStorage.getItem('h2w_share_location') === 'true');
+  const [shareLocation, setShareLocation] = useState(() => getSessionShareLocation());
   const [showUploadForm, setShowUploadForm] = useState(false);
   const [newAnnuncio, setNewAnnuncio] = useState({ titolo: '', azienda: '', descrizione: '', tipo: 'LAVORO_DIRETTO', location: '', compenso: '' });
   const [annunci, setAnnunci] = useState([
@@ -24,8 +26,21 @@ export default function BachecaLavoroP2P({
   ]);
 
   useEffect(() => {
-    localStorage.setItem('h2w_share_location', String(shareLocation));
-  }, [shareLocation]);
+    if (!isOpen) return;
+    const unsub = subscribeToP2PJobs((cloudJobs) => {
+      if (!cloudJobs || cloudJobs.length === 0) return;
+      setAnnunci((prev) => {
+        const localOnly = prev.filter((a) => !cloudJobs.some((cj) => cj.id === a.id));
+        return [...cloudJobs, ...localOnly];
+      });
+    });
+    return () => unsub();
+  }, [isOpen]);
+
+  const handleToggleShareLocation = (enabled: boolean) => {
+    setShareLocation(enabled);
+    setSessionShareLocation(enabled);
+  };
 
   if (!isOpen) return null;
 
@@ -36,7 +51,13 @@ export default function BachecaLavoroP2P({
       toast.error("Saldo Pi insufficiente sul tuo conto.");
       return;
     }
-    setAnnunci([{ ...newAnnuncio, id: Date.now(), merchantId: currentUser?.id || "m_job" }, ...annunci]);
+    const createdJob = {
+      ...newAnnuncio,
+      id: Date.now(),
+      merchantId: currentUser?.id || "m_job",
+    };
+    setAnnunci([createdJob, ...annunci]);
+    void publishP2PJobToCloud({ ...createdJob, acceptsPi }).catch(() => {});
     setShowUploadForm(false);
     setNewAnnuncio({ titolo: '', azienda: '', descrizione: '', tipo: 'LAVORO_DIRETTO', location: '', compenso: '' });
     toast.success("Abbonamento saldato e Locandina Lavoro pubblicata con successo!");
@@ -52,7 +73,7 @@ export default function BachecaLavoroP2P({
         <div className="flex flex-wrap items-center gap-2.5">
           <label className="flex items-center gap-2 bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-700 text-xs font-bold cursor-pointer">
             📡 Georadar:
-            <input type="checkbox" checked={shareLocation} onChange={(e) => setShareLocation(e.target.checked)} className="sr-only peer" />
+            <input type="checkbox" checked={shareLocation} onChange={(e) => handleToggleShareLocation(e.target.checked)} className="sr-only peer" />
             <div className="w-8 h-4 bg-slate-600 rounded-full peer peer-checked:bg-emerald-500 relative after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:after:translate-x-full"></div>
           </label>
           <button

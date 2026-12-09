@@ -104,17 +104,17 @@ export function createPoliticalGlobeTexture(): THREE.Texture {
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    // Sfondo oceani: elegante gradiente blu notte cartografico ad alto contrasto
+    // Sfondo oceani: gradiente blu marino cartografico luminoso e ad alto contrasto
     if (typeof ctx.createLinearGradient === 'function') {
       const grad = ctx.createLinearGradient(0, 0, 0, height);
-      grad.addColorStop(0, '#040b14');   // Polo Nord
-      grad.addColorStop(0.3, '#081728');
-      grad.addColorStop(0.5, '#0a1d33'); // Equatore
-      grad.addColorStop(0.7, '#081728');
-      grad.addColorStop(1, '#040b14');   // Polo Sud
+      grad.addColorStop(0, '#0c2744');   // Polo Nord
+      grad.addColorStop(0.3, '#143c66');
+      grad.addColorStop(0.5, '#1e5288'); // Equatore
+      grad.addColorStop(0.7, '#143c66');
+      grad.addColorStop(1, '#0c2744');   // Polo Sud
       ctx.fillStyle = grad;
     } else {
-      ctx.fillStyle = '#081728';
+      ctx.fillStyle = '#143c66';
     }
     ctx.fillRect(0, 0, width, height);
 
@@ -137,14 +137,14 @@ export function createPoliticalGlobeTexture(): THREE.Texture {
       if (ctx) {
         if (typeof ctx.createLinearGradient === 'function') {
           const grad = ctx.createLinearGradient(0, 0, 0, height);
-          grad.addColorStop(0, '#040b14');
-          grad.addColorStop(0.3, '#081728');
-          grad.addColorStop(0.5, '#0a1d33');
-          grad.addColorStop(0.7, '#081728');
-          grad.addColorStop(1, '#040b14');
+          grad.addColorStop(0, '#0c2744');
+          grad.addColorStop(0.3, '#143c66');
+          grad.addColorStop(0.5, '#1e5288');
+          grad.addColorStop(0.7, '#143c66');
+          grad.addColorStop(1, '#0c2744');
           ctx.fillStyle = grad;
         } else {
-          ctx.fillStyle = '#081728';
+          ctx.fillStyle = '#143c66';
         }
         ctx.fillRect(0, 0, width, height);
 

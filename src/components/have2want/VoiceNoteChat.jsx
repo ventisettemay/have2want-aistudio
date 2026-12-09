@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Mic, Square, Play, Pause, Trash2, Send, X, Check, Store, AlertCircle, Video, Users, MessageCircle, Plus } from 'lucide-react';
+import { Mic, Square, Play, Pause, Trash2, Send, X, Check, Store, AlertCircle, Video, Users, MessageCircle, Plus, MapPin, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { sendChatMessageToCloud, subscribeToChatMessages } from '@/lib/firestoreService';
+import { hasChatLocationConsent, subscribePrivacyConsent, updatePrivacyConsentState } from '@/lib/privacyConsent';
 
 const DEFAULT_NEIGHBORHOOD_GROUPS = [
   { id: 'grp_centro_storico', name: 'Gruppo Quartiere Centro', area: 'Scambi & Avvisi Rionali' },
@@ -13,16 +14,25 @@ export default function VoiceNoteChat({
   chatRoomId = '',
   recipientName = 'Inserzionista / Negozio',
   recipientRole = 'Negozio Verificato Pi',
+  recipientUid = '',
   initialVoiceIntro = null,
   isOpen = false,
   onClose = () => {},
   onSendVoiceNote = () => {},
   onOpenVideoChat = null,
+  embedded = false,
 }) {
   const [chatScope, setChatScope] = useState('PRIVATE'); // 'PRIVATE' | 'GROUPS'
   const [neighborhoodGroups, setNeighborhoodGroups] = useState(DEFAULT_NEIGHBORHOOD_GROUPS);
   const [selectedGroupId, setSelectedGroupId] = useState(DEFAULT_NEIGHBORHOOD_GROUPS[0].id);
   const [newGroupName, setNewGroupName] = useState('');
+  const [chatZoneConsent, setChatZoneConsent] = useState(() => hasChatLocationConsent());
+
+  useEffect(() => {
+    return subscribePrivacyConsent((state) => {
+      setChatZoneConsent(Boolean(state.chatLocationConsent));
+    });
+  }, []);
 
   const activeGroup =
     neighborhoodGroups.find((g) => g.id === selectedGroupId) || neighborhoodGroups[0];
@@ -93,15 +103,20 @@ export default function VoiceNoteChat({
             const byId = new Map(prev.map((m) => [m.id, m]));
             remoteMsgs.forEach((rm) => {
               const existing = byId.get(rm.id);
+              const tsDate = rm.timestamp?.toDate
+                ? rm.timestamp.toDate()
+                : rm.createdAt
+                  ? new Date(rm.createdAt)
+                  : null;
               byId.set(rm.id, {
                 id: rm.id,
                 sender: 'user',
                 type: rm.type === 'voice' ? 'voice' : 'text',
                 audioUrl: existing?.audioUrl || null,
                 durationText: rm.durationText || null,
-                text: rm.text || '',
-                timestamp: rm.createdAt
-                  ? new Date(rm.createdAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+                text: rm.content || rm.text || '',
+                timestamp: tsDate && !Number.isNaN(tsDate.getTime())
+                  ? tsDate.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
                   : 'Cloud',
               });
             });
@@ -223,6 +238,7 @@ export default function VoiceNoteChat({
       type: newMsg.type,
       text: newMsg.text,
       durationText: newMsg.durationText,
+      ...(chatScope === 'PRIVATE' && recipientUid ? { participant2Uid: recipientUid } : {}),
     });
     if (cloudRes.ok) {
       setCloudChatStatus('synced');
@@ -276,11 +292,23 @@ export default function VoiceNoteChat({
       });
   };
 
-  if (!isOpen) return null;
+  if (!isOpen && !embedded) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative w-full max-w-lg bg-slate-900/95 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+    <div
+      className={
+        embedded
+          ? 'w-full flex-1 flex items-start justify-center p-2 sm:p-4 bg-transparent overflow-y-auto'
+          : 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200'
+      }
+    >
+      <div
+        className={
+          embedded
+            ? 'relative w-full max-w-2xl bg-slate-900/95 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col'
+            : 'relative w-full max-w-lg bg-slate-900/95 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]'
+        }
+      >
         {/* Header Chat Vocale */}
         <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-950/80">
           <div className="flex items-center gap-3 min-w-0">
@@ -321,12 +349,14 @@ export default function VoiceNoteChat({
                 <span>Videochat</span>
               </button>
             )}
-            <button
-              onClick={onClose}
-              className="p-2 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            {!embedded && (
+              <button
+                onClick={onClose}
+                className="p-2 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -355,6 +385,28 @@ export default function VoiceNoteChat({
           >
             <Users className="w-3.5 h-3.5" />
             <span>Gruppi di Quartiere</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const nextVal = !chatZoneConsent;
+              updatePrivacyConsentState({ chatLocationConsent: nextVal });
+              setChatZoneConsent(nextVal);
+              toast.info(
+                nextVal
+                  ? 'Condivisione zona incontro attivata per questa chat (revocabile)'
+                  : 'Zona incontro nascosta: nessuna posizione condivisa'
+              );
+            }}
+            className={`py-1.5 px-2.5 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer border transition-colors shrink-0 ${
+              chatZoneConsent
+                ? 'bg-emerald-950/60 text-emerald-300 border-emerald-500/50'
+                : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+            }`}
+            title="Attiva o revoca consenso condivisione zona incontro"
+          >
+            {chatZoneConsent ? <MapPin className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+            <span>{chatZoneConsent ? 'Zona ON' : 'Zona OFF'}</span>
           </button>
         </div>
 
@@ -407,21 +459,8 @@ export default function VoiceNoteChat({
           </div>
         )}
 
-        {/* Avviso trasparente su persistenza Firestore / Kilo */}
-        <div className="px-4 py-2 bg-amber-950/40 border-b border-amber-500/25 flex items-center gap-2 text-xs text-amber-200">
-          <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
-          <span className="text-[11px] leading-tight">
-            <strong className="text-white font-semibold">
-              {cloudChatStatus === 'synced' ? 'Firestore attivo:' : 'Nota di stato:'}
-            </strong>{' '}
-            {cloudChatStatus === 'synced'
-              ? 'Microfono MediaRecorder e sincronizzazione Firestore attivi.'
-              : <>Microfono reale MediaRecorder attivo. La persistenza remota richiede regole Firestore su <code className="text-amber-300">chats/messages</code> lato Kilo.</>}
-          </span>
-        </div>
-
         {/* Lista Messaggi */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#070b19]/60">
+        <div className="flex-1 overflow-y-auto p-4 pb-24 space-y-3 bg-[#070b19]/60">
           {chatMessages.map((msg) => {
             const isUser = msg.sender === 'user';
             const isMsgPlaying = playingMsgId === msg.id;

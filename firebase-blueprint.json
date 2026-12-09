@@ -74,7 +74,16 @@
         "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "title": { "type": "string", "minLength": 1, "maxLength": 200 },
         "category": { "type": "string", "maxLength": 100 },
+        "summary": { "type": "string", "maxLength": 500 },
         "content": { "type": "string", "minLength": 1, "maxLength": 12000 },
+        "author": { "type": "string", "maxLength": 120 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 120 },
+        "country": { "type": "string", "maxLength": 64 },
+        "upvotes": { "type": "number" },
+        "readTimeMin": { "type": "number" },
+        "lastUpdated": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "authorUid", "title", "content"]
@@ -98,7 +107,7 @@
       "type": "object",
       "properties": {
         "key": { "type": "string", "minLength": 3, "maxLength": 160 },
-        "kind": { "type": "string", "enum": ["payment_complete", "withdraw_idempotency", "payment_approve"] },
+        "kind": { "type": "string", "enum": ["payment_complete", "withdraw_idempotency", "payment_approve", "handshake_confirm"] },
         "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["key", "kind", "createdAt"]
@@ -143,9 +152,11 @@
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "chatId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "maxLength": 80 },
         "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
         "type": { "type": "string", "enum": ["text", "voice", "system"] },
         "timestamp": { "type": "string", "format": "date-time" },
+        "durationText": { "type": "string", "maxLength": 32 },
         "voiceNoteUrl": { "type": "string", "maxLength": 512 },
         "voiceDurationSec": { "type": "number" }
       },
@@ -180,6 +191,139 @@
         "timestamp": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "callId", "senderUid", "type", "payload", "timestamp"]
+    },
+    "MarketplaceOrder": {
+      "title": "MarketplaceOrder",
+      "description": "Ordine P2P interno o ritiro QR Km 0. Lettura e aggiornamenti limitati ad acquirente e venditore.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerUsername": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sellerUsername": { "type": "string", "maxLength": 120 },
+        "itemTitle": { "type": "string", "maxLength": 200 },
+        "listingTitle": { "type": "string", "maxLength": 200 },
+        "listingId": { "type": "string", "maxLength": 128 },
+        "itemPricePi": { "type": "number" },
+        "pricePi": { "type": "number" },
+        "shippingFeePi": { "type": "number" },
+        "totalPi": { "type": "number" },
+        "isKmZeroPickup": { "type": "boolean" },
+        "qrPickupCode": { "type": "string", "maxLength": 80 },
+        "qrPickupValidated": { "type": "boolean" },
+        "trackingNumber": { "type": "string", "maxLength": 128 },
+        "handshakeTxId": { "type": "string", "maxLength": 128 },
+        "txId": { "type": "string", "maxLength": 128 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "in_attesa_pagamento",
+            "pagato_in_preparazione",
+            "spedito",
+            "in_consegna",
+            "completato_ritirato",
+            "contestato",
+            "pending_payment",
+            "paid",
+            "cancelled",
+            "annullato"
+          ]
+        },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "buyerUid", "buyerUsername", "status"]
+    },
+    "DefiancePost": {
+      "title": "DefiancePost",
+      "description": "Contenuto multimediale o creator post pubblicato sul canale Defiance Pulse.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorHandle": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "tag": { "type": "string", "maxLength": 80 },
+        "kind": { "type": "string", "enum": ["reel", "post", "track"] },
+        "description": { "type": "string", "maxLength": 2000 },
+        "mediaUrl": { "type": "string", "maxLength": 1024 },
+        "placement": { "type": "string", "enum": ["PIN", "BANNER", "CREATOR_SPACE"] },
+        "likesCount": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "authorUid", "title", "kind"]
+    },
+    "DefianceComment": {
+      "title": "DefianceComment",
+      "description": "Commento pubblicato su un contenuto Defiance Pulse.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorHandle": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "postId", "authorUid", "text"]
+    },
+    "DefianceReaction": {
+      "title": "DefianceReaction",
+      "description": "Reazione idempotente (like) per post e utente su Defiance Pulse.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reactionType": { "type": "string", "enum": ["like"] },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "postId", "userUid", "reactionType"]
+    },
+    "Km0Listing": {
+      "title": "Km0Listing",
+      "description": "Locandina agricola e vendita diretta del produttore locale (Km 0).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "imageUrl": { "type": "string", "maxLength": 1024 },
+        "category": { "type": "string", "maxLength": 80 },
+        "location": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "pricePi": { "type": "number" },
+        "acceptsPi": { "type": "boolean" },
+        "merchantId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "paused", "archived"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "ownerUid", "name", "location", "pricePi"]
+    },
+    "P2PJob": {
+      "title": "P2PJob",
+      "description": "Offerta diretta di lavoro o scambio merce per lavoro nella Bacheca P2P.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titolo": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "azienda": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "descrizione": { "type": "string", "maxLength": 3000 },
+        "tipo": { "type": "string", "enum": ["LAVORO_DIRETTO", "SCAMBIO_MERCE_LAVORO"] },
+        "location": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "compenso": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "acceptsPi": { "type": "boolean" },
+        "merchantId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "filled", "archived"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "ownerUid", "titolo", "azienda", "location", "compenso"]
     }
   },
   "firestore": {
@@ -209,7 +353,7 @@
     },
     "/pi_idempotency/{keyHash}": {
       "schema": { "$ref": "#/entities/PiIdempotencyRecord" },
-      "description": "Collezione esclusivamente server-side per lock atomici di idempotenza Pi Network."
+      "description": "Collezione esclusivamente server-side per lock atomici di idempotenza Pi Network e Stretta di Mano."
     },
     "/pi_payments/{paymentId}": {
       "schema": { "$ref": "#/entities/PiPaymentRecord" },
@@ -230,6 +374,30 @@
     "/calls/{callId}/signaling/{signalId}": {
       "schema": { "$ref": "#/entities/SignalingMessage" },
       "description": "Messaggi signaling WebRTC. Accesso riservato ai partecipanti della chiamata."
+    },
+    "/marketplace_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/MarketplaceOrder" },
+      "description": "Ordini Marketplace interno P2P e ritiro QR Km 0 protetti per acquirente e venditore."
+    },
+    "/defiance_posts/{postId}": {
+      "schema": { "$ref": "#/entities/DefiancePost" },
+      "description": "Video, post creator e tracce di Defiance Pulse."
+    },
+    "/defiance_comments/{commentId}": {
+      "schema": { "$ref": "#/entities/DefianceComment" },
+      "description": "Commenti ai contenuti Defiance Pulse."
+    },
+    "/defiance_reactions/{reactionId}": {
+      "schema": { "$ref": "#/entities/DefianceReaction" },
+      "description": "Reazioni like per post e utente su Defiance Pulse."
+    },
+    "/km0_listings/{listingId}": {
+      "schema": { "$ref": "#/entities/Km0Listing" },
+      "description": "Produzioni agricole Km 0 in vendita diretta dal produttore locale."
+    },
+    "/p2p_jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/P2PJob" },
+      "description": "Annunci diretti di lavoro e scambio merce per lavoro P2P."
     }
   }
 }

@@ -194,7 +194,7 @@ describe('Zero-Cost Client Services & 11 Confirmed Satellites Suite', () => {
       })
     );
     expect(pulseHtml).toContain('Creator Studio');
-    expect(pulseHtml).toContain('DEFIANCE PULSE HUB');
+    expect(pulseHtml).toContain('DEFIANCE PULSE');
 
     const actionFlowHtml = renderToStaticMarkup(
       React.createElement(ActionFlowHubModal, {
@@ -263,16 +263,16 @@ describe('Zero-Cost Client Services & 11 Confirmed Satellites Suite', () => {
       'utf8'
     );
     expect(mapContainerSrc).not.toContain('isNeutralGlobe');
-    expect(mapContainerSrc).toContain('activeChannel={activeSatellite}');
+    expect(mapContainerSrc).toContain("verticalLevel === 3 ? 'WEATHER' : activeSatellite");
     expect(mapContainerSrc).toContain('listings={filteredListings}');
     expect(mapContainerSrc).not.toContain('<TextTailsBackdrop');
 
     const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.jsx'), 'utf8');
-    expect(appSrc).not.toContain('GraduationCap');
     expect(appSrc).not.toContain('📜');
-    expect(appSrc).not.toContain('btn-header-more-tools');
-    expect(appSrc).toContain('btn-toggle-autoscroll');
-    expect(appSrc).toContain('overflow-x-auto no-scrollbar');
+    expect(appSrc).not.toContain('btn-toggle-autoscroll');
+    expect(appSrc).not.toContain('unified-horizontal-scroll-bar');
+    expect(appSrc).not.toContain('btn-app-tools-menu');
+    expect(appSrc).toContain('invertedTNavigation');
 
     const hubSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/have2want/OrbitalSatellitesHub.tsx'),

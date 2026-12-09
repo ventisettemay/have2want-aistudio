@@ -30,14 +30,9 @@ export function ExternalListings({
         <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">
           Marketplace Esterni (Amazon / eBay) · {country}
         </h4>
-        <div className="flex items-center gap-1.5">
-          <span className="text-[10px] bg-emerald-950/70 text-[#00ff66] px-2 py-0.5 rounded border border-emerald-500/40 font-bold">
-            Solo Criptovalute (π / USDT · Zero Fiat/PayPal)
-          </span>
-          <span className="text-[10px] bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded border border-slate-700">
-            Esterno
-          </span>
-        </div>
+        <span className="text-[10px] bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded border border-slate-700">
+          Esterno
+        </span>
       </div>
       <div className="grid gap-2">
         {list.map((l) => (
@@ -52,7 +47,7 @@ export function ExternalListings({
               <div>
                 <div className="text-sm font-medium text-slate-200">{l.title}</div>
                 <div className="text-xs text-sky-400 mt-1 font-semibold">
-                  {l.price} · Regolamento Crypto Non-Custodial
+                  {l.price}
                 </div>
               </div>
               <span className="text-[10px] font-mono text-slate-400 bg-slate-950 px-2 py-0.5 rounded border border-slate-800/80 shrink-0">

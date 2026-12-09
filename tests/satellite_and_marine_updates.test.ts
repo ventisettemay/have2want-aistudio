@@ -92,8 +92,11 @@ describe('Satellite Light Modes, Scale 0.50 & Specs – 11 Satelliti Definitivi'
     expect(globoSrc).toContain('isGlobeToolsOpen');
 
     const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.jsx'), 'utf8');
-    expect(appSrc).toContain("viewMode === 'URBANO_3D'");
-    const removedButtonIds = [
+    expect(appSrc).toContain("setViewMode('URBANO_3D')");
+    expect(appSrc).toContain('setVerticalLevel(2)');
+    const removedScrollBarIds = [
+      'unified-horizontal-scroll-bar',
+      'btn-toggle-autoscroll',
       'btn-scroll-channel-km0',
       'btn-scroll-channel-meteo',
       'btn-scroll-channel-map',
@@ -103,20 +106,24 @@ describe('Satellite Light Modes, Scale 0.50 & Specs – 11 Satelliti Definitivi'
       'btn-scroll-botteghe',
       'btn-scroll-channel-actionflow',
       'btn-scroll-channel-defiance-pulse',
+      'btn-scroll-create-h2w-ad',
+      'btn-scroll-create-defiance-video',
+      'btn-scroll-profile-wallet',
       'btn-scroll-tutor',
       'btn-nav-global-market',
       'btn-open-ad-modal',
       'btn-open-voice-chat',
       'btn-scroll-radar',
     ];
-    for (const id of removedButtonIds) {
+    for (const id of removedScrollBarIds) {
       expect(appSrc).not.toContain(`id="${id}"`);
     }
 
-    expect(appSrc).toContain('CONFIRMED_SATELLITES.map');
-    expect(appSrc).toContain('btn-scroll-create-h2w-ad');
-    expect(appSrc).toContain('btn-scroll-create-defiance-video');
-    expect(appSrc).toContain('btn-scroll-profile-wallet');
+    expect(appSrc).not.toContain('CONFIRMED_SATELLITES.map');
+    expect(appSrc).toContain('horizontalIndex');
+    expect(appSrc).toContain('verticalLevel');
+    expect(appSrc).not.toContain('btn-app-tools-menu');
+    expect(appSrc).toContain('btn-toggle-search-panel');
     expect(appSrc).toContain('btn-search-zone-listings');
     expect(appSrc).not.toContain('id="btn-header-tutor"');
     expect(appSrc).not.toContain('OrbitalSatellitesHub');

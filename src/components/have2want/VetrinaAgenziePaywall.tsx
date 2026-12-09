@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { useH2W } from '@/lib/h2wContext';
+import { getSessionShareLocation, setSessionShareLocation } from '@/lib/privacyConsent';
 
 export default function VetrinaAgenziePaywall({ currentUser }) {
   const { deductMerchantSubscription } = useH2W();
   const [acceptsPi, setAcceptsPi] = useState(false);
-  const [shareLocation, setShareLocation] = useState(() => localStorage.getItem('h2w_share_location') === 'true');
+  const [shareLocation, setShareLocation] = useState(() => getSessionShareLocation());
   const [showUploadForm, setShowUploadForm] = useState(false);
   const [newLocandina, setNewLocandina] = useState({ titolo: '', agenzia: '', descrizione: '', location: '', tariffaPeriodo: 'DAILY' });
   const [locandine, setLocandine] = useState([]);
@@ -35,7 +36,15 @@ export default function VetrinaAgenziePaywall({ currentUser }) {
         <div className="flex items-center gap-3">
           <label className="flex items-center gap-2 bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-700 text-xs font-bold cursor-pointer">
             📡 Georadar Sede:
-            <input type="checkbox" checked={shareLocation} onChange={(e) => setShareLocation(e.target.checked)} className="sr-only peer" />
+            <input
+              type="checkbox"
+              checked={shareLocation}
+              onChange={(e) => {
+                setShareLocation(e.target.checked);
+                setSessionShareLocation(e.target.checked);
+              }}
+              className="sr-only peer"
+            />
             <div className="w-8 h-4 bg-slate-600 rounded-full peer peer-checked:bg-emerald-500 relative after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:after:translate-x-full"></div>
           </label>
           <button onClick={() => setShowUploadForm(!showUploadForm)} className="bg-rose-500 text-white font-black px-4 py-2 rounded-xl text-xs uppercase">🏢 CREA LOCANDINA AGENZIA</button>

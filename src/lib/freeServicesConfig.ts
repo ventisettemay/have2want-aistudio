@@ -36,6 +36,7 @@ export type ResolvedMediaKind = 'object_url' | 'archive_embed' | 'direct_video' 
 export interface ResolvedCreatorMedia {
   url: string;
   kind: ResolvedMediaKind;
+  mediaType?: 'audio' | 'video';
   isEmbed: boolean;
   revoke?: () => void;
 }
@@ -50,10 +51,13 @@ export function resolveCreatorMediaSource(
   if (typeof File !== 'undefined' && input instanceof File) {
     if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
       const objectUrl = URL.createObjectURL(input);
-      const isAudio = input.type.startsWith('audio/');
+      const isAudio =
+        input.type.startsWith('audio/') ||
+        /\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(input.name);
       return {
         url: objectUrl,
         kind: 'object_url',
+        mediaType: isAudio ? 'audio' : 'video',
         isEmbed: false,
         revoke: () => {
           try {
@@ -84,6 +88,7 @@ export function resolveCreatorMediaSource(
       return {
         url: `https://archive.org/embed/${identifier}`,
         kind: 'archive_embed',
+        mediaType: 'video',
         isEmbed: true,
       };
     }
@@ -92,6 +97,7 @@ export function resolveCreatorMediaSource(
       return {
         url: parsed.href,
         kind: 'archive_embed',
+        mediaType: 'video',
         isEmbed: true,
       };
     }
@@ -100,6 +106,7 @@ export function resolveCreatorMediaSource(
       return {
         url: parsed.href,
         kind: 'direct_audio',
+        mediaType: 'audio',
         isEmbed: false,
       };
     }
@@ -108,6 +115,7 @@ export function resolveCreatorMediaSource(
       return {
         url: parsed.href,
         kind: 'direct_video',
+        mediaType: 'video',
         isEmbed: false,
       };
     }
@@ -115,6 +123,7 @@ export function resolveCreatorMediaSource(
     return {
       url: parsed.href,
       kind: 'external_url',
+      mediaType: 'video',
       isEmbed: false,
     };
   } catch {

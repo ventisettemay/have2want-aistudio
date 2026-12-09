@@ -9,7 +9,7 @@ const VoiceNoteChatComponent = VoiceNoteChat as React.ComponentType<Record<strin
 
 export interface PiChatUnifiedHubProps {
   isOpen: boolean;
-  onClose: () => void;
+  onClose?: () => void;
   initialTab?: 'CHAT' | 'VIDEO';
   chatRoomId?: string;
   recipientName?: string;
@@ -17,6 +17,7 @@ export interface PiChatUnifiedHubProps {
   initialVoiceIntro?: string | null;
   currentUserId?: string;
   onSendVoiceNote?: (payload: any) => void;
+  embedded?: boolean;
 }
 
 export default function PiChatUnifiedHub({
@@ -29,16 +30,17 @@ export default function PiChatUnifiedHub({
   initialVoiceIntro = null,
   currentUserId = 'pioneer_local',
   onSendVoiceNote,
+  embedded = false,
 }: PiChatUnifiedHubProps) {
   const [activeTab, setActiveTab] = useState<'CHAT' | 'VIDEO'>(initialTab);
   const [iceServers, setIceServers] = useState<IceServerEntry[]>(GOOGLE_PUBLIC_STUN_SERVERS);
 
   useEffect(() => {
     setActiveTab(initialTab);
-  }, [initialTab, isOpen]);
+  }, [initialTab, isOpen, embedded]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen && !embedded) return;
     let active = true;
     getDynamicIceServers()
       .then((servers) => {
@@ -50,14 +52,18 @@ export default function PiChatUnifiedHub({
     return () => {
       active = false;
     };
-  }, [isOpen]);
+  }, [isOpen, embedded]);
 
-  if (!isOpen) return null;
+  if (!isOpen && !embedded) return null;
 
   return (
     <div
       data-testid="pi-chat-unified-hub"
-      className="fixed inset-0 z-50 flex flex-col bg-black/80 backdrop-blur-md"
+      className={
+        embedded
+          ? 'w-full h-full flex flex-col bg-black overflow-y-auto'
+          : 'fixed inset-0 z-50 flex flex-col bg-black/80 backdrop-blur-md'
+      }
     >
       {/* Barra superiore unificata Chat / Videochiamata */}
       <div className="relative z-[60] w-full max-w-2xl mx-auto mt-2 px-3 flex items-center justify-between gap-2">
@@ -88,21 +94,24 @@ export default function PiChatUnifiedHub({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white cursor-pointer flex items-center justify-center shadow-xl"
-          aria-label="Chiudi Chat Unificata"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        {!embedded && onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white cursor-pointer flex items-center justify-center shadow-xl"
+            aria-label="Chiudi Chat Unificata"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
-      <div className="flex-1 relative">
+      <div className="flex-1 relative min-h-0 flex flex-col">
         {activeTab === 'CHAT' ? (
           <VoiceNoteChatComponent
             isOpen={true}
-            onClose={onClose}
+            embedded={embedded}
+            onClose={onClose || (() => {})}
             chatRoomId={chatRoomId}
             recipientName={recipientName}
             recipientRole={recipientRole}
@@ -113,6 +122,7 @@ export default function PiChatUnifiedHub({
         ) : (
           <VideoChatModal
             isOpen={true}
+            embedded={embedded}
             onClose={() => setActiveTab('CHAT')}
             listingId={chatRoomId}
             otherUserName={recipientName}

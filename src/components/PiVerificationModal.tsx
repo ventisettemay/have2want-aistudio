@@ -16,6 +16,7 @@ import {
 import { toast } from 'sonner';
 import { checkIsPiBrowser, initPiSdk, authenticateWithPiPortal } from '@/lib/piSdkService';
 import { useAuth } from '@/lib/AuthContext';
+import { getSessionPioneerUsername } from '@/lib/privacyConsent';
 
 interface PiVerificationModalProps {
   isOpen: boolean;
@@ -43,9 +44,9 @@ export const PiVerificationModal: React.FC<PiVerificationModalProps> = ({ isOpen
       const ready = initPiSdk();
       setSdkReady(ready);
 
-      const savedUser = localStorage.getItem('have2want_pioneer_user');
+      const savedUser = getSessionPioneerUsername();
       if (savedUser) {
-        setAuthUser({ uid: 'stored_local', username: savedUser });
+        setAuthUser({ uid: 'session_local', username: savedUser });
       }
     }
   }, [isOpen]);

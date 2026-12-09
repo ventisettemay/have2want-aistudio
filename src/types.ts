@@ -207,6 +207,8 @@ export interface HaveWantListing {
   sourceMarketplace?: string;
   city?: string;
   images?: string[];
+  ownerUid?: string;
+  piAuthenticated?: boolean;
 }
 
 // Tokenomics & Ad-Reward State for P2P Board Monetization
@@ -547,6 +549,8 @@ export interface BannedAccountRecord {
 // Order & Logistics Types (Separated Pricing Model)
 export interface Order {
   id: string;
+  buyerUid?: string;
+  sellerUid?: string;
   buyerUsername: string;
   sellerUsername: string;
   itemTitle: string;

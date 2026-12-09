@@ -15,7 +15,7 @@ import {
 } from './firestoreService';
 import { buildApiUrl } from './apiConfig';
 import { auth } from './firebase';
-import { getCurrentPiAccessToken } from './piSdkService';
+import { getCurrentPiAccessToken, getH2WAuthHeaders } from './piSdkService';
 
 export interface RewardTransaction {
   id: string;
@@ -38,6 +38,10 @@ export interface PioneerRewardsState {
   adStreamEnabled: boolean;
   adCompletedStreak: number;
   updatedAt: number;
+  balanceMode: 'server_confirmed' | 'local_preview';
+  confirmedPointsBalance: number | null;
+  pendingSyncCount: number;
+  lastSyncError: string | null;
   history: RewardTransaction[];
 }
 
@@ -99,6 +103,10 @@ function getInitialRewardsState(walletId = getActiveWalletId()): PioneerRewardsS
     adStreamEnabled: true,
     adCompletedStreak: 0,
     updatedAt: Date.now(),
+    balanceMode: 'local_preview',
+    confirmedPointsBalance: null,
+    pendingSyncCount: 0,
+    lastSyncError: null,
     history: [
       {
         id: 'tx_init_welcome',
@@ -125,6 +133,16 @@ function normalizeState(raw: Partial<PioneerRewardsState>): PioneerRewardsState 
     adStreamEnabled: typeof raw.adStreamEnabled === 'boolean' ? raw.adStreamEnabled : true,
     adCompletedStreak: typeof raw.adCompletedStreak === 'number' ? raw.adCompletedStreak : 0,
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now(),
+    balanceMode: raw.balanceMode === 'server_confirmed' ? 'server_confirmed' : 'local_preview',
+    confirmedPointsBalance:
+      typeof raw.confirmedPointsBalance === 'number' && !Number.isNaN(raw.confirmedPointsBalance)
+        ? Math.max(0, raw.confirmedPointsBalance)
+        : null,
+    pendingSyncCount:
+      typeof raw.pendingSyncCount === 'number' && !Number.isNaN(raw.pendingSyncCount)
+        ? Math.max(0, Math.round(raw.pendingSyncCount))
+        : 0,
+    lastSyncError: typeof raw.lastSyncError === 'string' ? raw.lastSyncError : null,
     history: Array.isArray(raw.history) ? raw.history : base.history,
   };
 }
@@ -215,16 +233,29 @@ export async function syncWalletDeltaToCloud(params: {
 
     const data: any = await res.json().catch(() => null);
     if (!res.ok || !data?.synced) {
-      return { synced: false, reason: data?.error || `http_${res.status}` };
+      const reason = data?.error || `http_${res.status}`;
+      const latest = getPioneerRewardsState();
+      if (latest.walletId === params.state.walletId) {
+        savePioneerRewardsState(
+          {
+            ...latest,
+            balanceMode: 'local_preview',
+            lastSyncError: reason,
+          },
+          { skipCloudSync: true }
+        );
+      }
+      return { synced: false, reason };
     }
 
     const latest = getPioneerRewardsState();
     if (latest.walletId === params.state.walletId) {
+      const confirmedPoints =
+        typeof data.pointsBalance === 'number' ? data.pointsBalance : latest.pointsBalance;
       savePioneerRewardsState(
         {
           ...latest,
-          pointsBalance:
-            typeof data.pointsBalance === 'number' ? data.pointsBalance : latest.pointsBalance,
+          pointsBalance: confirmedPoints,
           totalPointsEarned:
             typeof data.totalPointsEarned === 'number'
               ? data.totalPointsEarned
@@ -233,6 +264,10 @@ export async function syncWalletDeltaToCloud(params: {
             typeof data.merchantPiBalance === 'number'
               ? data.merchantPiBalance
               : latest.merchantPiBalance,
+          balanceMode: 'server_confirmed',
+          confirmedPointsBalance: confirmedPoints,
+          pendingSyncCount: 0,
+          lastSyncError: null,
           updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : Date.now(),
         },
         { skipCloudSync: true }
@@ -326,6 +361,10 @@ export async function setActiveWalletUser(
           ...cloud,
           walletId,
           pioneerUsername: username || cloud.pioneerUsername || updatedLocal.pioneerUsername,
+          balanceMode: 'server_confirmed',
+          confirmedPointsBalance: cloud.pointsBalance,
+          pendingSyncCount: 0,
+          lastSyncError: null,
         });
         savePioneerRewardsState(merged, { skipCloudSync: true });
       } else {
@@ -337,17 +376,21 @@ export async function setActiveWalletUser(
       }
       cloudUnsubscribe = subscribeToWalletCloud(walletId, (remoteWallet) => {
         const latestLocal = getPioneerRewardsState();
-        if (remoteWallet.updatedAt > latestLocal.updatedAt) {
+        if (remoteWallet.updatedAt >= latestLocal.updatedAt) {
           const synced = normalizeState({
             ...latestLocal,
             ...remoteWallet,
             walletId,
+            balanceMode: 'server_confirmed',
+            confirmedPointsBalance: remoteWallet.pointsBalance,
+            pendingSyncCount: 0,
+            lastSyncError: null,
           });
           savePioneerRewardsState(synced, { skipCloudSync: true });
         }
       });
     } catch {
-      // mantiene cache locale funzionante se Firestore non è raggiungibile
+      // mantiene anteprima locale funzionante se Firestore non è raggiungibile
     }
   }
 
@@ -409,6 +452,8 @@ export function awardPoints(
   };
 
   state.history.unshift(newTx);
+  state.balanceMode = 'local_preview';
+  state.pendingSyncCount = (state.pendingSyncCount || 0) + 1;
   savePioneerRewardsState(state, { skipCloudSync: true });
   void syncWalletDeltaToCloud({
     state,
@@ -602,14 +647,20 @@ export async function executePiWithdrawal(
   if (typeof fetch === 'function') {
     try {
       const accessToken = getCurrentPiAccessToken();
-      const idempotencyKey = `wth_${state.walletId}_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        'Idempotency-Key': idempotencyKey,
-      };
-      if (accessToken) {
-        headers.Authorization = `Bearer ${accessToken}`;
+      if (!isTestEnvironment() && !accessToken && !auth?.currentUser) {
+        return {
+          success: false,
+          error: 'Accedi con Pi Network o Firebase Auth prima di richiedere un prelievo reale.',
+        };
       }
+      const idempotencyKey = `wth_${state.walletId}_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+      const headers = await getH2WAuthHeaders(
+        {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        },
+        accessToken
+      );
       const response = await fetch(buildApiUrl('/api/pi/withdraw'), {
         method: 'POST',
         headers,
@@ -652,6 +703,10 @@ export async function executePiWithdrawal(
   state.pointsBalance -= breakdown.requiredPoints;
   if (pioneerUsername) state.pioneerUsername = pioneerUsername;
   state.pioneerWalletAddress = walletAddress;
+  state.balanceMode = 'server_confirmed';
+  state.confirmedPointsBalance = state.pointsBalance;
+  state.pendingSyncCount = 0;
+  state.lastSyncError = null;
 
   const withdrawTx: RewardTransaction = {
     id: 'wth_' + Math.random().toString(36).substring(2, 9),
@@ -703,6 +758,8 @@ export function spendPoints(
     status: 'completed',
   };
   state.history.unshift(tx);
+  state.balanceMode = 'local_preview';
+  state.pendingSyncCount = (state.pendingSyncCount || 0) + 1;
   savePioneerRewardsState(state, { skipCloudSync: true });
   void syncWalletDeltaToCloud({
     state,
