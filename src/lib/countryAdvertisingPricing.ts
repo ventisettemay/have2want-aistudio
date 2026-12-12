@@ -1,25 +1,22 @@
 /**
  * Country Advertising Pricing Engine – HAVE2WANT PLUS
  *
- * Sistema tariffario configurabile basato sui costi di mercato per paese/fascia,
- * suddiviso per tipologia di inserzione e durata (Giornaliero, Settimanale, Mensile),
- * con coefficiente di lancio Pionieri modificabile (default 0.20 = 20% del listino pieno).
- * Pagamenti supportati esclusivamente in criptovalute e crediti interni:
- *   - Pi Network (PI_SDK / PI_AD_NETWORK)
- *   - USDT Polygon (non-custodial)
- *   - USDT TRC20 (non-custodial)
- *   - Crediti Prepagati HAVE2WANT (PREPAID_CREDITS)
- * Zero pagamenti fiat / PayPal / carte tradizionali.
+ * Sistema tariffario configurabile per Paese, tipologia di inserzione e durata
+ * (Giornaliera, Settimanale, Mensile), espresso esclusivamente in Pi Coin (π)
+ * con sconto lancio 50% (coefficiente 0.50).
+ * Pagamenti supportati esclusivamente in Pi Coin (π):
+ *   - Pi SDK 2.0 (PI_SDK)
+ *   - Pi Wallet Non-Custodial (PI_WALLET_NONCUSTODIAL)
+ *   - Pi Ad Network (PI_AD_NETWORK)
+ * Zero EUR, zero USDT, zero punti e zero valute fiat tradizionali.
  */
 
 export type AdPlacementType = 'EXTERNAL_GLOBE_PIN' | 'INTERNAL_LISTING_AD' | 'CREATOR_PROMO';
 export type AdDurationTier = 'DAILY' | 'WEEKLY' | 'MONTHLY';
 export type CryptoPaymentMethod =
   | 'PI_SDK'
-  | 'PI_AD_NETWORK'
-  | 'USDT_POLYGON'
-  | 'USDT_TRC20'
-  | 'PREPAID_CREDITS';
+  | 'PI_WALLET_NONCUSTODIAL'
+  | 'PI_AD_NETWORK';
 
 export interface AdTypeCatalogMeta {
   type: AdPlacementType;
@@ -65,43 +62,30 @@ export const CRYPTO_PAYMENT_METHODS_META: Record<
 > = {
   PI_SDK: {
     id: 'PI_SDK',
-    label: 'Pi Coin (Pi Wallet SDK)',
+    label: 'Pi Coin (Pi SDK 2.0)',
     networkBadge: 'Pi Mainnet / Testnet',
     isCryptoOnly: true,
-    description: 'Pagamento diretto non-custodial tramite Pi Browser / Pi SDK.',
+    description: 'Pagamento diretto non-custodial tramite Pi Browser / Pi SDK 2.0.',
+  },
+  PI_WALLET_NONCUSTODIAL: {
+    id: 'PI_WALLET_NONCUSTODIAL',
+    label: 'Pi Wallet Non-Custodial',
+    networkBadge: 'Pi Blockchain Direct',
+    isCryptoOnly: true,
+    description: 'Regolamento diretto dal tuo Pi Wallet non-custodial o saldo esercente in π.',
   },
   PI_AD_NETWORK: {
     id: 'PI_AD_NETWORK',
-    label: 'Pi Ad Network / Credito Pubblicitario',
-    networkBadge: 'Pi Ads Reward',
+    label: 'Pi Ad Network (π)',
+    networkBadge: 'Pi Ads Ecosystem',
     isCryptoOnly: true,
-    description: 'Compensazione tramite impressioni e crediti ecosistemici Pi Ad Network.',
-  },
-  USDT_POLYGON: {
-    id: 'USDT_POLYGON',
-    label: 'USDT (Polygon PoS)',
-    networkBadge: 'Polygon ERC-20',
-    isCryptoOnly: true,
-    description: 'Trasferimento P2P non-custodial su rete Polygon a basse commissioni.',
-  },
-  USDT_TRC20: {
-    id: 'USDT_TRC20',
-    label: 'USDT (TRON TRC20)',
-    networkBadge: 'TRON TRC20',
-    isCryptoOnly: true,
-    description: 'Regolamento non-custodial USDT su rete TRON con hash verificabile.',
-  },
-  PREPAID_CREDITS: {
-    id: 'PREPAID_CREDITS',
-    label: 'Crediti Prepagati HAVE2WANT',
-    networkBadge: 'Saldo Pioniere',
-    isCryptoOnly: true,
-    description: 'Utilizzo diretto del credito accumulato o pre-caricato sulla piattaforma.',
+    description: 'Compensazione tramite impressioni e crediti ecosistemici Pi Ad Network in π.',
   },
 };
 
-export const DEFAULT_LAUNCH_COEFFICIENT = 0.2;
-const STORAGE_LAUNCH_COEFF_KEY = 'h2w_ad_launch_coefficient_v1';
+// Sconto lancio territoriale 50% (0.50 del listino pieno in Pi Coin)
+export const DEFAULT_LAUNCH_COEFFICIENT = 0.5;
+const STORAGE_LAUNCH_COEFF_KEY = 'h2w_ad_launch_coefficient_v2';
 
 export function getConfiguredLaunchCoefficient(): number {
   try {
@@ -109,7 +93,7 @@ export function getConfiguredLaunchCoefficient(): number {
     const raw = localStorage.getItem(STORAGE_LAUNCH_COEFF_KEY);
     if (!raw) return DEFAULT_LAUNCH_COEFFICIENT;
     const num = Number(raw);
-    if (Number.isFinite(num) && num >= 0.05 && num <= 1.5) {
+    if (Number.isFinite(num) && num >= 0.1 && num <= 1.0) {
       return Math.round(num * 100) / 100;
     }
     return DEFAULT_LAUNCH_COEFFICIENT;
@@ -119,7 +103,7 @@ export function getConfiguredLaunchCoefficient(): number {
 }
 
 export function setConfiguredLaunchCoefficient(coeff: number): number {
-  const clamped = Math.max(0.05, Math.min(1.5, Math.round((Number(coeff) || DEFAULT_LAUNCH_COEFFICIENT) * 100) / 100));
+  const clamped = Math.max(0.1, Math.min(1.0, Math.round((Number(coeff) || DEFAULT_LAUNCH_COEFFICIENT) * 100) / 100));
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(STORAGE_LAUNCH_COEFF_KEY, String(clamped));
@@ -133,131 +117,95 @@ export function setConfiguredLaunchCoefficient(coeff: number): number {
 export interface CountryPricingTier {
   countryCode: string;
   countryName: string;
-  currencyCode: string;
-  currencySymbol: string;
-  externalWeeklyCost: number;
-  h2wBaseValueLocal: number;
+  currencyCode: 'PI';
+  currencySymbol: 'π';
   fullListPricePi: number;
-  marketWeeklyUsd: number;
 }
 
 export const COUNTRY_PRICING_CATALOG: Record<string, CountryPricingTier> = {
   IT: {
     countryCode: 'IT',
     countryName: 'Italia',
-    currencyCode: 'EUR',
-    currencySymbol: '€',
-    externalWeeklyCost: 20,
-    h2wBaseValueLocal: 10,
+    currencyCode: 'PI',
+    currencySymbol: 'π',
     fullListPricePi: 100,
-    marketWeeklyUsd: 21.5,
   },
   US: {
     countryCode: 'US',
     countryName: 'United States',
-    currencyCode: 'USD',
-    currencySymbol: '$',
-    externalWeeklyCost: 20,
-    h2wBaseValueLocal: 10,
+    currencyCode: 'PI',
+    currencySymbol: 'π',
     fullListPricePi: 100,
-    marketWeeklyUsd: 20,
   },
   GB: {
     countryCode: 'GB',
     countryName: 'United Kingdom',
-    currencyCode: 'GBP',
-    currencySymbol: '£',
-    externalWeeklyCost: 16,
-    h2wBaseValueLocal: 8,
+    currencyCode: 'PI',
+    currencySymbol: 'π',
     fullListPricePi: 105,
-    marketWeeklyUsd: 21,
   },
   FR: {
     countryCode: 'FR',
     countryName: 'France',
-    currencyCode: 'EUR',
-    currencySymbol: '€',
-    externalWeeklyCost: 20,
-    h2wBaseValueLocal: 10,
+    currencyCode: 'PI',
+    currencySymbol: 'π',
     fullListPricePi: 100,
-    marketWeeklyUsd: 21.5,
   },
   DE: {
     countryCode: 'DE',
     countryName: 'Deutschland',
-    currencyCode: 'EUR',
-    currencySymbol: '€',
-    externalWeeklyCost: 22,
-    h2wBaseValueLocal: 11,
+    currencyCode: 'PI',
+    currencySymbol: 'π',
     fullListPricePi: 110,
-    marketWeeklyUsd: 23.5,
   },
   ES: {
     countryCode: 'ES',
     countryName: 'España',
-    currencyCode: 'EUR',
-    currencySymbol: '€',
-    externalWeeklyCost: 18,
-    h2wBaseValueLocal: 9,
+    currencyCode: 'PI',
+    currencySymbol: 'π',
     fullListPricePi: 95,
-    marketWeeklyUsd: 19.5,
   },
   JP: {
     countryCode: 'JP',
     countryName: 'Japan',
-    currencyCode: 'JPY',
-    currencySymbol: '¥',
-    externalWeeklyCost: 3000,
-    h2wBaseValueLocal: 1500,
+    currencyCode: 'PI',
+    currencySymbol: 'π',
     fullListPricePi: 105,
-    marketWeeklyUsd: 21,
   },
   IN: {
     countryCode: 'IN',
     countryName: 'India',
-    currencyCode: 'INR',
-    currencySymbol: '₹',
-    externalWeeklyCost: 800,
-    h2wBaseValueLocal: 400,
+    currencyCode: 'PI',
+    currencySymbol: 'π',
     fullListPricePi: 50,
-    marketWeeklyUsd: 10,
   },
   BR: {
     countryCode: 'BR',
     countryName: 'Brasil',
-    currencyCode: 'BRL',
-    currencySymbol: 'R$',
-    externalWeeklyCost: 60,
-    h2wBaseValueLocal: 30,
+    currencyCode: 'PI',
+    currencySymbol: 'π',
     fullListPricePi: 60,
-    marketWeeklyUsd: 12,
   },
   CN: {
     countryCode: 'CN',
     countryName: 'China',
-    currencyCode: 'CNY',
-    currencySymbol: '¥',
-    externalWeeklyCost: 140,
-    h2wBaseValueLocal: 70,
+    currencyCode: 'PI',
+    currencySymbol: 'π',
     fullListPricePi: 100,
-    marketWeeklyUsd: 20,
   },
   GLOBAL: {
     countryCode: 'GLOBAL',
     countryName: 'Internazionale',
-    currencyCode: 'USD',
-    currencySymbol: '$',
-    externalWeeklyCost: 20,
-    h2wBaseValueLocal: 10,
+    currencyCode: 'PI',
+    currencySymbol: 'π',
     fullListPricePi: 100,
-    marketWeeklyUsd: 20,
   },
 };
 
 export interface WeeklyPricingResult {
   countryCode: string;
   countryName: string;
-  currencySymbol: string;
+  currencySymbol: 'π';
   durationDays: number;
   durationLabel: string;
   durationTier: AdDurationTier;
@@ -265,8 +213,7 @@ export interface WeeklyPricingResult {
   adTypeLabel: string;
   listPricePi: number;
   currentPricePi: number;
-  currentPriceUsdt: number;
-  listPriceUsdt: number;
+  discountPercent: number;
   appliedCoefficient: number;
   weeklyViews: number;
   trafficTierLabel: string;
@@ -281,7 +228,7 @@ const DURATION_META: Record<AdDurationTier, { days: number; label: string; facto
 };
 
 /**
- * Calcola il listino completo per Paese, Tipo di Inserzione, Durata e Coefficiente Lancio Pioniere.
+ * Calcola il listino territoriale in Pi Coin (π) con sconto 50% di lancio (0.50).
  */
 export function getCountryAdPricingByType(
   countryCodeInput: string = 'GLOBAL',
@@ -299,20 +246,20 @@ export function getCountryAdPricingByType(
   const defaultLaunchCoeff = getConfiguredLaunchCoefficient();
 
   let coefficient = defaultLaunchCoeff;
-  let trafficTierLabel = `Coefficiente Lancio Pioniere (${Math.round(defaultLaunchCoeff * 100)}%)`;
+  let trafficTierLabel = `Sconto Lancio Territoriale (-${Math.round((1 - defaultLaunchCoeff) * 100)}%)`;
 
   if (typeof customCoefficient === 'number' && Number.isFinite(customCoefficient)) {
-    coefficient = Math.max(0.05, Math.min(1.5, customCoefficient));
-    trafficTierLabel = `Coefficiente personalizzato (${Math.round(coefficient * 100)}%)`;
+    coefficient = Math.max(0.1, Math.min(1.0, customCoefficient));
+    trafficTierLabel = `Listino territoriale ${Math.round(coefficient * 100)}% (-${Math.round((1 - coefficient) * 100)}%)`;
   } else if (views >= 50000) {
     coefficient = 1.0;
     trafficTierLabel = 'Alta affluenza';
   } else if (views >= 10000) {
     coefficient = 0.8;
-    trafficTierLabel = 'Traffico consolidato';
+    trafficTierLabel = 'Traffico consolidato (-20%)';
   } else if (views >= 1000) {
     coefficient = 0.5;
-    trafficTierLabel = 'Traffico in crescita';
+    trafficTierLabel = 'Sconto Lancio Territoriale (-50%)';
   }
 
   const listPricePi = Math.max(
@@ -323,20 +270,12 @@ export function getCountryAdPricingByType(
     1,
     Math.round(listPricePi * coefficient * 10) / 10
   );
-
-  const listPriceUsdt = Math.max(
-    0.5,
-    Math.round(tier.marketWeeklyUsd * 0.5 * adMeta.marketMultiplier * durMeta.factor * 100) / 100
-  );
-  const currentPriceUsdt = Math.max(
-    0.2,
-    Math.round(listPriceUsdt * coefficient * 100) / 100
-  );
+  const discountPercent = Math.max(0, Math.round((1 - currentPricePi / listPricePi) * 100));
 
   return {
     countryCode: tier.countryCode,
     countryName: tier.countryName,
-    currencySymbol: tier.currencySymbol,
+    currencySymbol: 'π',
     durationDays: durMeta.days,
     durationLabel: durMeta.label,
     durationTier,
@@ -344,24 +283,21 @@ export function getCountryAdPricingByType(
     adTypeLabel: adMeta.label,
     listPricePi,
     currentPricePi,
-    currentPriceUsdt,
-    listPriceUsdt,
+    discountPercent,
     appliedCoefficient: coefficient,
     weeklyViews: views,
     trafficTierLabel,
     supportedPaymentMethods: [
       'PI_SDK',
+      'PI_WALLET_NONCUSTODIAL',
       'PI_AD_NETWORK',
-      'USDT_POLYGON',
-      'USDT_TRC20',
-      'PREPAID_CREDITS',
     ],
     isTestnet: true,
   };
 }
 
 /**
- * Funzione retrocompatibile per il prezzo settimanale base (Spilla Mappa 3D, 7 giorni).
+ * Funzione retrocompatibile per il prezzo settimanale base in Pi Coin (π).
  */
 export function getWeeklyAdvertisingPrice(
   countryCodeInput: string = 'GLOBAL',

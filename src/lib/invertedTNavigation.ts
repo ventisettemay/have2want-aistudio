@@ -1,7 +1,5 @@
-// HAVE2WANT PLUS — T Rovesciata (Riorganizzazione Strutturale ⊥ — Opzione 1)
-// 4 livelli verticali centrali (HOME: 0 Globo 3D, +1 Geopolitico, +2 Mappa 3D, +3 Meteo)
-// e 11 pagine laterali specializzate (indici 0..10) con rotazione circolare modulo 11.
-// HOME resta esclusivamente al centro verticale ed è esclusa dal carosello orizzontale.
+// HAVE2WANT PLUS — T Rovesciata (Riorganizzazione Strutturale ⊥)
+// Motore canonico di navigazione a 4 livelli verticali (Globi) e 11 pagine orizzontali con HOME al centro (indice 5).
 
 import { isValidCoord } from './worldAtlas';
 
@@ -11,14 +9,13 @@ export type HorizontalPageId =
   | 'pubblicita'
   | 'defiance'
   | 'chat'
+  | 'home'
   | 'marketplace'
-  | 'supply_compare'
   | 'market_esterni'
   | 'km0'
   | 'actionflow'
   | 'profilo';
 
-export type HorizontalPosition = number | null;
 export type VerticalGlobeLevel = 0 | 1 | 2 | 3;
 
 export interface HorizontalPageDef {
@@ -38,23 +35,23 @@ export interface VerticalLevelDef {
   accentColor: string;
 }
 
-export const HOME_HORIZONTAL_INDEX: null = null;
+export const HOME_HORIZONTAL_INDEX = 5;
 
 export const HORIZONTAL_PAGES: readonly HorizontalPageDef[] = [
   { index: 0, id: 'soccorso', label: 'Soccorso', shortLabel: 'Soccorso', accentColor: '#ef4444', satelliteId: 'SOCCORSO_SAT' },
   { index: 1, id: 'vetrina_pin', label: 'Vetrina PIN', shortLabel: 'Vetrina PIN', accentColor: '#8b5cf6', satelliteId: 'PUBLISH_STORE_SAT' },
   { index: 2, id: 'pubblicita', label: 'Pubblicità', shortLabel: 'Pubblicità', accentColor: '#ffd700', satelliteId: 'CREATOR_ADS_SAT' },
-  { index: 3, id: 'defiance', label: 'Pulse / Defiance', shortLabel: 'Pulse', accentColor: '#ec4899', satelliteId: 'DEFIANCE_PULSE_SAT' },
-  { index: 4, id: 'chat', label: 'Chat & Videochat', shortLabel: 'Chat', accentColor: '#06b6d4', satelliteId: 'PI_CHAT_SAT' },
-  { index: 5, id: 'marketplace', label: 'Marketplace Interno', shortLabel: 'Marketplace', accentColor: '#10b981', satelliteId: 'GLOBAL_MARKET_SAT' },
-  { index: 6, id: 'supply_compare', label: 'Confronta & Risparmia', shortLabel: 'Confronta', accentColor: '#14b8a6' },
+  { index: 3, id: 'defiance', label: 'Defiance', shortLabel: 'Defiance', accentColor: '#ec4899', satelliteId: 'DEFIANCE_PULSE_SAT' },
+  { index: 4, id: 'chat', label: 'Chat', shortLabel: 'Chat', accentColor: '#06b6d4', satelliteId: 'PI_CHAT_SAT' },
+  { index: 5, id: 'home', label: 'HOME', shortLabel: 'HOME', accentColor: '#00ff66' },
+  { index: 6, id: 'marketplace', label: 'Marketplace', shortLabel: 'Marketplace', accentColor: '#10b981', satelliteId: 'GLOBAL_MARKET_SAT' },
   { index: 7, id: 'market_esterni', label: 'Market Esterni', shortLabel: 'Esterni', accentColor: '#f97316', satelliteId: 'EXTERNAL_MARKET_SAT' },
   { index: 8, id: 'km0', label: 'Km0', shortLabel: 'Km0', accentColor: '#22c55e', satelliteId: 'KM0_SAT' },
   { index: 9, id: 'actionflow', label: 'ActionFlow', shortLabel: 'ActionFlow', accentColor: '#84cc16', satelliteId: 'ACTIONFLOW_SAT' },
   { index: 10, id: 'profilo', label: 'Profilo', shortLabel: 'Profilo', accentColor: '#a855f7' },
 ] as const;
 
-// Disposizione verticale centrale dal basso (0) verso l'alto (+3)
+// Disposizione dal basso (0) verso l'alto (3)
 export const VERTICAL_GLOBE_LEVELS: readonly VerticalLevelDef[] = [
   { level: 0, id: 'HOME', label: 'HOME · Globo 3D', shortLabel: 'Globo 3D', accentColor: '#00ff66' },
   { level: 1, id: 'GEOPOLITICO', label: 'Geopolitico', shortLabel: 'Geopolitico', accentColor: '#38bdf8' },
@@ -63,42 +60,20 @@ export const VERTICAL_GLOBE_LEVELS: readonly VerticalLevelDef[] = [
 ] as const;
 
 export interface InvertedTPosition {
-  horizontalIndex: HorizontalPosition;
+  horizontalIndex: number;
   verticalLevel: VerticalGlobeLevel;
 }
 
 export interface InvertedTRouteTarget {
-  horizontalIndex: HorizontalPosition;
+  horizontalIndex: number;
   verticalLevel?: VerticalGlobeLevel;
   satelliteChannel?: string | null;
   subTab?: string;
 }
 
-export function isHomeHorizontalPosition(index: number | null | undefined): index is null | undefined {
-  return index === null || index === undefined;
-}
-
-export function wrapHorizontalIndex(index: number): number {
-  const total = HORIZONTAL_PAGES.length; // 11
-  if (!Number.isFinite(index)) return 0;
-  return ((Math.round(index) % total) + total) % total;
-}
-
-export function normalizeHorizontalPosition(index: number | null | undefined): HorizontalPosition {
-  if (isHomeHorizontalPosition(index)) return HOME_HORIZONTAL_INDEX;
-  return wrapHorizontalIndex(index);
-}
-
-export function clampHorizontalIndex(index: number | null | undefined): HorizontalPosition {
-  return normalizeHorizontalPosition(index);
-}
-
-export function stepHorizontalPosition(current: HorizontalPosition, step: 1 | -1): number {
-  if (isHomeHorizontalPosition(current)) {
-    // Da HOME: swipe LEFT (+1) entra in Marketplace Interno (5); swipe RIGHT (-1) entra in Chat & Videochat (4)
-    return step > 0 ? 5 : 4;
-  }
-  return wrapHorizontalIndex(current + step);
+export function clampHorizontalIndex(index: number): number {
+  if (!Number.isFinite(index)) return HOME_HORIZONTAL_INDEX;
+  return Math.max(0, Math.min(HORIZONTAL_PAGES.length - 1, Math.round(index)));
 }
 
 export function clampVerticalLevel(level: number): VerticalGlobeLevel {
@@ -108,12 +83,7 @@ export function clampVerticalLevel(level: number): VerticalGlobeLevel {
 }
 
 export function getHorizontalPage(index: number): HorizontalPageDef {
-  return HORIZONTAL_PAGES[wrapHorizontalIndex(index)] || HORIZONTAL_PAGES[0];
-}
-
-export function getHorizontalPageOrNull(index: HorizontalPosition): HorizontalPageDef | null {
-  if (isHomeHorizontalPosition(index)) return null;
-  return getHorizontalPage(index);
+  return HORIZONTAL_PAGES[clampHorizontalIndex(index)] || HORIZONTAL_PAGES[HOME_HORIZONTAL_INDEX];
 }
 
 export function getVerticalLevelDef(level: VerticalGlobeLevel): VerticalLevelDef {
@@ -146,7 +116,6 @@ export function resolveSatelliteToInvertedT(rawIdOrChannel: string | null | unde
     case 'DEFIANCE_PULSE_SAT':
     case 'DEFIANCE_PULSE':
     case 'DEFIANCE':
-    case 'PULSE':
     case 'VIDEO_CREATOR':
       return {
         horizontalIndex: 3,
@@ -188,17 +157,9 @@ export function resolveSatelliteToInvertedT(rawIdOrChannel: string | null | unde
     case 'LAVORO':
     case 'BARATTO':
       return {
-        horizontalIndex: 5,
+        horizontalIndex: 6,
         satelliteChannel: key === 'LAVORO' ? 'LAVORO' : 'SUPERMARKET',
         subTab: key === 'LAVORO' ? 'LAVORO' : key === 'BARATTO' ? 'BARATTO' : 'CATALOGO',
-      };
-
-    case 'SUPPLY_COMPARE_SAT':
-    case 'SUPPLY_COMPARE':
-    case 'COMPARE':
-      return {
-        horizontalIndex: 6,
-        satelliteChannel: 'SUPPLY_COMPARE',
       };
 
     case 'EXTERNAL_MARKET_SAT':
@@ -292,64 +253,21 @@ export function resolveSafeGeoContext({
   };
 }
 
-export function detectBrowserCountry<
-  T extends { code?: string; timezone?: string }
->(countries: readonly T[]): T | null {
-  if (!Array.isArray(countries) || countries.length === 0 || typeof window === 'undefined') {
-    return null;
-  }
-
-  let tz = '';
-  try {
-    tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-  } catch {
-    tz = '';
-  }
-
-  if (tz) {
-    const exactTz = countries.find(
-      (c) => typeof c.timezone === 'string' && c.timezone.toLowerCase() === tz.toLowerCase()
-    );
-    if (exactTz) return exactTz;
-  }
-
-  const locales: string[] = [];
-  if (typeof navigator !== 'undefined') {
-    if (Array.isArray(navigator.languages)) locales.push(...navigator.languages);
-    if (typeof navigator.language === 'string') locales.push(navigator.language);
-  }
-
-  for (const loc of locales) {
-    const parts = String(loc || '').split(/[-_]/);
-    if (parts.length >= 2) {
-      const region = parts[parts.length - 1].toUpperCase();
-      if (region.length === 2) {
-        const byCode = countries.find((c) => (c.code || '').toUpperCase() === region);
-        if (byCode) return byCode;
-      }
-    }
-  }
-
-  if (locales.some((l) => /^it\b/i.test(l))) {
-    return countries.find((c) => (c.code || '').toUpperCase() === 'IT') || null;
-  }
-
-  return null;
-}
+export const SWIPE_THRESHOLD_PX = 48;
 
 export type SwipeAxisDirection = 'LEFT' | 'RIGHT' | 'UP' | 'DOWN' | null;
 
 export function classifySwipeDirection(
   dx: number,
   dy: number,
-  thresholdPx = 140
+  thresholdPx = SWIPE_THRESHOLD_PX
 ): SwipeAxisDirection {
   const absX = Math.abs(dx);
   const absY = Math.abs(dy);
   if (absX < thresholdPx && absY < thresholdPx) return null;
 
   if (absX >= absY * 1.25 && absX >= thresholdPx) {
-    // dx < 0 = dito verso sinistra => pagina successiva
+    // dx < 0 = dito verso sinistra => pagina successiva (destra)
     return dx < 0 ? 'LEFT' : 'RIGHT';
   }
   if (absY >= absX * 1.25 && absY >= thresholdPx) {
@@ -358,151 +276,3 @@ export function classifySwipeDirection(
   }
   return null;
 }
-
-export interface ViewportSwipeInput {
-  dx: number;
-  dy: number;
-  durationMs: number;
-  horizontalIndex: HorizontalPosition;
-  verticalLevel: VerticalGlobeLevel;
-  isGloboCanvas: boolean;
-  isUrbanoCanvas: boolean;
-  isOtherCanvas?: boolean;
-  hitEarth: boolean;
-  inVerticalEdgeBand: boolean;
-  isHorizontalScroller: boolean;
-  meteoOverlayOpen: boolean;
-  meteoScrollTop: number;
-}
-
-export interface ViewportSwipeDecision {
-  axis: 'HORIZONTAL' | 'VERTICAL' | null;
-  nextHorizontalIndex?: HorizontalPosition;
-  nextVerticalLevel?: VerticalGlobeLevel;
-  restoreGlobeCamera?: boolean;
-}
-
-export function resolveViewportSwipe(input: ViewportSwipeInput): ViewportSwipeDecision {
-  const {
-    dx,
-    dy,
-    durationMs,
-    horizontalIndex,
-    verticalLevel,
-    isGloboCanvas,
-    isUrbanoCanvas,
-    isOtherCanvas = false,
-    hitEarth,
-    inVerticalEdgeBand,
-    isHorizontalScroller,
-    meteoOverlayOpen,
-    meteoScrollTop,
-  } = input;
-
-  const absX = Math.abs(dx);
-  const absY = Math.abs(dy);
-  const isHome = isHomeHorizontalPosition(horizontalIndex);
-
-  if (isHome) {
-    // Livello +2 (Mappa 3D MapLibre): preserva il pan libero al centro, consente cambio livello dai bordi o swipe verticale deciso (>= 140px)
-    if (isUrbanoCanvas && verticalLevel === 2) {
-      if (inVerticalEdgeBand) {
-        const edgeDir = classifySwipeDirection(dx, dy, 140);
-        if (edgeDir === 'UP' || edgeDir === 'DOWN') {
-          const nextV = clampVerticalLevel(verticalLevel + (edgeDir === 'UP' ? 1 : -1));
-          if (nextV !== verticalLevel) {
-            return { axis: 'VERTICAL', nextVerticalLevel: nextV };
-          }
-        }
-        return { axis: null };
-      }
-      const isQuickVerticalFlick = absY >= 140 && absY >= absX * 2.1 && durationMs <= 450;
-      const isStrictFullVerticalSwipe = absY >= 220 && absY >= absX * 2.8;
-      if (isQuickVerticalFlick || isStrictFullVerticalSwipe) {
-        const nextV = clampVerticalLevel(verticalLevel + (dy < 0 ? 1 : -1));
-        if (nextV !== verticalLevel) {
-          return { axis: 'VERTICAL', nextVerticalLevel: nextV };
-        }
-      }
-      return { axis: null };
-    }
-
-    // Livelli Globo 3D (0: HOME, +1: GEOPOLITICO, +3: METEO Radar 3D senza pannello)
-    if (isGloboCanvas) {
-      if (!hitEarth) {
-        // Touch fuori dalla sfera terrestre (spazio aperto): swipe verticale e orizzontale diretti >= 140px
-        const spaceDir = classifySwipeDirection(dx, dy, 140);
-        if (spaceDir === 'UP' || spaceDir === 'DOWN') {
-          const nextV = clampVerticalLevel(verticalLevel + (spaceDir === 'UP' ? 1 : -1));
-          if (nextV !== verticalLevel) {
-            return {
-              axis: 'VERTICAL',
-              nextVerticalLevel: nextV,
-              restoreGlobeCamera: true,
-            };
-          }
-          return { axis: null };
-        }
-        if ((spaceDir === 'LEFT' || spaceDir === 'RIGHT') && !isHorizontalScroller) {
-          const nextH = stepHorizontalPosition(HOME_HORIZONTAL_INDEX, spaceDir === 'LEFT' ? 1 : -1);
-          return {
-            axis: 'HORIZONTAL',
-            nextHorizontalIndex: nextH,
-            restoreGlobeCamera: true,
-          };
-        }
-        return { axis: null };
-      }
-
-      // Touch direttamente sulla sfera terrestre:
-      // Drag orizzontali/diagonali ruotano il globo; swipe verticale deciso >= 140px cambia livello
-      if (absY >= 140 && absY >= absX * 1.55) {
-        const nextV = clampVerticalLevel(verticalLevel + (dy < 0 ? 1 : -1));
-        if (nextV !== verticalLevel) {
-          return {
-            axis: 'VERTICAL',
-            nextVerticalLevel: nextV,
-            restoreGlobeCamera: true,
-          };
-        }
-      }
-      return { axis: null };
-    }
-
-    // Superfici HOME non-canvas (es. Pannello Meteo Live, barra superiore Urbano3D)
-    const homeDir = classifySwipeDirection(dx, dy, 140);
-    if (homeDir === 'UP' || homeDir === 'DOWN') {
-      if (verticalLevel === 3 && meteoOverlayOpen && homeDir === 'DOWN' && meteoScrollTop > 4) {
-        return { axis: null };
-      }
-      const nextV = clampVerticalLevel(verticalLevel + (homeDir === 'UP' ? 1 : -1));
-      if (nextV !== verticalLevel) {
-        return {
-          axis: 'VERTICAL',
-          nextVerticalLevel: nextV,
-          restoreGlobeCamera: verticalLevel !== 2,
-        };
-      }
-      return { axis: null };
-    }
-    if ((homeDir === 'LEFT' || homeDir === 'RIGHT') && !isHorizontalScroller && !isOtherCanvas) {
-      const nextH = stepHorizontalPosition(HOME_HORIZONTAL_INDEX, homeDir === 'LEFT' ? 1 : -1);
-      return { axis: 'HORIZONTAL', nextHorizontalIndex: nextH };
-    }
-    return { axis: null };
-  }
-
-  // Pagine orizzontali laterali (0..10): rotazione circolare modulo 11 (>= 140px)
-  if (isGloboCanvas || isUrbanoCanvas || isOtherCanvas || isHorizontalScroller) {
-    return { axis: null };
-  }
-  const wingDir = classifySwipeDirection(dx, dy, 140);
-  if (wingDir === 'LEFT' || wingDir === 'RIGHT') {
-    const nextH = stepHorizontalPosition(horizontalIndex, wingDir === 'LEFT' ? 1 : -1);
-    if (nextH !== horizontalIndex) {
-      return { axis: 'HORIZONTAL', nextHorizontalIndex: nextH };
-    }
-  }
-  return { axis: null };
-}
-

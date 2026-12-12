@@ -143,17 +143,17 @@ describe('Allineamento definitivo HAVE2WANT: 11 Satelliti, Zero Commissioni, Lis
     expect(shipped?.trackingNumber).toBe('BRT123456');
   });
 
-  it('Listino pubblicità solo Cripto multi-durata/tipologia e filtro click sui Pin commercianti', () => {
-    expect(DEFAULT_LAUNCH_COEFFICIENT).toBe(0.2);
+  it('Listino pubblicità solo Pi Coin multi-durata/tipologia con sconto 50% e filtro click sui Pin commercianti', () => {
+    expect(DEFAULT_LAUNCH_COEFFICIENT).toBe(0.5);
     const weeklyIt = getCountryAdPricingByType('IT', 'EXTERNAL_GLOBE_PIN', 'WEEKLY');
     const dailyIt = getCountryAdPricingByType('IT', 'EXTERNAL_GLOBE_PIN', 'DAILY');
     const monthlyIt = getCountryAdPricingByType('IT', 'EXTERNAL_GLOBE_PIN', 'MONTHLY');
 
-    expect(weeklyIt.appliedCoefficient).toBe(0.2);
+    expect(weeklyIt.appliedCoefficient).toBe(0.5);
     expect(dailyIt.currentPricePi).toBeLessThanOrEqual(weeklyIt.currentPricePi);
     expect(monthlyIt.currentPricePi).toBeGreaterThan(weeklyIt.currentPricePi);
     expect(weeklyIt.supportedPaymentMethods).toEqual(
-      expect.arrayContaining(['PI_SDK', 'PI_AD_NETWORK', 'USDT_POLYGON', 'USDT_TRC20', 'PREPAID_CREDITS'])
+      expect.arrayContaining(['PI_SDK', 'PI_WALLET_NONCUSTODIAL', 'PI_AD_NETWORK'])
     );
 
     const updatedCoeff = setConfiguredLaunchCoefficient(0.35);

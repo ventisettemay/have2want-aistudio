@@ -14,7 +14,6 @@ interface VideoChatModalProps {
   otherUserName?: string;
   otherUserAvatar?: string;
   currentUserId?: string;
-  calleeUid?: string;
   iceServersOverride?: IceServerEntry[];
   embedded?: boolean;
 }
@@ -24,7 +23,6 @@ export function VideoChatModal({
   onClose,
   listingId = "h2w_call",
   otherUserName = "Fornitore Partner",
-  calleeUid,
   iceServersOverride,
   embedded = false,
 }: VideoChatModalProps) {
@@ -47,7 +45,6 @@ export function VideoChatModal({
   const localStreamRef = useRef<MediaStream | null>(null);
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const iceBufferRef = useRef<RTCIceCandidateInit[]>([]);
-  const processedSignalIdsRef = useRef<Set<string>>(new Set());
   const callRoomId = `call_${String(listingId || "h2w").replace(/[^a-zA-Z0-9_-]/g, "_")}`;
 
   useEffect(() => {
@@ -73,7 +70,6 @@ export function VideoChatModal({
     }
 
     let cancelled = false;
-    processedSignalIdsRef.current.clear();
     setConnectionState("awaiting_signaling");
     setIsMinimized(false);
     const pc = initializePeerConnection(iceServers);
@@ -84,34 +80,23 @@ export function VideoChatModal({
         if (cancelled || !peerRef.current) return;
         const myUid = auth.currentUser?.uid;
         if (!data || (myUid && data.senderUid === myUid)) return;
-        if (data.id) {
-          if (processedSignalIdsRef.current.has(data.id)) return;
-          processedSignalIdsRef.current.add(data.id);
-        }
         const conn = peerRef.current;
         try {
-          const offerDesc = data.offer || (data.type === "offer" ? data.payload : null);
-          const answerDesc = data.answer || (data.type === "answer" ? data.payload : null);
-          if (offerDesc && conn.signalingState === "stable" && !conn.currentRemoteDescription) {
-            await conn.setRemoteDescription(new RTCSessionDescription(offerDesc));
+          if (data.offer && conn.signalingState === "stable" && !conn.currentRemoteDescription) {
+            await conn.setRemoteDescription(new RTCSessionDescription(data.offer));
             const answer = await conn.createAnswer();
             await conn.setLocalDescription(answer);
-            await publishRtcSignalToCloud(
-              callRoomId,
-              { type: "answer", payload: { type: answer.type, sdp: answer.sdp } },
-              { calleeUid, listingId }
-            );
-          } else if (answerDesc && !conn.currentRemoteDescription) {
-            await conn.setRemoteDescription(new RTCSessionDescription(answerDesc));
+            await publishRtcSignalToCloud(callRoomId, {
+              answer: { type: answer.type, sdp: answer.sdp },
+            });
+          } else if (data.answer && !conn.currentRemoteDescription) {
+            await conn.setRemoteDescription(new RTCSessionDescription(data.answer));
           }
-          const candidateList = Array.isArray(data.candidates)
-            ? data.candidates
-            : data.type === "ice-candidate" && data.payload
-              ? [data.payload]
-              : [];
-          for (const c of candidateList) {
-            if (c && c.candidate) {
-              await conn.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+          if (Array.isArray(data.candidates)) {
+            for (const c of data.candidates) {
+              if (c && c.candidate) {
+                await conn.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+              }
             }
           }
         } catch (err) {
@@ -132,11 +117,9 @@ export function VideoChatModal({
           try {
             const offer = await pc.createOffer();
             await pc.setLocalDescription(offer);
-            const sigRes = await publishRtcSignalToCloud(
-              callRoomId,
-              { type: "offer", payload: { type: offer.type, sdp: offer.sdp } },
-              { calleeUid, listingId }
-            );
+            const sigRes = await publishRtcSignalToCloud(callRoomId, {
+              offer: { type: offer.type, sdp: offer.sdp },
+            });
             if (sigRes.ok && !cancelled) {
               setConnectionState("signaling_ready");
             }
@@ -152,7 +135,7 @@ export function VideoChatModal({
       unsubSignals();
       cleanup();
     };
-  }, [isOpen, callRoomId, calleeUid, listingId]);
+  }, [isOpen, callRoomId]);
 
   useEffect(() => {
     if (localVideoRef.current && localStream) {
@@ -192,13 +175,10 @@ export function VideoChatModal({
     const pc = new RTCPeerConnection({ iceServers: servers as RTCIceServer[] });
     pc.onicecandidate = (event) => {
       if (event.candidate) {
-        const candidateJson = event.candidate.toJSON();
-        iceBufferRef.current = [...iceBufferRef.current.slice(-12), candidateJson];
-        void publishRtcSignalToCloud(
-          callRoomId,
-          { type: "ice-candidate", payload: candidateJson },
-          { calleeUid, listingId }
-        );
+        iceBufferRef.current = [...iceBufferRef.current.slice(-12), event.candidate.toJSON()];
+        void publishRtcSignalToCloud(callRoomId, {
+          candidates: iceBufferRef.current,
+        });
       }
     };
     pc.ontrack = (event) => {

@@ -160,27 +160,6 @@ export function getAuditLog(limit = 100): AuditEntry[] {
 // ========== Autenticazione ==========
 
 export function authenticateRequest(req: Request): AdAuthResult {
-  // 0. Admin token dedicato per operazioni di piattaforma (AD_ADMIN_TOKEN)
-  const adminTokenHeader =
-    req.headers['x-ad-admin-token'] ||
-    req.headers['x-admin-token'] ||
-    req.headers['x-api-key'] ||
-    req.headers['pi-api-key'];
-  const expectedAdAdminToken = (process.env.AD_ADMIN_TOKEN || '').trim();
-  if (
-    adminTokenHeader &&
-    expectedAdAdminToken &&
-    expectedAdAdminToken !== 'PLACEHOLDER' &&
-    String(adminTokenHeader) === expectedAdAdminToken
-  ) {
-    return {
-      authenticated: true,
-      userId: 'platform_admin',
-      role: 'platform',
-      tokenType: 'api_key',
-    };
-  }
-
   // 1. Pi Network Bearer token (Authorization: Bearer <access_token>)
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {

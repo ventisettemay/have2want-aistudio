@@ -1,24 +1,20 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
   Sparkles,
   Music,
   Video,
   Megaphone,
+  Play,
+  Pause,
+  SkipForward,
+  Volume2,
   Plus,
   CheckCircle2,
   Upload,
   MapPin,
   Tv,
-  Heart,
-  MessageSquare,
-  Share2,
-  Globe2,
-  ExternalLink,
 } from 'lucide-react';
-import pulseCoverVideo from '@/assets/images/pulse_cover_video_1796828456084.jpg';
-import pulseCoverMusic from '@/assets/images/pulse_cover_music_1796828456345.jpg';
-import pulseCoverAudio from '@/assets/images/pulse_cover_audio_1796828457140.jpg';
 import { toast } from 'sonner';
 import {
   getCountryAdPricingByType,
@@ -30,27 +26,10 @@ import {
   resolveCreatorMediaSource,
   publishSyncMessage,
 } from '@/lib/freeServicesConfig';
-import {
-  publishDefiancePostToCloud,
-  subscribeToDefiancePosts,
-  toggleDefianceReactionInCloud,
-  addDefianceCommentToCloud,
-} from '@/lib/firestoreService';
-import { WORLD_COUNTRIES } from '@/lib/worldAtlas';
-import {
-  MediaLengthTier,
-  DisappearingAdPayload,
-  computeMediaBannerSchedule,
-  buildRotatingAdPayload,
-  triggerNativePiAdIfAvailable,
-} from '@/lib/h2wAdSchema';
-import { DisappearingAdBanner, useCommandAdPair } from './DisappearingAdBanner';
 import VideoBannerAndPin from './VideoBannerAndPin';
 import TextTailsBackdrop from './TextTailsBackdrop';
 
 export type CreatorPlacementTarget = 'PIN' | 'BANNER' | 'CREATOR_SPACE';
-export type PulseMediaKind = 'VIDEO' | 'MUSIC_VIDEO' | 'AUDIO';
-export type PulseSourceOrigin = 'INTERNAL_USER' | 'EXTERNAL_ARTIST';
 
 interface DefiancePulseHubProps {
   isOpen: boolean;
@@ -74,119 +53,101 @@ interface DefiancePulseHubProps {
   embedded?: boolean;
 }
 
-type PulseSection = 'VIDEO' | 'MUSICA' | 'CREATOR' | 'PROMOZIONE';
+type PulseSection = 'CREATOR' | 'MUSICA' | 'VIDEO' | 'PROMOZIONE';
 
-interface VideoCommentItem {
+interface MusicTrack {
   id: string;
-  author: string;
-  text: string;
-  timestampLabel: string;
+  title: string;
+  artist: string;
+  genre: string;
+  baseFreq: number;
+  chordFreqs: number[];
+  durationSec: number;
+  isPromoSlot?: boolean;
+  audioUrl?: string;
 }
 
-interface UnifiedPulseMediaItem {
+interface VideoReelItem {
   id: string;
   title: string;
   creator: string;
-  mediaKind: PulseMediaKind;
   category: string;
-  countryCode: string;
-  sourceOrigin: PulseSourceOrigin;
-  durationTier: MediaLengthTier;
+  accentHex: string;
   durationSec: number;
   description: string;
-  mediaUrl?: string;
-  posterUrl?: string;
+  videoUrl?: string;
   placement?: CreatorPlacementTarget;
-  featured?: boolean;
-  likes: number;
-  comments: VideoCommentItem[];
 }
 
-const PULSE_STORAGE_KEY = 'h2w_pulse_media_v1';
-
-const getDefaultCoverForKind = (kind: PulseMediaKind): string => {
-  if (kind === 'MUSIC_VIDEO') return pulseCoverMusic;
-  if (kind === 'AUDIO') return pulseCoverAudio;
-  return pulseCoverVideo;
-};
-
-const INITIAL_MEDIA_ITEMS: UnifiedPulseMediaItem[] = [
+const INITIAL_MUSIC_TRACKS: MusicTrack[] = [
   {
-    id: 'vid_1',
-    title: 'Bottega & Scambio P2P',
-    creator: '@bottega_storica',
-    mediaKind: 'VIDEO',
-    category: 'Video',
-    countryCode: 'IT',
-    sourceOrigin: 'INTERNAL_USER',
-    durationTier: 'SHORT',
-    durationSec: 45,
-    description: 'Canale video creator e vetrine locali.',
-    posterUrl: pulseCoverVideo,
-    placement: 'CREATOR_SPACE',
-    featured: true,
-    likes: 42,
-    comments: [
-      { id: 'c_1', author: '@falegname_p2p', text: 'Ottima iniziativa locale.', timestampLabel: 'Oggi' },
-    ],
-  },
-  {
-    id: 'mv_1',
-    title: 'Showcase Video Musicale Live',
-    creator: '@defiance_sound',
-    mediaKind: 'MUSIC_VIDEO',
-    category: 'Video Musicale',
-    countryCode: 'GLOBAL',
-    sourceOrigin: 'EXTERNAL_ARTIST',
-    durationTier: 'LONG',
+    id: 'trk_1',
+    title: 'Orbital Meridian 432',
+    artist: 'Studio Pulse Collective',
+    genre: 'Ambient Synth',
+    baseFreq: 216,
+    chordFreqs: [216, 270, 324],
     durationSec: 185,
-    description: 'Sezione MP4 & video musicali indipendenti.',
-    posterUrl: pulseCoverMusic,
-    placement: 'BANNER',
-    featured: true,
-    likes: 31,
-    comments: [],
   },
   {
-    id: 'aud_1',
-    title: 'Rotazione Audio & Podcast',
-    creator: '@atelier_sonoro',
-    mediaKind: 'AUDIO',
-    category: 'Musica',
-    countryCode: 'IT',
-    sourceOrigin: 'INTERNAL_USER',
-    durationTier: 'LONG',
+    id: 'trk_2',
+    title: 'Pioneer Horizon',
+    artist: 'Territorio Wave',
+    genre: 'Electronic Chill',
+    baseFreq: 261.63,
+    chordFreqs: [261.63, 329.63, 392.0],
+    durationSec: 210,
+    isPromoSlot: true,
+  },
+  {
+    id: 'trk_3',
+    title: 'Solstice Drift',
+    artist: 'Atelier Sonoro',
+    genre: 'Lo-Fi Beats',
+    baseFreq: 196.0,
+    chordFreqs: [196.0, 246.94, 293.66],
     durationSec: 164,
-    description: 'Inserisci un URL diretto o file audio per ascoltare.',
-    posterUrl: pulseCoverAudio,
-    placement: 'CREATOR_SPACE',
-    featured: false,
-    likes: 19,
-    comments: [],
   },
 ];
 
-function loadSavedMediaItems(): UnifiedPulseMediaItem[] {
-  if (typeof localStorage === 'undefined') return INITIAL_MEDIA_ITEMS;
-  try {
-    const raw = localStorage.getItem(PULSE_STORAGE_KEY);
-    if (!raw) return INITIAL_MEDIA_ITEMS;
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) return INITIAL_MEDIA_ITEMS;
-    const valid = parsed.filter(
-      (item: any) => item && typeof item.id === 'string' && typeof item.title === 'string'
-    );
-    return valid.length > 0 ? valid : INITIAL_MEDIA_ITEMS;
-  } catch {
-    return INITIAL_MEDIA_ITEMS;
-  }
-}
+const INITIAL_VIDEO_REELS: VideoReelItem[] = [
+  {
+    id: 'vid_1',
+    title: 'Artigiani del Legno & Rigenerazione',
+    creator: '@bottega_storica',
+    category: 'Creator Territoriale',
+    accentHex: '#00ff66',
+    durationSec: 45,
+    description: 'Mini-documentario sul restauro e lo scambio locale a filiera zero.',
+    placement: 'CREATOR_SPACE',
+  },
+  {
+    id: 'vid_2',
+    title: 'Sessione Live Synth & Percussioni',
+    creator: '@defiance_sound',
+    category: 'Musica & Showcase',
+    accentHex: '#f43f5e',
+    durationSec: 60,
+    description: 'Rotazione promozionale interna per artisti indipendenti.',
+    placement: 'BANNER',
+  },
+  {
+    id: 'vid_3',
+    title: 'Tour Urbano 3D & Vetrine Locali',
+    creator: '@urban_pulse',
+    category: 'Promozione Attività',
+    accentHex: '#38bdf8',
+    durationSec: 38,
+    description: 'Presentazione interattiva di botteghe e mercati rionali.',
+    placement: 'PIN',
+  },
+];
 
 export default function DefiancePulseHub({
   isOpen,
   onClose,
   currentCountryCode = 'IT',
-  initialSection = 'VIDEO',
+  initialSection = 'CREATOR',
   externalCreatorVideos = [],
   onOpenVideoCreator,
   onPublishCreatorPromo,
@@ -194,136 +155,119 @@ export default function DefiancePulseHub({
 }: DefiancePulseHubProps) {
   const [section, setSection] = useState<PulseSection>(initialSection);
 
-  // Feed unificato Video, Video Musicali & Musica
-  const [mediaItems, setMediaItems] = useState<UnifiedPulseMediaItem[]>(loadSavedMediaItems);
-  const [activeMediaId, setActiveMediaId] = useState<string>(() => loadSavedMediaItems()[0]?.id || 'vid_1');
-  const [mediaKindFilter, setMediaKindFilter] = useState<'ALL' | PulseMediaKind>('ALL');
-  const [countryFilter, setCountryFilter] = useState<string>('ALL');
-  const [selectedCreatorFilter, setSelectedCreatorFilter] = useState<string>('ALL');
-
-  const [likedIds, setLikedIds] = useState<Record<string, boolean>>({});
-  const [showCommentsDrawer, setShowCommentsDrawer] = useState(false);
-  const [showCountryOverlaySelect, setShowCountryOverlaySelect] = useState(false);
-  const [commentDraft, setCommentDraft] = useState('');
-
-  // Banner pubblicitario a scomparsa durante riproduzione media (1 breve / 2 lungo)
-  const [playerOverlayAd, setPlayerOverlayAd] = useState<DisappearingAdPayload | null>(null);
-  const firedMediaSlotsRef = useRef<Record<string, Set<number>>>({});
-
-  // Schema 1+1 per comandi pubblicazione (LOAD al cambio/apertura form + PUBLISH su invio)
-  const {
-    activeAd: commandAd,
-    triggerLoadAd,
-    triggerPublishAd,
-    clearAd: clearCommandAd,
-  } = useCommandAdPair('Pubblicazione Media Pulse');
-
-  // Form inserimento unificato (Video, Video Musicali, Musica — 195 paesi, URL o file locale)
-  const [newTitle, setNewTitle] = useState('');
-  const [newArtistHandle, setNewArtistHandle] = useState('');
-  const [newMediaKind, setNewMediaKind] = useState<PulseMediaKind>('VIDEO');
-  const [newCountryCode, setNewCountryCode] = useState<string>(currentCountryCode || 'GLOBAL');
-  const [newSourceOrigin, setNewSourceOrigin] = useState<PulseSourceOrigin>('INTERNAL_USER');
-  const [newDurationTier, setNewDurationTier] = useState<MediaLengthTier>('SHORT');
+  // 1. CREATOR STATE (Self-promotion file upload + remote URL + placement PIN / BANNER / CREATOR_SPACE)
+  const [creatorPosts, setCreatorPosts] = useState<
+    Array<{
+      id: string;
+      author: string;
+      title: string;
+      tag: string;
+      likes: number;
+      mediaUrl?: string;
+      placement?: CreatorPlacementTarget;
+    }>
+  >([
+    {
+      id: 'cp_1',
+      author: '@atelier_nord',
+      title: 'Guida fotografica al baratto di attrezzatura',
+      tag: 'Creator Locale',
+      likes: 24,
+      placement: 'CREATOR_SPACE',
+    },
+    {
+      id: 'cp_2',
+      author: '@suono_libero',
+      title: 'Anteprima EP digitale con distribuzione diretta Pi',
+      tag: 'Musica Indipendente',
+      likes: 18,
+      placement: 'BANNER',
+    },
+  ]);
+  const [newPostTitle, setNewPostTitle] = useState('');
+  const [newPostTag, setNewPostTag] = useState('Creator Locale');
   const [remoteMediaUrl, setRemoteMediaUrl] = useState('');
-  const [remotePosterUrl, setRemotePosterUrl] = useState('');
   const [localMediaFile, setLocalMediaFile] = useState<File | null>(null);
   const [placementTarget, setPlacementTarget] = useState<CreatorPlacementTarget>('CREATOR_SPACE');
   const createdObjectUrlsRef = useRef<string[]>([]);
 
-  // Promozione Creator
-  const [promoDuration, setPromoDuration] = useState<AdDurationTier>('WEEKLY');
-  const [launchCoeff, setLaunchCoeff] = useState<number>(() => getConfiguredLaunchCoefficient());
+  // 2. MUSICA STATE (Web Audio API real synth playback)
+  const [tracks, setTracks] = useState<MusicTrack[]>(INITIAL_MUSIC_TRACKS);
+  const [activeTrackIdx, setActiveTrackIdx] = useState(0);
+  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [audioProgressSec, setAudioProgressSec] = useState(0);
+  const [volume, setVolume] = useState(0.35);
+  const [newTrackTitle, setNewTrackTitle] = useState('');
+  const [newTrackArtist, setNewTrackArtist] = useState('');
+
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const gainNodeRef = useRef<GainNode | null>(null);
+  const oscNodesRef = useRef<OscillatorNode[]>([]);
+
+  // 3. VIDEO STATE (Interactive Canvas reel renderer + real VideoBannerAndPin for creator videos)
+  const [videoReels, setVideoReels] = useState<VideoReelItem[]>(INITIAL_VIDEO_REELS);
+  const [activeVideoIdx, setActiveVideoIdx] = useState(0);
+  const [isPlayingVideo, setIsPlayingVideo] = useState(false);
+  const videoCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    if (isOpen || embedded) {
+    if (isOpen) {
       setSection(initialSection);
     }
-  }, [isOpen, embedded, initialSection]);
+  }, [isOpen, initialSection]);
 
-  // Persistenza locale sicura (esclude ObjectURL blob temporanei)
-  useEffect(() => {
-    if (typeof localStorage === 'undefined') return;
-    try {
-      const serializable = mediaItems.map((item) => ({
-        ...item,
-        mediaUrl: item.mediaUrl?.startsWith('blob:') ? undefined : item.mediaUrl,
-      }));
-      localStorage.setItem(PULSE_STORAGE_KEY, JSON.stringify(serializable));
-    } catch {
-      // ignore storage quota errors
-    }
-  }, [mediaItems]);
-
-  // Sync Firestore Defiance Posts
-  useEffect(() => {
-    if (!isOpen && !embedded) return;
-    const unsub = subscribeToDefiancePosts((cloudPosts) => {
-      if (!cloudPosts || cloudPosts.length === 0) return;
-      setMediaItems((prev) => {
-        const localOnly = prev.filter((item) => !cloudPosts.some((cp) => cp.id === item.id));
-        const mapped: UnifiedPulseMediaItem[] = cloudPosts.map((cp) => {
-          const tagLower = (cp.tag || '').toLowerCase();
-          const kind: PulseMediaKind = tagLower.includes('audio') || tagLower.includes('musica')
-            ? tagLower.includes('video')
-              ? 'MUSIC_VIDEO'
-              : 'AUDIO'
-            : 'VIDEO';
-          return {
-            id: cp.id,
-            title: cp.title,
-            creator: cp.authorHandle || '@pioneer_creator',
-            mediaKind: kind,
-            category: cp.tag || 'Video',
-            countryCode: 'GLOBAL',
-            sourceOrigin: 'INTERNAL_USER',
-            durationTier: 'SHORT',
-            durationSec: 60,
-            description: cp.description || 'Pubblicato su Defiance Pulse',
-            mediaUrl: cp.mediaUrl || undefined,
-            placement: cp.placement || 'CREATOR_SPACE',
-            featured: true,
-            likes: Number(cp.likesCount || 1),
-            comments: [],
-          };
-        });
-        return [...mapped, ...localOnly];
-      });
-    });
-    return () => unsub();
-  }, [isOpen, embedded]);
-
-  // Video provenienti da VideoCreator esterno
   useEffect(() => {
     if (!externalCreatorVideos || externalCreatorVideos.length === 0) return;
-    setMediaItems((prev) => {
+    setVideoReels((prev) => {
       const existingIds = new Set(prev.map((v) => v.id));
-      const additions: UnifiedPulseMediaItem[] = externalCreatorVideos
+      const newOnes: VideoReelItem[] = externalCreatorVideos
         .filter((v) => !existingIds.has(v.id))
         .map((v) => ({
           id: v.id,
           title: v.title || 'Nuovo Video Creator',
           creator: v.creator || '@creator_defiance',
-          mediaKind: 'VIDEO',
-          category: v.category || 'Video',
-          countryCode: currentCountryCode || 'GLOBAL',
-          sourceOrigin: 'INTERNAL_USER',
-          durationTier: 'SHORT',
+          category: v.category || 'Video Creator & Musica',
+          accentHex: '#ec4899',
           durationSec: 30,
-          description: 'Creato con Video Creator H2W',
-          mediaUrl: v.mediaUrl,
+          description: 'Pubblicato su Defiance Pulse da VideoCreator HD',
+          videoUrl: v.mediaUrl,
           placement: 'CREATOR_SPACE',
-          featured: true,
-          likes: 1,
-          comments: [],
         }));
-      if (additions.length > 0) {
-        setActiveMediaId(additions[0].id);
-        return [...additions, ...prev];
-      }
-      return prev;
+      return newOnes.length > 0 ? [...newOnes, ...prev] : prev;
     });
-  }, [externalCreatorVideos, currentCountryCode]);
+  }, [externalCreatorVideos]);
+
+  // 4. PROMOZIONE STATE
+  const [promoDuration, setPromoDuration] = useState<AdDurationTier>('WEEKLY');
+  const [launchCoeff, setLaunchCoeff] = useState<number>(() => getConfiguredLaunchCoefficient());
+
+  const stopAudioEngine = () => {
+    oscNodesRef.current.forEach((osc) => {
+      try {
+        osc.stop();
+        osc.disconnect();
+      } catch {
+        // ignore already stopped
+      }
+    });
+    oscNodesRef.current = [];
+    if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+      audioCtxRef.current.close().catch(() => {});
+    }
+    audioCtxRef.current = null;
+    gainNodeRef.current = null;
+    setIsPlayingAudio(false);
+  };
+
+  useEffect(() => {
+    if (!isOpen) {
+      stopAudioEngine();
+      setIsPlayingVideo(false);
+    }
+    return () => {
+      stopAudioEngine();
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     return () => {
@@ -331,240 +275,228 @@ export default function DefiancePulseHub({
         try {
           URL.revokeObjectURL(url);
         } catch {
-          // ignore
+          // ignore revoke failures
         }
       });
       createdObjectUrlsRef.current = [];
     };
   }, []);
 
-  // Quando l'utente entra in CREATOR o apre il form musica: trigger fase 1 (LOAD) dello schema 1+1
-  const handleSelectSection = useCallback(
-    (next: PulseSection) => {
-      setSection(next);
-      if (next === 'CREATOR') {
-        triggerLoadAd();
-      }
-      if (next === 'MUSICA') {
-        setMediaKindFilter('AUDIO');
-      } else if (next === 'VIDEO' && mediaKindFilter === 'AUDIO') {
-        setMediaKindFilter('ALL');
-      }
-    },
-    [mediaKindFilter, triggerLoadAd]
-  );
-
-  // Gestione trigger banner a scomparsa 1 (breve) o 2 (lungo) durante riproduzione media
-  const handlePlayerTimeUpdate = useCallback(
-    (item: UnifiedPulseMediaItem, currentSec: number, rawDurationSec: number) => {
-      const effectiveDuration =
-        Number.isFinite(rawDurationSec) && rawDurationSec > 5 ? rawDurationSec : item.durationSec;
-      const schedule = computeMediaBannerSchedule(effectiveDuration, item.durationTier);
-      if (!firedMediaSlotsRef.current[item.id]) {
-        firedMediaSlotsRef.current[item.id] = new Set();
-      }
-      const fired = firedMediaSlotsRef.current[item.id];
-      for (const slot of schedule) {
-        if (currentSec >= slot.triggerAtSec && !fired.has(slot.slotIndex)) {
-          fired.add(slot.slotIndex);
-          const payload = buildRotatingAdPayload({ slotIndex: slot.slotIndex });
-          setPlayerOverlayAd(payload);
-          void triggerNativePiAdIfAvailable('interstitial');
-          break;
-        }
-      }
-    },
-    []
-  );
-
-  const handlePlayerPlayStart = useCallback((item: UnifiedPulseMediaItem) => {
-    if (!item.mediaUrl) return;
-    const resolved = resolveCreatorMediaSource(item.mediaUrl);
-    if (resolved?.isEmbed || resolved?.kind === 'external_url') {
-      // Per iframe/embed senza timeupdate HTML5 attiva subito il primo banner a scomparsa
-      if (!firedMediaSlotsRef.current[item.id]) {
-        firedMediaSlotsRef.current[item.id] = new Set();
-      }
-      const fired = firedMediaSlotsRef.current[item.id];
-      if (!fired.has(1)) {
-        fired.add(1);
-        setPlayerOverlayAd(buildRotatingAdPayload({ slotIndex: 1 }));
-        void triggerNativePiAdIfAvailable('interstitial');
-      }
+  useEffect(() => {
+    if (gainNodeRef.current) {
+      gainNodeRef.current.gain.value = volume * 0.12;
     }
-  }, []);
+  }, [volume]);
+
+  useEffect(() => {
+    if (!isPlayingAudio) return;
+    const timer = setInterval(() => {
+      setAudioProgressSec((prev) => {
+        const limit = tracks[activeTrackIdx]?.durationSec || 180;
+        if (prev + 1 >= limit) return 0;
+        return prev + 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isPlayingAudio, activeTrackIdx, tracks]);
+
+  // Procedural animated showcase reel canvas
+  useEffect(() => {
+    if (!isOpen || section !== 'VIDEO') return;
+    const canvas = videoCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let rafId = 0;
+    let phase = 0;
+    const activeReel = videoReels[activeVideoIdx] || videoReels[0];
+
+    const drawFrame = () => {
+      if (isPlayingVideo) phase += 0.035;
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.fillStyle = '#06080f';
+      ctx.fillRect(0, 0, w, h);
+
+      // Dynamic spectrum waves
+      for (let i = 0; i < 16; i++) {
+        const yBase = h * 0.35 + i * 10;
+        ctx.beginPath();
+        ctx.strokeStyle = activeReel.accentHex;
+        ctx.globalAlpha = 0.18 + (i % 3) * 0.1;
+        ctx.lineWidth = 2;
+        for (let x = 0; x <= w; x += 14) {
+          const amp = isPlayingVideo ? 18 : 6;
+          const y = yBase + Math.sin(x * 0.018 + phase + i * 0.4) * amp;
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillRect(16, h - 72, w - 32, 56);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText(activeReel.title, 28, h - 46);
+      ctx.fillStyle = activeReel.accentHex;
+      ctx.font = '12px monospace';
+      ctx.fillText(
+        `${activeReel.creator} • ${isPlayingVideo ? 'IN RIPRODUZIONE' : 'PAUSA'}`,
+        28,
+        h - 26
+      );
+
+      rafId = requestAnimationFrame(drawFrame);
+    };
+
+    drawFrame();
+    return () => cancelAnimationFrame(rafId);
+  }, [isOpen, embedded, section, isPlayingVideo, activeVideoIdx, videoReels]);
 
   if (!isOpen && !embedded) return null;
 
-  const filteredMedia = mediaItems.filter((item) => {
-    if (section === 'MUSICA' && item.mediaKind === 'VIDEO' && mediaKindFilter === 'ALL') {
-      // Nella scheda Musica priorità a Musica e Video Musicali
-      return true;
-    }
-    if (mediaKindFilter !== 'ALL' && item.mediaKind !== mediaKindFilter) return false;
-    if (countryFilter !== 'ALL' && item.countryCode !== countryFilter) return false;
-    if (selectedCreatorFilter === 'FEATURED' && !item.featured) return false;
-    if (
-      selectedCreatorFilter !== 'ALL' &&
-      selectedCreatorFilter !== 'FEATURED' &&
-      item.creator !== selectedCreatorFilter
-    ) {
-      return false;
-    }
-    return true;
-  });
+  const currentTrack = tracks[activeTrackIdx] || tracks[0];
+  const currentVideo = videoReels[activeVideoIdx] || videoReels[0];
 
-  const activeMedia =
-    filteredMedia.find((m) => m.id === activeMediaId) ||
-    filteredMedia[0] ||
-    mediaItems[0];
-
-  const featuredCreators = Array.from(new Set(mediaItems.map((m) => m.creator)));
-  const activeCountryCodes = Array.from(new Set(mediaItems.map((m) => m.countryCode)));
-
-  const handleToggleLike = (id: string) => {
-    const alreadyLiked = Boolean(likedIds[id]);
-    setLikedIds((prev) => ({ ...prev, [id]: !alreadyLiked }));
-    setMediaItems((prev) =>
-      prev.map((m) =>
-        m.id === id ? { ...m, likes: Math.max(0, m.likes + (alreadyLiked ? -1 : 1)) } : m
-      )
-    );
-    void toggleDefianceReactionInCloud(id).catch(() => {});
-  };
-
-  const handleAddComment = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = commentDraft.trim();
-    if (!cleaned || !activeMedia) return;
-    const newComment: VideoCommentItem = {
-      id: `cmt_${Date.now()}`,
-      author: '@pioneer_viewer',
-      text: cleaned,
-      timestampLabel: 'Ora',
-    };
-    setMediaItems((prev) =>
-      prev.map((m) =>
-        m.id === activeMedia.id ? { ...m, comments: [newComment, ...m.comments] } : m
-      )
-    );
-    setCommentDraft('');
-    void addDefianceCommentToCloud(activeMedia.id, cleaned, '@pioneer_viewer').catch(() => {});
-    toast.success('Commento pubblicato');
-  };
-
-  const handleShareMedia = async (item: UnifiedPulseMediaItem) => {
-    const shareText = `${item.title} (${item.creator}) su Have2Want Defiance Pulse`;
-    try {
-      if (typeof navigator !== 'undefined' && typeof (navigator as any).share === 'function') {
-        await (navigator as any).share({
-          title: item.title,
-          text: shareText,
-          url: item.mediaUrl || window.location.href,
-        });
-        toast.success('Contenuto condiviso');
-        return;
-      }
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(item.mediaUrl || shareText);
-        toast.success('Link copiato negli appunti');
-        return;
-      }
-    } catch {
-      // ignore cancel
-    }
-    toast.info(shareText);
-  };
-
-  const handlePublishUnifiedMedia = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTitle.trim()) return;
-
-    const resolved = resolveCreatorMediaSource(localMediaFile || remoteMediaUrl);
-    if (!resolved) {
-      toast.error('Inserisci un URL valido (http/https) o carica un file Video/Audio');
+  const startTrackPlayback = (track: MusicTrack) => {
+    stopAudioEngine();
+    if (typeof window === 'undefined') return;
+    const AudioCtx =
+      window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) {
+      toast.error('Web Audio API non supportata su questo browser');
       return;
     }
+    try {
+      const ctx = new AudioCtx();
+      const masterGain = ctx.createGain();
+      masterGain.gain.value = volume * 0.12;
+      masterGain.connect(ctx.destination);
 
-    if (resolved.kind === 'object_url') {
-      createdObjectUrlsRef.current.push(resolved.url);
+      const createdOscs: OscillatorNode[] = [];
+      track.chordFreqs.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        osc.type = idx === 0 ? 'sine' : idx === 1 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq, ctx.currentTime);
+        osc.connect(masterGain);
+        osc.start();
+        createdOscs.push(osc);
+      });
+
+      audioCtxRef.current = ctx;
+      gainNodeRef.current = masterGain;
+      oscNodesRef.current = createdOscs;
+      setAudioProgressSec(0);
+      setIsPlayingAudio(true);
+    } catch {
+      toast.error('Impossibile avviare la riproduzione audio');
+    }
+  };
+
+  const handleToggleAudio = () => {
+    if (isPlayingAudio) {
+      stopAudioEngine();
+    } else {
+      startTrackPlayback(currentTrack);
+    }
+  };
+
+  const handleNextTrack = () => {
+    const nextIdx = (activeTrackIdx + 1) % tracks.length;
+    setActiveTrackIdx(nextIdx);
+    if (isPlayingAudio) {
+      startTrackPlayback(tracks[nextIdx]);
+    } else {
+      setAudioProgressSec(0);
+    }
+  };
+
+  const handlePublishCreatorPost = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPostTitle.trim()) return;
+
+    const resolved = resolveCreatorMediaSource(localMediaFile || remoteMediaUrl);
+    const mediaUrl = resolved?.url || '';
+    if (resolved?.kind === 'object_url' && mediaUrl) {
+      createdObjectUrlsRef.current.push(mediaUrl);
     }
 
-    const inferredKind: PulseMediaKind =
-      resolved.mediaType === 'audio' ? 'AUDIO' : newMediaKind;
-    const categoryLabel =
-      inferredKind === 'AUDIO'
-        ? 'Musica'
-        : inferredKind === 'MUSIC_VIDEO'
-        ? 'Video Musicale'
-        : 'Video';
-    const creatorHandle = newArtistHandle.trim()
-      ? newArtistHandle.trim().startsWith('@')
-        ? newArtistHandle.trim()
-        : `@${newArtistHandle.trim()}`
-      : '@pioneer_creator';
+    const postId = `cp_${Date.now()}`;
+    setCreatorPosts((prev) => [
+      {
+        id: postId,
+        author: '@pioneer_creator',
+        title: newPostTitle.trim(),
+        tag: newPostTag,
+        likes: 1,
+        mediaUrl: mediaUrl || undefined,
+        placement: placementTarget,
+      },
+      ...prev,
+    ]);
 
-    const newItemId = `pulse_${Date.now()}`;
-    const newItem: UnifiedPulseMediaItem = {
-      id: newItemId,
-      title: newTitle.trim(),
-      creator: creatorHandle,
-      mediaKind: inferredKind,
-      category: categoryLabel,
-      countryCode: newCountryCode || 'GLOBAL',
-      sourceOrigin: newSourceOrigin,
-      durationTier: newDurationTier,
-      durationSec: newDurationTier === 'LONG' ? 180 : 45,
-      description: `${newCountryCode} · ${placementTarget}`,
-      mediaUrl: resolved.url,
-      posterUrl: remotePosterUrl.trim() || undefined,
-      placement: placementTarget,
-      featured: true,
-      likes: 1,
-      comments: [],
-    };
-
-    setMediaItems((prev) => [newItem, ...prev]);
-    setActiveMediaId(newItemId);
-    setMediaKindFilter('ALL');
-
-    // Schema 1+1: fase 2 (PUBLISH) banner a scomparsa
-    triggerPublishAd();
-
-    void publishDefiancePostToCloud({
-      id: newItemId,
-      title: newItem.title,
-      kind: 'reel',
-      authorHandle: creatorHandle,
-      tag: categoryLabel,
-      description: newItem.description,
-      mediaUrl: resolved.url.startsWith('blob:') ? '' : resolved.url,
-      placement: placementTarget,
-    }).catch(() => {});
+    if (mediaUrl) {
+      const reelId = `vid_${Date.now()}`;
+      setVideoReels((prev) => [
+        {
+          id: reelId,
+          title: newPostTitle.trim(),
+          creator: '@pioneer_creator',
+          category: newPostTag,
+          accentHex: '#f43f5e',
+          durationSec: 60,
+          description: `Destinazione: ${placementTarget}`,
+          videoUrl: mediaUrl,
+          placement: placementTarget,
+        },
+        ...prev,
+      ]);
+      setActiveVideoIdx(0);
+    }
 
     publishSyncMessage('CREATOR_PROMO_PUBLISHED', {
-      id: newItemId,
-      title: newItem.title,
-      mediaUrl: resolved.url,
+      id: postId,
+      title: newPostTitle.trim(),
+      mediaUrl,
       placement: placementTarget,
     });
 
     if (onPublishCreatorPromo) {
       onPublishCreatorPromo({
-        id: newItemId,
-        title: newItem.title,
-        mediaUrl: resolved.url,
+        id: postId,
+        title: newPostTitle.trim(),
+        mediaUrl,
         placement: placementTarget,
       });
     }
 
-    setNewTitle('');
-    setNewArtistHandle('');
+    setNewPostTitle('');
     setRemoteMediaUrl('');
-    setRemotePosterUrl('');
     setLocalMediaFile(null);
-    setSection(inferredKind === 'AUDIO' ? 'MUSICA' : 'VIDEO');
-    toast.success(`"${newItem.title}" pubblicato in Defiance Pulse`);
+    toast.success(`Contenuto Creator pubblicato in: ${placementTarget}`);
+  };
+
+  const handleAddTrack = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTrackTitle.trim()) return;
+    const added: MusicTrack = {
+      id: `trk_${Date.now()}`,
+      title: newTrackTitle.trim(),
+      artist: newTrackArtist.trim() || 'Artista Indipendente',
+      genre: 'Rotazione Pulse',
+      baseFreq: 246.94,
+      chordFreqs: [246.94, 311.13, 369.99],
+      durationSec: 180,
+      isPromoSlot: true,
+    };
+    setTracks((prev) => [added, ...prev]);
+    setActiveTrackIdx(0);
+    setNewTrackTitle('');
+    setNewTrackArtist('');
+    toast.success(`Brano "${added.title}" inserito nella rotazione musica`);
   };
 
   const promoPricing = getCountryAdPricingByType(
@@ -574,377 +506,133 @@ export default function DefiancePulseHub({
     launchCoeff
   );
 
-  const isPlayerSection = section === 'VIDEO' || section === 'MUSICA';
-
   return (
     <div
       className={
         embedded
-          ? 'w-full h-full flex flex-col bg-black text-white overflow-hidden relative'
-          : 'fixed inset-0 z-50 flex flex-col bg-black text-white overflow-hidden animate-in fade-in duration-200'
+          ? 'w-full h-full flex flex-col bg-zinc-950 text-white overflow-hidden'
+          : 'fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md animate-in fade-in duration-200'
       }
     >
-      <div className="relative w-full h-full bg-black flex flex-col overflow-hidden text-white">
-        <TextTailsBackdrop showLogo={false} className="absolute inset-0 opacity-10 pointer-events-none" />
-
-        {/* Barra superiore compatta semi-trasparente: DEFIANCE PULSE + Selettore + Controlli */}
-        <div className="relative z-30 px-3 sm:px-5 py-2.5 bg-black/90 backdrop-blur-md border-b border-zinc-900 flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="w-8 h-8 rounded-xl bg-rose-500/20 border border-rose-400/50 flex items-center justify-center text-rose-300">
-              <Video className="w-4 h-4" />
+      <div
+        className={
+          embedded
+            ? 'relative w-full h-full bg-zinc-950 flex flex-col overflow-hidden text-white'
+            : 'relative w-full max-w-4xl max-h-[92vh] bg-zinc-950 border border-rose-500/40 rounded-3xl overflow-hidden shadow-2xl flex flex-col text-white'
+        }
+      >
+        <TextTailsBackdrop showLogo={false} className="absolute inset-0 opacity-20" />
+        {/* Header */}
+        <div className="relative z-10 px-5 py-4 border-b border-zinc-800 bg-zinc-900/70 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-rose-500/20 border border-rose-400/50 flex items-center justify-center text-rose-300">
+              <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <div className="text-xs sm:text-sm font-black uppercase tracking-wider text-white">
-                DEFIANCE PULSE
+              <div className="text-[10px] font-black uppercase tracking-widest text-rose-400">
+                DEFIANCE PULSE HUB • MEDIA & CREATOR NETWORK
               </div>
+              <h2 className="text-base sm:text-lg font-black text-white">
+                Studio Creator, Musica, Video & Rotazione Promo
+              </h2>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {(
-              [
-                { id: 'ALL', label: 'Tutti' },
-                { id: 'VIDEO', label: 'Video' },
-                { id: 'MUSIC_VIDEO', label: 'Video Musicali' },
-                { id: 'AUDIO', label: 'Musica' },
-              ] as const
-            ).map((f) => {
-              const active = isPlayerSection && mediaKindFilter === f.id;
-              return (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => {
-                    setMediaKindFilter(f.id);
-                    handleSelectSection(f.id === 'AUDIO' ? 'MUSICA' : 'VIDEO');
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-black whitespace-nowrap cursor-pointer border transition-colors ${
-                    active
-                      ? 'bg-[#00ff66] text-black border-[#00ff66]'
-                      : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:text-white'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              );
-            })}
-          </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {onOpenVideoCreator && (
-              <button
-                type="button"
-                onClick={onOpenVideoCreator}
-                className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 cursor-pointer hidden sm:inline-flex items-center gap-1"
-                title="Crea Video Defiance"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-rose-400" />
-                <span>Creator Studio</span>
-              </button>
-            )}
+          {!embedded && (
             <button
               type="button"
-              onClick={() => handleSelectSection(section === 'CREATOR' ? 'VIDEO' : 'CREATOR')}
-              className={`w-9 h-9 rounded-xl font-black flex items-center justify-center cursor-pointer border transition-colors ${
-                section === 'CREATOR'
-                  ? 'bg-rose-500 text-white border-rose-400'
-                  : 'bg-[#00ff66] hover:bg-[#00e65c] text-black border-[#00ff66]'
-              }`}
-              title={section === 'CREATOR' ? 'Torna al Player' : 'Carica Video Utente o Link Esterno'}
-              aria-label="Creator Studio"
+              onClick={() => {
+                stopAudioEngine();
+                setIsPlayingVideo(false);
+                onClose?.();
+              }}
+              className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
             >
-              {section === 'CREATOR' ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4 stroke-[3]" />}
+              <X className="w-4 h-4" />
             </button>
-            {!embedded && onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="w-9 h-9 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-800 flex items-center justify-center cursor-pointer transition-colors"
-                title="Chiudi Defiance Pulse"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
+          )}
         </div>
 
-        {/* Body con margine inferiore pb-24 sopra la barra HUD */}
-        <div className="relative z-10 p-3 sm:p-4 overflow-y-auto space-y-4 flex-1 pb-24">
-          {commandAd && (
-            <DisappearingAdBanner
-              ad={commandAd}
-              onDismiss={clearCommandAd}
-              variant="inline"
-            />
+        {/* 4 Section Tabs: CREATOR | MUSICA | VIDEO | PROMOZIONE */}
+        <div className="px-5 pt-3 pb-2 border-b border-zinc-900 bg-zinc-950 flex flex-wrap items-center gap-2">
+          {[
+            { id: 'CREATOR' as const, label: 'Creator Studio', icon: Sparkles },
+            { id: 'MUSICA' as const, label: 'Musica', icon: Music },
+            { id: 'VIDEO' as const, label: 'Video', icon: Video },
+            { id: 'PROMOZIONE' as const, label: 'Promozione', icon: Megaphone },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = section === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSection(tab.id)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-2 shrink-0 transition-all cursor-pointer border ${
+                  active
+                    ? 'bg-rose-500 text-white border-rose-400 shadow-lg shadow-rose-500/20'
+                    : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:bg-zinc-800 hover:text-white'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+          {onOpenVideoCreator && (
+            <button
+              type="button"
+              onClick={onOpenVideoCreator}
+              className="px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 transition-all cursor-pointer border bg-pink-950/70 hover:bg-pink-900 text-pink-300 border-pink-500/50 ml-auto"
+              title="Crea un nuovo video divertente, musicale o reel per Defiance Pulse"
+            >
+              <Video className="w-3.5 h-3.5" />
+              <span>Crea Video Defiance</span>
+            </button>
           )}
+        </div>
 
-          {isPlayerSection && activeMedia && (
-            <div className="space-y-4">
-              {/* PLAYER STILE TIKTOK A SCHERMO INTERO PULITO */}
-              <div className="relative rounded-3xl overflow-hidden bg-black border border-zinc-800 min-h-[62vh] sm:min-h-[74vh] w-full flex items-center justify-center shadow-2xl">
-                {/* Banner Pi Ads / H2W a scomparsa (1 breve / 2 lungo) */}
-                <DisappearingAdBanner
-                  ad={playerOverlayAd}
-                  onDismiss={() => setPlayerOverlayAd(null)}
-                  variant="overlay"
-                />
-
-                {activeMedia.mediaUrl ? (
-                  <div className="w-full h-full">
-                    <VideoBannerAndPin
-                      mode={activeMedia.placement === 'PIN' ? 'PIN' : 'BANNER'}
-                      adId={activeMedia.id}
-                      title={activeMedia.title}
-                      subtitle={activeMedia.creator}
-                      videoUrl={activeMedia.mediaUrl}
-                      posterUrl={activeMedia.posterUrl || getDefaultCoverForKind(activeMedia.mediaKind)}
-                      badgeText={activeMedia.category}
-                      mediaKindHint={activeMedia.mediaKind}
-                      onPlayStateChange={(playing) => {
-                        if (playing) handlePlayerPlayStart(activeMedia);
-                      }}
-                      onTimeUpdateSec={(curr, dur) => handlePlayerTimeUpdate(activeMedia, curr, dur)}
-                    />
-                  </div>
-                ) : (
-                  <div
-                    onClick={() => handleSelectSection('CREATOR')}
-                    className="relative w-full h-full cursor-pointer group"
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') handleSelectSection('CREATOR');
-                    }}
-                  >
-                    <img
-                      src={activeMedia.posterUrl || getDefaultCoverForKind(activeMedia.mediaKind)}
-                      alt={activeMedia.title}
-                      className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/30" />
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <span className="px-3.5 py-2 rounded-full bg-black/75 backdrop-blur-md border border-[#00ff66]/60 text-xs font-black text-white flex items-center gap-1.5 shadow-xl">
-                        <Plus className="w-3.5 h-3.5 text-[#00ff66]" />
-                        <span>Carica Video / URL</span>
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Comandi interni sul lato destro sopra al video: Mi piace, Condividi, Link Artista, Filtro 195 Paesi */}
-                <div className="absolute right-2.5 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleToggleLike(activeMedia.id);
-                    }}
-                    className={`w-10 h-10 rounded-full backdrop-blur-md border flex flex-col items-center justify-center cursor-pointer transition-colors ${
-                      likedIds[activeMedia.id]
-                        ? 'bg-rose-500/80 border-rose-300 text-white'
-                        : 'bg-black/65 border-white/20 text-white hover:border-rose-400'
-                    }`}
-                    title="Mi piace"
-                    aria-label="Mi piace"
-                  >
-                    <Heart className={`w-4 h-4 ${likedIds[activeMedia.id] ? 'fill-white' : ''}`} />
-                    <span className="text-[9px] font-bold leading-none mt-0.5 tabular-nums">{activeMedia.likes}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleShareMedia(activeMedia);
-                    }}
-                    className="w-10 h-10 rounded-full bg-black/65 backdrop-blur-md border border-white/20 text-white hover:border-[#00ff66] flex items-center justify-center cursor-pointer transition-colors"
-                    title="Condividi"
-                    aria-label="Condividi"
-                  >
-                    <Share2 className="w-4 h-4 text-[#00ff66]" />
-                    <span className="sr-only">Condividi</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setShowCommentsDrawer((prev) => !prev);
-                    }}
-                    className="w-10 h-10 rounded-full bg-black/65 backdrop-blur-md border border-white/20 text-white hover:border-sky-400 flex items-center justify-center cursor-pointer transition-colors"
-                    title="Link Artista / Commenti"
-                    aria-label="Link Artista"
-                  >
-                    {activeMedia.mediaUrl && !activeMedia.mediaUrl.startsWith('blob:') ? (
-                      <ExternalLink className="w-4 h-4 text-sky-300" />
-                    ) : (
-                      <MessageSquare className="w-4 h-4 text-sky-300" />
-                    )}
-                    <span className="sr-only">Commenti</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setShowCountryOverlaySelect((prev) => !prev);
-                    }}
-                    className={`w-10 h-10 rounded-full backdrop-blur-md border flex flex-col items-center justify-center cursor-pointer transition-colors ${
-                      countryFilter !== 'ALL'
-                        ? 'bg-[#00ff66]/85 border-[#00ff66] text-black'
-                        : 'bg-black/65 border-white/20 text-white hover:border-[#00ff66]'
-                    }`}
-                    title="Filtro 195 Paesi"
-                    aria-label="Filtro 195 Paesi"
-                  >
-                    <Globe2 className="w-4 h-4" />
-                    <span className="text-[8px] font-mono leading-none mt-0.5">
-                      {countryFilter === 'ALL' ? '195' : countryFilter}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Menu rapido Filtro 195 Paesi in overlay */}
-                {showCountryOverlaySelect && (
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="absolute right-14 bottom-12 z-30 bg-black/95 border border-zinc-700 rounded-xl p-2 shadow-2xl"
-                  >
-                    <select
-                      aria-label="Filtra per paese"
-                      value={countryFilter}
-                      onChange={(e) => {
-                        setCountryFilter(e.target.value);
-                        setShowCountryOverlaySelect(false);
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs font-bold text-white"
-                    >
-                      <option value="ALL">195 Paesi (Tutti)</option>
-                      {WORLD_COUNTRIES.map((c) => (
-                        <option key={c.code} value={c.code}>
-                          {c.name} ({c.code})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                {/* In basso a sinistra sopra al video: SOLO 1 riga autore e titolo */}
-                <div className="absolute bottom-2.5 left-3 right-14 z-10 pointer-events-none">
-                  <div className="inline-block max-w-full px-2.5 py-1 rounded-lg bg-black/65 backdrop-blur-sm text-xs font-bold text-white truncate">
-                    {activeMedia.creator} · {activeMedia.title}
-                  </div>
-                </div>
-              </div>
-
-              {showCommentsDrawer && (
-                <div className="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800 space-y-2.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-zinc-200">
-                      Commenti ({activeMedia.comments.length})
-                    </span>
-                    {activeMedia.mediaUrl && !activeMedia.mediaUrl.startsWith('blob:') && (
-                      <a
-                        href={activeMedia.mediaUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-sky-300 font-bold flex items-center gap-1 hover:underline"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span>Apri Link Artista</span>
-                      </a>
-                    )}
-                  </div>
-                  <form onSubmit={handleAddComment} className="flex gap-2">
-                    <input
-                      type="text"
-                      value={commentDraft}
-                      onChange={(e) => setCommentDraft(e.target.value)}
-                      placeholder="Scrivi un commento..."
-                      className="flex-1 px-3 py-1.5 rounded-xl bg-black border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:border-[#00ff66] focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      className="px-3 py-1.5 rounded-xl bg-[#00ff66] text-black text-xs font-black cursor-pointer"
-                    >
-                      Invia
-                    </button>
-                  </form>
-                  {activeMedia.comments.slice(0, 4).map((c) => (
-                    <div key={c.id} className="px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs flex justify-between gap-2">
-                      <span className="text-zinc-200 truncate">
-                        <strong className="text-[#00ff66] mr-1.5">{c.author}</strong>
-                        {c.text}
-                      </span>
-                      <span className="text-[11px] text-zinc-500 shrink-0">{c.timestampLabel}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* SUBITO SOTTO IL PLAYER: Griglia pulita (anteprima immagine grande + titolo su 1 riga) */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {filteredMedia.map((m) => {
-                  const isActive = m.id === activeMedia.id;
-                  const thumb = m.posterUrl || getDefaultCoverForKind(m.mediaKind);
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setActiveMediaId(m.id)}
-                      className={`group rounded-2xl overflow-hidden border text-left cursor-pointer transition-all bg-zinc-900/50 ${
-                        isActive
-                          ? 'border-[#00ff66] ring-1 ring-[#00ff66]/50'
-                          : 'border-zinc-800/80 hover:border-zinc-600'
-                      }`}
-                    >
-                      <div className="aspect-video w-full overflow-hidden bg-black">
-                        <img
-                          src={thumb}
-                          alt={m.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                      </div>
-                      <div className="px-2.5 py-2 text-xs font-bold text-white truncate">
-                        {m.title}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
+        {/* Body */}
+        <div className="p-5 overflow-y-auto space-y-5 flex-1">
           {section === 'CREATOR' && (
             <div className="space-y-4">
               <form
-                onSubmit={handlePublishUnifiedMedia}
-                className="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800 space-y-3"
+                onSubmit={handlePublishCreatorPost}
+                className="p-4 rounded-2xl bg-zinc-900/70 border border-zinc-800 space-y-3"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-black text-[#00ff66] uppercase">
-                    Video Utenti &amp; Link Esterni (195 Paesi)
-                  </span>
-                  <span className="text-[11px] text-zinc-400">Pi Ads / H2W (1+1)</span>
+                <div className="text-xs font-black text-rose-300 uppercase">
+                  Auto-Promozione Creator (File Locale o URL · PIN / Banner / Spazio Creator)
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={newPostTitle}
+                    onChange={(e) => setNewPostTitle(e.target.value)}
+                    placeholder="Titolo opera, video, audio o promo..."
+                    className="flex-1 px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:border-rose-400 focus:outline-none"
+                    required
+                  />
+                  <select
+                    value={newPostTag}
+                    onChange={(e) => setNewPostTag(e.target.value)}
+                    className="px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
+                  >
+                    <option value="Creator Locale">Creator Locale</option>
+                    <option value="Musica Indipendente">Musica Indipendente</option>
+                    <option value="Video & Documentari">Video & Documentari</option>
+                  </select>
                 </div>
 
-                {/* Carica File Utente O Incolla Link Esterno sullo stesso schermo */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <label className="flex items-center justify-center gap-2 px-3 py-3 rounded-xl bg-[#00ff66]/10 border border-[#00ff66]/50 text-xs font-black text-[#00ff66] cursor-pointer hover:bg-[#00ff66]/20">
-                    <Upload className="w-4 h-4 shrink-0" />
-                    <span className="truncate">
-                      {localMediaFile ? localMediaFile.name : 'Carica Video / Audio (Utente)'}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-zinc-300 cursor-pointer hover:border-rose-400">
+                    <Upload className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span className="break-words">
+                      {localMediaFile ? localMediaFile.name : 'Carica file locale (Video / Audio)'}
                     </span>
                     <input
                       type="file"
                       accept="video/*,audio/*"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0] || null;
-                        setLocalMediaFile(f);
-                        setNewSourceOrigin('INTERNAL_USER');
-                        if (f && !newTitle.trim()) {
-                          setNewTitle(f.name.replace(/\.[^/.]+$/, ''));
-                        }
-                      }}
+                      onChange={(e) => setLocalMediaFile(e.target.files?.[0] || null)}
                       className="hidden"
                     />
                   </label>
@@ -952,86 +640,276 @@ export default function DefiancePulseHub({
                   <input
                     type="url"
                     value={remoteMediaUrl}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setRemoteMediaUrl(val);
-                      if (val.trim()) setNewSourceOrigin('EXTERNAL_ARTIST');
-                    }}
-                    placeholder="Incolla Link Esterno (URL MP4 / Audio)"
-                    className="px-3 py-3 rounded-xl bg-black border border-zinc-700 text-xs text-white placeholder-zinc-400 focus:border-[#00ff66] focus:outline-none"
+                    onChange={(e) => setRemoteMediaUrl(e.target.value)}
+                    placeholder="Oppure URL remoto (es. https://archive.org/embed/...)"
+                    className="px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:border-rose-400 focus:outline-none"
                   />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={newTitle}
-                    onChange={(e) => setNewTitle(e.target.value)}
-                    placeholder="Titolo (1 riga)..."
-                    className="px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:border-[#00ff66] focus:outline-none"
-                    required
-                  />
-                  <input
-                    type="text"
-                    value={newArtistHandle}
-                    onChange={(e) => setNewArtistHandle(e.target.value)}
-                    placeholder="@autore o artista"
-                    className="px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:border-[#00ff66] focus:outline-none"
-                  />
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <select
-                    value={newMediaKind}
-                    onChange={(e) => setNewMediaKind(e.target.value as PulseMediaKind)}
-                    className="px-2.5 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
-                  >
-                    <option value="VIDEO">Video</option>
-                    <option value="MUSIC_VIDEO">Video Musicale</option>
-                    <option value="AUDIO">Musica</option>
-                  </select>
-
-                  <select
-                    value={newCountryCode}
-                    onChange={(e) => setNewCountryCode(e.target.value)}
-                    className="px-2.5 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
-                  >
-                    <option value="GLOBAL">195 Paesi</option>
-                    {WORLD_COUNTRIES.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.name} ({c.code})
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={newDurationTier}
-                    onChange={(e) => setNewDurationTier(e.target.value as MediaLengthTier)}
-                    className="px-2.5 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
-                  >
-                    <option value="SHORT">Breve (1 spot)</option>
-                    <option value="LONG">Lungo (2 spot)</option>
-                  </select>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setSection('PROMOZIONE')}
-                    className="px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px] font-bold text-amber-300 cursor-pointer"
-                  >
-                    Promozione
-                  </button>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[11px] font-bold text-zinc-400 mr-1">Posizionamento:</span>
+                    {(
+                      [
+                        { id: 'CREATOR_SPACE' as const, label: 'Spazio Creator', icon: Sparkles },
+                        { id: 'PIN' as const, label: 'Pin Mappa', icon: MapPin },
+                        { id: 'BANNER' as const, label: 'Banner Spot', icon: Tv },
+                      ] as const
+                    ).map((opt) => {
+                      const Icon = opt.icon;
+                      const selected = placementTarget === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setPlacementTarget(opt.id)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                            selected
+                              ? 'bg-rose-500 text-white border-rose-400'
+                              : 'bg-black text-zinc-300 border-zinc-700 hover:bg-zinc-900'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5" />
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
                   <button
                     type="submit"
-                    className="px-5 py-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black text-xs font-black flex items-center gap-1.5 cursor-pointer ml-auto"
+                    className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Plus className="w-4 h-4" />
-                    <span>Pubblica in Pulse</span>
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Pubblica Promo</span>
                   </button>
                 </div>
               </form>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {creatorPosts.map((post) => (
+                  <div
+                    key={post.id}
+                    className="p-4 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
+                      <span className="font-bold text-rose-300">
+                        {post.tag} · {post.placement || 'CREATOR_SPACE'}
+                      </span>
+                      <span className="font-mono">{post.author}</span>
+                    </div>
+                    <h4 className="text-sm font-black text-white break-words">{post.title}</h4>
+                    {post.mediaUrl && (
+                      <VideoBannerAndPin
+                        mode={post.placement === 'PIN' ? 'PIN' : 'BANNER'}
+                        adId={post.id}
+                        title={post.title}
+                        videoUrl={post.mediaUrl}
+                        badgeText={post.tag}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCreatorPosts((prev) =>
+                          prev.map((p) => (p.id === post.id ? { ...p, likes: p.likes + 1 } : p))
+                        )
+                      }
+                      className="text-xs font-bold text-rose-300 hover:text-rose-200 cursor-pointer"
+                    >
+                      ♥ {post.likes} apprezzamenti
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {section === 'MUSICA' && (
+            <div className="space-y-4">
+              {/* Interactive Player */}
+              <div className="p-4 rounded-2xl bg-gradient-to-br from-zinc-900 to-rose-950/30 border border-rose-500/40 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[10px] font-mono uppercase text-rose-400">
+                      Lettore Audio Web Audio API • {currentTrack.genre}
+                    </div>
+                    <h3 className="text-base font-black text-white">{currentTrack.title}</h3>
+                    <p className="text-xs text-zinc-400">{currentTrack.artist}</p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleToggleAudio}
+                      className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-black text-xs flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {isPlayingAudio ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                      <span>{isPlayingAudio ? 'Pausa' : 'Ascolta'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleNextTrack}
+                      className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 cursor-pointer"
+                      title="Brano successivo"
+                    >
+                      <SkipForward className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 text-xs font-mono text-zinc-400">
+                  <span>
+                    {Math.floor(audioProgressSec / 60)}:{(audioProgressSec % 60).toString().padStart(2, '0')}
+                  </span>
+                  <div className="flex-1 h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+                    <div
+                      className="h-full bg-rose-500 transition-all"
+                      style={{
+                        width: `${Math.min(100, (audioProgressSec / Math.max(1, currentTrack.durationSec)) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Volume2 className="w-3.5 h-3.5 text-rose-300" />
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={volume}
+                      onChange={(e) => setVolume(Number(e.target.value))}
+                      className="w-16 accent-rose-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Add track to rotation */}
+              <form
+                onSubmit={handleAddTrack}
+                className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 flex flex-col sm:flex-row gap-2"
+              >
+                <input
+                  type="text"
+                  value={newTrackTitle}
+                  onChange={(e) => setNewTrackTitle(e.target.value)}
+                  placeholder="Titolo nuovo brano..."
+                  className="flex-1 px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
+                  required
+                />
+                <input
+                  type="text"
+                  value={newTrackArtist}
+                  onChange={(e) => setNewTrackArtist(e.target.value)}
+                  placeholder="Artista / Etichetta"
+                  className="sm:w-44 px-3 py-2 rounded-xl bg-black border border-zinc-700 text-xs text-white"
+                />
+                <button
+                  type="submit"
+                  className="px-3.5 py-2 rounded-xl bg-[#00ff66] text-black text-xs font-black cursor-pointer"
+                >
+                  + Inserisci in Rotazione
+                </button>
+              </form>
+
+              {/* Queue */}
+              <div className="space-y-2">
+                {tracks.map((t, idx) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTrackIdx(idx);
+                      startTrackPlayback(t);
+                    }}
+                    className={`w-full p-3 rounded-xl border text-left flex items-center justify-between cursor-pointer transition-colors ${
+                      idx === activeTrackIdx
+                        ? 'bg-rose-950/40 border-rose-400/60'
+                        : 'bg-zinc-900/50 border-zinc-800 hover:bg-zinc-900'
+                    }`}
+                  >
+                    <div>
+                      <div className="text-xs font-black text-white flex items-center gap-2">
+                        <span>{t.title}</span>
+                        {t.isPromoSlot && (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                            SPOT ROTAZIONE
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-zinc-400">
+                        {t.artist} • {t.genre}
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-mono text-rose-300">
+                      {idx === activeTrackIdx && isPlayingAudio ? '▶ Attivo' : 'Riproduci'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {section === 'VIDEO' && (
+            <div className="space-y-4">
+              {currentVideo.videoUrl ? (
+                <VideoBannerAndPin
+                  mode={currentVideo.placement === 'PIN' ? 'PIN' : 'BANNER'}
+                  adId={currentVideo.id}
+                  title={currentVideo.title}
+                  subtitle={`${currentVideo.creator} · ${currentVideo.description}`}
+                  videoUrl={currentVideo.videoUrl}
+                  badgeText={currentVideo.category}
+                />
+              ) : (
+                <div className="rounded-2xl overflow-hidden border border-zinc-800 bg-black">
+                  <canvas
+                    ref={videoCanvasRef}
+                    width={680}
+                    height={240}
+                    className="w-full h-52 object-cover block"
+                  />
+                  <div className="p-3.5 bg-zinc-900/80 border-t border-zinc-800 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-black text-white">{currentVideo.title}</div>
+                      <div className="text-[11px] text-zinc-400">{currentVideo.description}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsPlayingVideo((prev) => !prev)}
+                      className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0"
+                    >
+                      {isPlayingVideo ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                      <span>{isPlayingVideo ? 'Pausa' : 'Avvia Video'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {videoReels.map((v, idx) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveVideoIdx(idx);
+                      setIsPlayingVideo(true);
+                    }}
+                    className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                      idx === activeVideoIdx
+                        ? 'bg-rose-950/40 border-rose-400/60'
+                        : 'bg-zinc-900/60 border-zinc-800 hover:bg-zinc-900'
+                    }`}
+                  >
+                    <div className="text-[10px] font-bold" style={{ color: v.accentHex }}>
+                      {v.category}
+                    </div>
+                    <div className="text-xs font-black text-white mt-0.5 break-words">{v.title}</div>
+                    <div className="text-[10px] text-zinc-400 mt-1">{v.creator} · {v.durationSec}s</div>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
@@ -1041,10 +919,10 @@ export default function DefiancePulseHub({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-[10px] font-black uppercase tracking-widest text-amber-400">
-                      SPINTA CONTENUTI CREATOR &amp; MUSICA
+                      TARIFFAZIONE PROMO CREATOR & ROTAZIONE INTERNA
                     </div>
                     <h3 className="text-sm font-black text-white">
-                      {promoPricing.countryName} ({promoPricing.countryCode}) · {promoPricing.trafficTierLabel}
+                      {promoPricing.countryName} ({promoPricing.countryCode}) • {promoPricing.trafficTierLabel}
                     </h3>
                   </div>
 
@@ -1066,10 +944,13 @@ export default function DefiancePulseHub({
                   </div>
                 </div>
 
+                {/* Launch coefficient slider synced with countryAdvertisingPricing */}
                 <div className="p-3 rounded-xl bg-black/70 border border-zinc-800 space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-zinc-300 font-bold">Coefficiente Lancio Pioneer</span>
-                    <span className="font-mono font-black text-[#00ff66] tabular-nums">{launchCoeff.toFixed(2)}x</span>
+                    <span className="text-zinc-300 font-bold">
+                      Sconto Lancio Territoriale (default 50% · 0.50x)
+                    </span>
+                    <span className="font-mono font-black text-[#00ff66]">{launchCoeff.toFixed(2)}x</span>
                   </div>
                   <input
                     type="range"
@@ -1086,24 +967,28 @@ export default function DefiancePulseHub({
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 tabular-nums">
-                  <div className="p-3 rounded-xl bg-black border border-zinc-800">
-                    <div className="text-[10px] text-zinc-400 uppercase">Quota Netta in Pi</div>
+                <div className="p-3 rounded-xl bg-black border border-zinc-800 flex items-center justify-between">
+                  <div>
+                    <div className="text-[10px] text-zinc-400 uppercase">Quota Promozione Creator in Pi Coin</div>
                     <div className="text-xl font-black font-mono text-[#00ff66]">
                       {promoPricing.currentPricePi} π
                     </div>
                   </div>
-                  <div className="p-3 rounded-xl bg-black border border-zinc-800">
-                    <div className="text-[10px] text-zinc-400 uppercase">Circuito di Pagamento</div>
-                    <div className="text-sm font-black text-amber-300 mt-1 flex items-center gap-1">
-                      <span>Solo Pi Coin (π)</span>
+                  <div className="text-right">
+                    <div className="text-[10px] text-zinc-500 line-through font-mono">
+                      Listino: {promoPricing.listPricePi} π
+                    </div>
+                    <div className="text-[10px] text-emerald-300 font-bold">
+                      Solo Pi Coin (π) · Zero Fiat
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 text-[11px] text-emerald-300">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>Spinta organica per Video, Video Musicali e Brani Audio su 195 paesi.</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center gap-1.5 text-[11px] text-emerald-300">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Spinta organica per creator, artisti musicali e video su Defiance Pulse (zero pubblicità commerciale).</span>
+                  </div>
                 </div>
               </div>
             </div>

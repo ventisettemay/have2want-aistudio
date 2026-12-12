@@ -1,9 +1,6 @@
 import React, { useState } from 'react';
 import { submitHandshakeProposalToCloud, updateListingInCloud } from '@/lib/firestoreService';
-import { awardPoints } from '@/lib/communityRewardsService';
 import { auth } from '@/lib/firebase';
-import { buildApiUrl } from '@/lib/apiConfig';
-import { getCurrentPiAccessToken, getH2WAuthHeaders } from '@/lib/piSdkService';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
@@ -26,7 +23,6 @@ export default function StrettaDiMano({
   const [pinInput, setPinInput] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isConfirmed, setIsConfirmed] = useState(false);
-  const [isProposalPending, setIsProposalPending] = useState(false);
 
   const expectedPin = listing?.handshake_pin ? String(listing.handshake_pin).trim() : '';
   const offererName = listing?.author?.name || listing?.author?.username || 'Chi consegna';
@@ -34,23 +30,8 @@ export default function StrettaDiMano({
   const currentUid = auth.currentUser?.uid || '';
   const isOwner = Boolean(currentUid && listing?.ownerUid && currentUid === listing.ownerUid);
   const isMatchedBuyer = Boolean(currentUid && listing?.handshakeBuyerUid && currentUid === listing.handshakeBuyerUid);
-  const isSelfExchange = Boolean(
-    isOwner && (!listing?.handshakeBuyerUid || listing.handshakeBuyerUid === currentUid)
-  );
-  const isBilateralConfirmation = Boolean(
-    (isOwner && listing?.handshakeBuyerUid && listing.handshakeBuyerUid !== currentUid) ||
-      isMatchedBuyer ||
-      (!listing?.id && !isSelfExchange)
-  );
 
   const handleConfirmExchange = async () => {
-    if (isConfirmed || isProposalPending) return;
-
-    if (isSelfExchange) {
-      toast.error('Non puoi confermare da solo un annuncio senza una controparte registrata.');
-      return;
-    }
-
     if (expectedPin) {
       if (pinInput.trim() !== expectedPin) {
         toast.error('Codice PIN obbligatorio errato o mancante. Richiedi il codice esatto all\'altra parte.');
@@ -61,99 +42,22 @@ export default function StrettaDiMano({
 
     setIsSubmitting(true);
     try {
-      const hasSessionToken = Boolean(auth.currentUser?.uid || getCurrentPiAccessToken());
-
       if (listing?.id) {
-        if (isBilateralConfirmation) {
-          let serverConfirmedDuplicate = false;
-          if (hasSessionToken && typeof fetch === 'function') {
-            const headers = await getH2WAuthHeaders({ 'Content-Type': 'application/json' });
-            const confirmRes = await fetch(buildApiUrl('/api/handshakes/confirm'), {
-              method: 'POST',
-              headers,
-              body: JSON.stringify({
-                listingId: listing.id,
-                counterpartyUid: isOwner ? listing.handshakeBuyerUid : listing.ownerUid,
-                pinCode: pinInput.trim() || undefined,
-              }),
-            }).catch(() => null);
-
-            if (confirmRes) {
-              const payload = await confirmRes.json().catch(() => null);
-              if (confirmRes.status === 409 || payload?.duplicate) {
-                serverConfirmedDuplicate = true;
-                toast.info('Stretta di mano già confermata in precedenza: nessun doppio accredito.');
-                setIsConfirmed(true);
-                return;
-              }
-              if (!confirmRes.ok && confirmRes.status !== 503) {
-                toast.error(payload?.error || 'Conferma bilaterale rifiutata dal server.');
-                return;
-              }
-            }
-          }
-
-          if (auth.currentUser?.uid) {
-            const updated = await updateListingInCloud(listing.id, {
-              handshake_confirmed: true,
-              status: 'completed',
-              handshake_timestamp: new Date().toISOString(),
-            });
-            if (!updated) {
-              toast.error('Impossibile completare la stretta di mano su Firestore. Verifica l\'autenticazione Pi/Firebase.');
-              return;
-            }
-          } else if (!hasSessionToken) {
-            toast.error('Accedi prima con Pi Network per completare la stretta di mano verificata.');
+        if (isOwner || isMatchedBuyer) {
+          const updated = await updateListingInCloud(listing.id, {
+            handshake_confirmed: true,
+            status: 'completed',
+            handshake_timestamp: new Date().toISOString(),
+          });
+          if (!updated) {
+            toast.error('Impossibile completare la stretta di mano su Firestore. Verifica l\'autenticazione Pi/Firebase.');
             return;
           }
-
-          if (!serverConfirmedDuplicate) {
-            const rewardRes = awardPoints(
-              'REAL_EXCHANGE_CONCLUDED',
-              `Stretta di mano conclusa: "${listing?.title || 'Scambio locale'}"`
-            );
-            setIsConfirmed(true);
-            toast.success('Ritiro confermato!', {
-              description: rewardRes.success
-                ? `Grazie! +${rewardRes.pointsEarned} punti comunitari accreditati sul saldo.`
-                : 'Operazione registrata su Have2Want.',
-              duration: 4000,
-            });
-          }
-
-          if (onVerificationSuccess) {
-            onVerificationSuccess();
-          }
-          return;
-        }
-
-        // Proposta iniziale (nessun punto assegnato fino alla conferma bilaterale dell'altra parte)
-        if (!hasSessionToken) {
-          toast.error('Accedi prima con Pi Network per avviare la stretta di mano a due parti.');
-          return;
-        }
-
-        if (typeof fetch === 'function') {
-          const headers = await getH2WAuthHeaders({ 'Content-Type': 'application/json' });
-          const propApiRes = await fetch(buildApiUrl('/api/handshakes/propose'), {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({
-              listingId: listing.id,
-              ownerUid: listing.ownerUid,
-              buyerUsername: requesterName,
-              note: 'Proposta stretta di mano inviata dal ritirante',
-            }),
-          }).catch(() => null);
-          if (propApiRes && !propApiRes.ok && propApiRes.status !== 503) {
-            const payload = await propApiRes.json().catch(() => null);
-            toast.error(payload?.error || 'Impossibile inviare la proposta di stretta di mano.');
+        } else {
+          if (!currentUid) {
+            toast.error('Accedi prima con Pi Network per avviare la stretta di mano a due parti.');
             return;
           }
-        }
-
-        if (auth.currentUser?.uid) {
           const propRes = await submitHandshakeProposalToCloud(listing.id, {
             listingId: listing.id,
             ownerUid: listing.ownerUid,
@@ -175,31 +79,15 @@ export default function StrettaDiMano({
             return;
           }
         }
-
-        setIsProposalPending(true);
-        toast.info('Richiesta Stretta di Mano registrata!', {
-          description:
-            'In attesa della conferma dell\'altra parte: i 250 punti verranno accreditati solo a scambio confermato da entrambi.',
-          duration: 4500,
-        });
-        if (onVerificationSuccess) {
-          onVerificationSuccess();
-        }
-        return;
       }
 
-      // Anteprima senza listingId reale (es. modale dimostrativa locale)
-      const rewardRes = awardPoints(
-        'REAL_EXCHANGE_CONCLUDED',
-        `Stretta di mano conclusa: "${listing?.title || 'Scambio locale'}"`
-      );
       setIsConfirmed(true);
-      toast.success('Ritiro confermato!', {
-        description: rewardRes.success
-          ? `Grazie! +${rewardRes.pointsEarned} punti comunitari accreditati.`
-          : 'Operazione registrata su Have2Want.',
+
+      toast.success(isOwner || isMatchedBuyer || !listing?.id ? 'Ritiro confermato!' : 'Richiesta Stretta di Mano registrata!', {
+        description: 'Accordo diretto registrato in sicurezza su HAVE2WANT.',
         duration: 4000,
       });
+
       if (onVerificationSuccess) {
         onVerificationSuccess();
       }
@@ -209,38 +97,6 @@ export default function StrettaDiMano({
       setIsSubmitting(false);
     }
   };
-
-  if (isProposalPending) {
-    return (
-      <div
-        id="delivery-pending-screen"
-        className="p-6 bg-zinc-950 border border-amber-500/50 rounded-3xl text-zinc-100 max-w-md w-full mx-auto flex flex-col items-center text-center gap-4 shadow-2xl select-none"
-      >
-        <div className="w-16 h-16 rounded-2xl bg-amber-500/20 border border-amber-400 flex items-center justify-center text-amber-300">
-          <Handshake className="w-9 h-9" />
-        </div>
-        <div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-950 text-amber-300 border border-amber-500/40 text-xs font-bold uppercase tracking-wider mb-2">
-            In Attesa di Conferma
-          </span>
-          <h3 className="text-xl font-black text-white">Proposta Inviata!</h3>
-          <p className="text-xs text-zinc-300 mt-1 max-w-xs mx-auto leading-relaxed">
-            La proposta di ritiro tra <strong className="text-white">{offererName}</strong> e{' '}
-            <strong className="text-white">{requesterName}</strong> è registrata. I{' '}
-            <strong className="text-amber-300">+250 punti</strong> verranno sbloccati solo dopo la conferma dell&apos;altra parte.
-          </p>
-        </div>
-        <Button
-          className="w-full bg-amber-400 hover:bg-amber-300 text-black font-black text-xs uppercase py-3 rounded-2xl cursor-pointer shadow-lg"
-          onClick={() => {
-            if (onClose) onClose();
-          }}
-        >
-          Torna alla Mappa
-        </Button>
-      </div>
-    );
-  }
 
   // SCHERMATA DI RITIRO CONFERMATO CON SUCCESSO
   if (isConfirmed) {

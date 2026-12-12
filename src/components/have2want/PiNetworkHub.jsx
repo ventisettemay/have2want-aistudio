@@ -85,7 +85,7 @@ export default function PiNetworkHub({
                 </span>
               </div>
               <p className="text-slate-400 text-xs">
-                Preleva sul tuo Pi Wallet esterno senza custodia (fee rete: -0.01 π). Login e pagamenti usano Pi Browser SDK 2.0 ufficiale e indirizzo pubblico Pioneer: nessuna passphrase o seed viene mai richiesta all&apos;utente.
+                Preleva sul tuo Pi Wallet esterno senza custodia (fee rete: -0.01 π).
               </p>
             </div>
             <button

@@ -33,9 +33,9 @@ export default function AutoTutorPill({
 
   const isEnabled = externalIsEnabled !== undefined ? externalIsEnabled : internalEnabled;
 
-  // Default chiuso/ridotto a icona in tutte le pagine; apribile solo su tocco volontario
+  // Mostra all'inizio il benvenuto amichevole: "Ciao! Se hai bisogno di orientarti sono qui"
   const [hasShownWelcome, setHasShownWelcome] = useState(false);
-  const [isMinimized, setIsMinimized] = useState(true);
+  const [isMinimized, setIsMinimized] = useState(false);
   const [currentTip, setCurrentTip] = useState(null);
   const [isDismissedTemporarily, setIsDismissedTemporarily] = useState(false);
 
@@ -169,13 +169,13 @@ export default function AutoTutorPill({
       <div className={`fixed ${currentView === 'URBANO_3D' ? 'bottom-24' : 'bottom-14'} left-3 z-20 pointer-events-auto animate-in fade-in zoom-in-95 duration-200`}>
         <button
           onClick={() => setIsMinimized(false)}
-          className="px-2.5 py-1.5 rounded-xl bg-black/90 hover:bg-zinc-950 border border-zinc-800 text-white shadow-2xl flex items-center gap-1.5 cursor-pointer transition-transform active:scale-95 group"
-          title={`Guida: ${currentTip.title}`}
+          className="px-2 py-1 rounded-xl bg-black/90 hover:bg-zinc-950 border border-zinc-800 text-white shadow-2xl flex items-center gap-1.5 cursor-pointer transition-transform active:scale-95 group"
+          title={`Tutor: ${currentTip.title} (Clicca per espandere)`}
         >
           <div className="w-4 h-4 rounded-md bg-zinc-900 border border-zinc-800 text-[#00ff66] flex items-center justify-center">
             <GraduationCap className="w-3 h-3" />
           </div>
-          <span className="text-xs font-bold text-zinc-200 group-hover:text-[#00ff66]">Guida</span>
+          <span className="text-[10px] font-bold text-zinc-200 group-hover:text-[#00ff66]">Tutor</span>
         </button>
       </div>
     );
@@ -190,23 +190,28 @@ export default function AutoTutorPill({
         </div>
 
         <div className="flex-1 min-w-0 pr-1">
-          <div className="flex items-center gap-1.5 leading-snug mb-1">
-            <span className="text-xs font-bold text-[#00ff66]">
+          <div className="flex items-center gap-1.5 leading-none mb-1">
+            <span className="text-[10px] uppercase tracking-wider font-black text-[#00ff66]">
+              {currentTip.tag}
+            </span>
+            <span className="text-[10px] text-zinc-500">•</span>
+            <span className="text-[11px] font-bold text-white break-words">
               {currentTip.title}
             </span>
           </div>
 
-          <p className="text-xs leading-relaxed text-zinc-300 font-normal mb-1.5">
+          <p className="text-[11px] leading-relaxed text-zinc-300 font-normal mb-1.5">
             {currentTip.text}
           </p>
 
+          {/* Azione rapida per aprire la guida completa del Tutor */}
           {onOpenTutor && (
             <button
               onClick={onOpenTutor}
-              className="inline-flex items-center gap-1 text-xs font-bold text-[#00ff66] hover:text-white transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00ff66] hover:text-white transition-colors cursor-pointer"
             >
               <GraduationCap className="w-3.5 h-3.5" />
-              <span>Apri Guida</span>
+              <span>Apri Guida Passo-Passo</span>
               <ChevronRight className="w-3 h-3" />
             </button>
           )}

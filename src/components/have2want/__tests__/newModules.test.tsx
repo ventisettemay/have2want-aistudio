@@ -194,7 +194,7 @@ describe('Zero-Cost Client Services & 11 Confirmed Satellites Suite', () => {
       })
     );
     expect(pulseHtml).toContain('Creator Studio');
-    expect(pulseHtml).toContain('DEFIANCE PULSE');
+    expect(pulseHtml).toContain('DEFIANCE PULSE HUB');
 
     const actionFlowHtml = renderToStaticMarkup(
       React.createElement(ActionFlowHubModal, {
@@ -271,7 +271,7 @@ describe('Zero-Cost Client Services & 11 Confirmed Satellites Suite', () => {
     expect(appSrc).not.toContain('📜');
     expect(appSrc).not.toContain('btn-toggle-autoscroll');
     expect(appSrc).not.toContain('unified-horizontal-scroll-bar');
-    expect(appSrc).not.toContain('btn-app-tools-menu');
+    expect(appSrc).toContain('btn-app-tools-menu');
     expect(appSrc).toContain('invertedTNavigation');
 
     const hubSrc = fs.readFileSync(

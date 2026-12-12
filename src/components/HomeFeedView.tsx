@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo } from "react";
 import {
   Search,
   Plus,
@@ -24,16 +24,12 @@ import {
   FlaskConical,
   CheckCircle2,
   Filter,
-  ArrowRightLeft,
-  Flag
+  Flag,
+  Clock,
+  ChevronUp
 } from "lucide-react";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "motion/react";
-import {
-  getCachedPiMarketData,
-  PI_COMMUNITY_BASELINE_EUR,
-  PI_COMMUNITY_BASELINE_USD
-} from "@/lib/piRealPriceService";
 import {
   HaveWantListing,
   InteractionIntent,
@@ -51,10 +47,20 @@ import { ListingOriginBadge } from "@/components/have2want/ListingOriginBadge";
 import { getListingOriginBadge } from "@/lib/listingOrigin";
 import { PioneerRewardsHubModal } from "@/components/have2want/PioneerRewardsHubModal";
 import { TerritorialAdBanner } from "@/components/have2want/TerritorialAdBanner";
+import { DisappearingAdBanner } from "@/components/have2want/DisappearingAdBanner";
+import { ListingExpiryManager } from "@/components/have2want/ListingExpiryManager";
+import {
+  DEFAULT_LISTING_EXPIRY_DAYS,
+  LISTING_EXPIRY_OPTIONS,
+  ListingExpiryDays,
+  computeListingExpiryIso,
+  createListingLifecycleMeta,
+  saveListingLifecycleRecord,
+  getListingDaysRemaining,
+} from "@/lib/listingExpiryConfig";
 import { ListingDetailModal } from "@/components/have2want/ListingDetailModal";
 import { DedicatedCategoryPage } from "@/components/DedicatedCategoryPage";
-import { getCurrentPiAccessToken } from "@/lib/piSdkService";
-import { DisappearingAdBanner, useCommandAdPair } from "@/components/have2want/DisappearingAdBanner";
+import { GlobalMarketplaceView } from "@/components/have2want/GlobalMarketplaceView";
 
 export type SectionKey = 'VENDO' | 'SCAMBIO' | 'CERCO' | 'TRASFERTE' | 'SERVIZI' | 'LIBRI' | 'ESTERNI' | 'ALL';
 
@@ -201,9 +207,11 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
     return counts;
   }, [listings]);
 
-  // Modals
+  // Modals & Expansions
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showRewardsHub, setShowRewardsHub] = useState(false);
+  const [showExpiryManager, setShowExpiryManager] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [selectedListingForDetail, setSelectedListingForDetail] = useState<HaveWantListing | null>(null);
   const [quickContactListing, setQuickContactListing] = useState<HaveWantListing | null>(null);
   const [contactMessage, setContactMessage] = useState("");
@@ -212,56 +220,22 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
   const [reportReason, setReportReason] = useState<AbuseReportReason>("richiesta_valuta_fiat_euro");
   const [reportDetails, setReportDetails] = useState("");
 
-  const {
-    activeAd: commandAd,
-    triggerLoadAd,
-    triggerPublishAd,
-    clearAd,
-  } = useCommandAdPair("Pubblicazione Rapida H2W");
+  const toggleExpandCard = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
-  useEffect(() => {
-    if (showCreateModal) {
-      triggerLoadAd();
-    }
-  }, [showCreateModal, triggerLoadAd]);
-
-  // New Listing Form State
+  // New Listing Form State (solo Pi Coin π + scadenza 15/30gg + SKU/EAN/Part Number)
   const [newTitle, setNewTitle] = useState("");
   const [newIntent, setNewIntent] = useState<InteractionIntent>("BARATTO_SCAMBIO");
   const [newInteractionForm, setNewInteractionForm] = useState<InteractionForm9>("baratto_puro");
   const [newCategory, setNewCategory] = useState<RealCategoryKey>("casa_fai_da_te");
   const [newSubcategory, setNewSubcategory] = useState<RealSubcategoryKey>("arredamento_mobili");
   const [newDescription, setNewDescription] = useState("");
-  const [newPiPrice, setNewPiPrice] = useState<number>(148.37);
-  const [localFiatPrice, setLocalFiatPrice] = useState<number>(10);
-  const [selectedCurrency, setSelectedCurrency] = useState<string>("EUR");
-
-  const marketData = getCachedPiMarketData();
-  const currentRate = selectedCurrency === "USD" ? marketData.marketPrice.priceUsd : marketData.marketPrice.priceEur;
-
-  const handleFiatChange = (valStr: string) => {
-    const val = parseFloat(valStr);
-    if (isNaN(val) || val < 0) {
-      setLocalFiatPrice(0);
-      setNewPiPrice(0);
-      return;
-    }
-    setLocalFiatPrice(val);
-    const convertedPi = Number((val / (currentRate || 1)).toFixed(2));
-    setNewPiPrice(convertedPi);
-  };
-
-  const handlePiChange = (valStr: string) => {
-    const val = parseFloat(valStr);
-    if (isNaN(val) || val < 0) {
-      setNewPiPrice(0);
-      setLocalFiatPrice(0);
-      return;
-    }
-    setNewPiPrice(val);
-    const convertedFiat = Number((val * (currentRate || 1)).toFixed(2));
-    setLocalFiatPrice(convertedFiat);
-  };
+  const [newPiPrice, setNewPiPrice] = useState<number>(10);
+  const [newExpiryDays, setNewExpiryDays] = useState<ListingExpiryDays>(DEFAULT_LISTING_EXPIRY_DAYS);
+  const [newSku, setNewSku] = useState("");
+  const [newEan, setNewEan] = useState("");
+  const [newPartNumber, setNewPartNumber] = useState("");
 
   const [newDesiredExchange, setNewDesiredExchange] = useState("");
   const [newCity, setNewCity] = useState(currentUser.city || "");
@@ -441,8 +415,11 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
       resolvedLng = selectedCountry!.lng + (Math.random() - 0.5) * 0.04;
     }
 
+    const listingId = `listing-${Date.now()}`;
+    const expiresAt = computeListingExpiryIso(newExpiryDays);
+
     const created: HaveWantListing = {
-      id: `listing-${Date.now()}`,
+      id: listingId,
       intent: newIntent,
       interactionForm: newInteractionForm,
       title: newTitle.trim(),
@@ -450,8 +427,12 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
       category: newCategory,
       subcategory: newSubcategory,
       piPrice: (newIntent === "VENDO" || newIntent === "ACQUISTO_CERCO") ? Number(newPiPrice) : 0,
-      price: (newIntent === "VENDO" || newIntent === "ACQUISTO_CERCO") ? Number(localFiatPrice) : 0,
-      currency: selectedCurrency,
+      currency: "PI",
+      expiryDays: newExpiryDays,
+      expiresAt,
+      sku: newSku.trim() || undefined,
+      ean: newEan.trim() || undefined,
+      partNumber: newPartNumber.trim() || undefined,
       concreteExchange: newIntent !== "VENDO" && newDesiredExchange.trim() ? {
         offer: {
           item: newTitle.trim(),
@@ -480,27 +461,23 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
       locationArea: newProvince ? `${newCity || "Territorio"} (${newProvince})` : (newCity || "Territorio"),
       isFuzzyLocation: true,
       imageUrl: newImageUrl.trim() || defaultImages[newCategory] || defaultImages.casa_fai_da_te,
-      createdAt: "Pochi istanti fa",
+      createdAt: new Date().toISOString(),
       tags: [newCategory, newIntent, newInteractionForm, newCity],
       status: "active",
-      isExternal: false,
-      originType: "REAL_P2P",
-      piAuthenticated: Boolean(
-        (currentUser as any)?.piAuthenticated ||
-          currentUser?.verifiedKYC ||
-          getCurrentPiAccessToken()
-      ),
     };
 
+    saveListingLifecycleRecord(createListingLifecycleMeta(listingId, newExpiryDays, false));
     onAddListing(created);
-    triggerPublishAd();
     setShowCreateModal(false);
     setNewTitle("");
     setNewDescription("");
     setNewDesiredExchange("");
     setNewPiPrice(0);
     setNewImageUrl("");
-    toast.success("Annuncio pubblicato!");
+    setNewSku("");
+    setNewEan("");
+    setNewPartNumber("");
+    toast.success(`Annuncio pubblicato (scadenza ${newExpiryDays} giorni)!`);
   };
 
   const ABUSE_REASON_LABELS: Record<AbuseReportReason, string> = {
@@ -591,8 +568,8 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
     },
     {
       key: 'ESTERNI' as SectionKey,
-      title: '📦 PRODOTTI FISICI MONDO & WALLET',
-      subtitle: 'Catalogo prodotti reali con spedizione a casa & transazioni regolate in Pi Coin (π) su wallet personale.',
+      title: 'PRODOTTI FISICI MONDO & WALLET PI',
+      subtitle: 'Catalogo prodotti reali con spedizione e regolamento diretto in Pi Coin (π) su Pi Wallet non-custodial.',
       count: 18,
       icon: Globe,
     },
@@ -604,6 +581,19 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
       icon: ShoppingBag,
     },
   ];
+
+  if (selectedSection === 'ESTERNI') {
+    return (
+      <GlobalMarketplaceView
+        onBack={() => handleSelectSection(null)}
+        onAddWantListing={(item) => {
+          onAddListing(item);
+          handleSelectSection(null);
+        }}
+        currentUser={currentUser}
+      />
+    );
+  }
 
   if (dedicatedCategory) {
     return (
@@ -631,17 +621,17 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
   }
 
   return (
-    <div className="w-full min-h-screen bg-black text-white flex flex-col selection:bg-[#00ff66] selection:text-black">
+    <div className="w-full min-h-screen pt-14 bg-black text-white flex flex-col selection:bg-[#00ff66] selection:text-black">
       
-      {/* 1. TOP BAR INTEGRATA (SOLO NERO, NEON, BIANCO - SENZA CORNICETTE) */}
-      <header className="sticky top-0 z-30 w-full bg-black/95 backdrop-blur-md px-4 sm:px-8 py-3.5 flex flex-col md:flex-row items-center justify-between gap-3 border-b border-zinc-900">
+      {/* 1. TOP BAR INTEGRATA (ZERO CORNICETTE) */}
+      <header className="bg-black/95 backdrop-blur-md px-4 sm:px-8 py-3 flex flex-col md:flex-row items-center justify-between gap-3">
         
         {/* Sinistra: Ritorno Mappa & Brand */}
         <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-start">
           {onBackToMap && (
             <button
               onClick={onBackToMap}
-              className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-[#00ff66] text-xs font-black flex items-center gap-2 transition-all cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-[#00ff66] text-xs font-black flex items-center gap-2 transition-all cursor-pointer border-0"
               title="Torna alla Mappa 3D"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -657,16 +647,24 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
 
           <div className="flex items-center gap-1.5">
             <button
+              onClick={() => setShowExpiryManager((prev) => !prev)}
+              className="md:hidden px-2.5 py-1.5 rounded-xl bg-zinc-900 text-amber-300 font-black text-xs flex items-center gap-1 cursor-pointer border-0"
+              title="Scadenze Annunci (15/30gg)"
+            >
+              <Clock className="w-3.5 h-3.5 text-amber-400" />
+              <span>15/30gg</span>
+            </button>
+            <button
               onClick={() => setShowRewardsHub(true)}
-              className="md:hidden px-2.5 py-1.5 rounded-xl bg-amber-400/20 border border-amber-400/40 text-amber-300 font-black text-xs flex items-center gap-1 transition-transform active:scale-95 cursor-pointer"
-              title="Hub Punti Comunitari e Prelievo Pi"
+              className="md:hidden px-2.5 py-1.5 rounded-xl bg-amber-400/20 text-amber-300 font-black text-xs flex items-center gap-1 transition-transform active:scale-95 cursor-pointer border-0"
+              title="Wallet Pi Coin (π) e Prelievo Pi"
             >
               <Coins className="w-3.5 h-3.5 text-amber-400" />
               <span>π Hub</span>
             </button>
             <button
               onClick={() => setShowCreateModal(true)}
-              className="md:hidden px-3 py-2 rounded-xl bg-[#00ff66] text-black font-black text-xs flex items-center gap-1.5 transition-transform active:scale-95 cursor-pointer"
+              className="md:hidden px-3 py-2 rounded-xl bg-[#00ff66] text-black font-black text-xs flex items-center gap-1.5 transition-transform active:scale-95 cursor-pointer border-0"
             >
               <Plus className="w-4 h-4 stroke-[3]" />
               <span>Pubblica</span>
@@ -709,19 +707,27 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
           </div>
         </div>
 
-        {/* Destra: Desktop Pubblica Annuncio & Hub Pi Network */}
+        {/* Destra: Desktop Pubblica Annuncio, Scadenze & Hub Pi Network */}
         <div className="hidden md:flex items-center gap-2.5">
           <button
+            onClick={() => setShowExpiryManager((prev) => !prev)}
+            className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-amber-300 font-black text-xs flex items-center gap-1.5 cursor-pointer border-0"
+            title="Gestione Scadenze Annunci (15 / 30 giorni)"
+          >
+            <Clock className="w-4 h-4 text-amber-400" />
+            <span>Scadenze 15/30gg</span>
+          </button>
+          <button
             onClick={() => setShowRewardsHub(true)}
-            className="px-3.5 py-2 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-300 font-black text-xs flex items-center gap-2 transition-transform active:scale-95 cursor-pointer shadow-sm"
-            title="Hub Punti Comunitari & Prelievo Pi su Wallet"
+            className="px-3.5 py-2 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 text-amber-300 font-black text-xs flex items-center gap-2 transition-transform active:scale-95 cursor-pointer border-0"
+            title="Wallet Pi Coin (π) & Prelievo Pi su Wallet"
           >
             <Coins className="w-4 h-4 text-amber-400" />
-            <span>π Punti & Prelievo (0.50 π)</span>
+            <span>π Hub &amp; Prelievo (0.50 π)</span>
           </button>
           <button
             onClick={() => setShowCreateModal(true)}
-            className="px-4 py-2 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black font-black text-xs flex items-center gap-2 transition-transform active:scale-95 cursor-pointer shadow-sm"
+            className="px-4 py-2 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black font-black text-xs flex items-center gap-2 transition-transform active:scale-95 cursor-pointer border-0"
           >
             <Plus className="w-4 h-4 stroke-[3]" />
             <span>Pubblica Annuncio</span>
@@ -730,43 +736,59 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
       </header>
 
 
-      {/* 2. CORPO PRINCIPALE: O LE SEZIONI/CATEGORIE O GLI ANNUNCI FILTRATI */}
-      <main className="flex-1 w-full px-4 sm:px-8 py-6 pb-24 max-w-none">
+      {/* 2. CORPO PRINCIPALE */}
+      <main className="flex-1 w-full px-3 sm:px-8 py-5 max-w-none space-y-4">
+        <DisappearingAdBanner onOpenRewardsHub={() => setShowRewardsHub(true)} />
+
+        {showExpiryManager && (
+          <ListingExpiryManager
+            userListings={listings.filter((l) => !l.isExternal && !l.isDemo).slice(0, 12)}
+            onToggleAutoRenew={(listingId, enabled) => {
+              toast.info(enabled ? `Rinnovo automatico attivo per ${listingId}` : `Rinnovo automatico disattivato`);
+            }}
+            onManualRenew={(listingId, days = DEFAULT_LISTING_EXPIRY_DAYS) => {
+              toast.success(`Annuncio ${listingId} rinnovato per ${days} giorni!`);
+            }}
+            onClose={() => setShowExpiryManager(false)}
+          />
+        )}
 
         {/* CASO A: NESSUNA SEZIONE SELEZIONATA E NESSUNA RICERCA ATTIVA -> 3 SCHEDE CHIAVE CHIARE E INTUITIVE */}
         {selectedSection === null && !searchQuery.trim() ? (
           <div className="w-full space-y-8 animate-in fade-in duration-200 max-w-6xl mx-auto">
             
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
                 Cosa vuoi fare oggi?
               </h1>
+              <span className="text-xs text-zinc-400">
+                Scambi P2P locali e catalogo prodotti fisici
+              </span>
             </div>
 
-            {/* BANNER PRODOTTI DAL MONDO */}
-            <div className="px-4 py-3.5 sm:px-5 rounded-2xl bg-gradient-to-r from-zinc-950 via-zinc-900 to-emerald-950/70 border border-emerald-500/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            {/* BANNER PRODOTTI DAL MONDO & BARATTO PI NETWORK */}
+            <div className="px-4 py-3.5 sm:px-5 rounded-2xl bg-gradient-to-r from-zinc-950 via-zinc-900 to-emerald-950/70 border-0 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#00ff66]/15 border border-[#00ff66]/40 text-[#00ff66] flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[#00ff66]/15 text-[#00ff66] flex items-center justify-center shrink-0">
                   <ShoppingBag className="w-5 h-5" />
                 </div>
-                <h2 className="text-sm sm:text-base font-black text-white">
-                  Catalogo Prodotti &amp; Market Esterni
-                </h2>
+                <div>
+                  <div className="text-[10px] font-mono font-black uppercase tracking-wider text-[#00ff66]">
+                    Prodotti Fisici dal Mondo • Spedizione o Baratto
+                  </div>
+                  <h2 className="text-sm sm:text-base font-black text-white">
+                    Catalogo Internazionale &amp; Richieste in Pi Coin
+                  </h2>
+                </div>
               </div>
 
               <button
                 type="button"
-                onClick={() => {
-                  if (onNavigate) {
-                    onNavigate('market_esterni');
-                  } else {
-                    handleSelectSection('ESTERNI');
-                  }
-                }}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black font-black text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0"
+                onClick={() => handleSelectSection('ESTERNI')}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black font-black text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 border-0"
               >
                 <ShoppingBag className="w-4 h-4 stroke-[2.5]" />
-                <span>Apri Market Esterni</span>
+                <span>Apri Catalogo Mondo</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -776,29 +798,32 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
               {/* 1. VENDO */}
               <button
                 onClick={() => handleSelectSection('VENDO')}
-                className="p-5 sm:p-6 rounded-3xl bg-zinc-950 hover:bg-[#0c1f13] border-2 border-emerald-500/40 hover:border-[#00ff66] transition-all text-left flex flex-col justify-between gap-4 cursor-pointer group shadow-xl hover:shadow-[#00ff66]/10"
+                className="p-6 sm:p-7 rounded-3xl bg-zinc-950 hover:bg-[#0c1f13] border-0 transition-all text-left flex flex-col justify-between gap-6 cursor-pointer group shadow-xl hover:shadow-[#00ff66]/10"
               >
                 <div className="flex items-center justify-between">
-                  <div className="w-11 h-11 rounded-2xl bg-emerald-950 border border-emerald-500/40 text-[#00ff66] flex items-center justify-center group-hover:scale-110 transition-transform">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-950 text-[#00ff66] flex items-center justify-center group-hover:scale-110 transition-transform">
                     <Coins className="w-6 h-6 stroke-[2.5]" />
                   </div>
-                  <span className="text-xs font-mono font-black px-3 py-1.5 rounded-full bg-emerald-950/80 border border-emerald-500/50 text-[#00ff66]">
-                    {sectionCounts.VENDO}
+                  <span className="text-xs font-mono font-black px-3 py-1.5 rounded-full bg-emerald-950/80 text-[#00ff66]">
+                    {sectionCounts.VENDO} annunci
                   </span>
                 </div>
 
-                <div className="space-y-1">
-                  <h2 className="text-xl font-black text-white group-hover:text-[#00ff66] transition-colors">
-                    VENDO
-                  </h2>
-                  <p className="text-xs text-zinc-400">
-                    Oggetti e prodotti disponibili
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className="w-3.5 h-3.5 rounded-full bg-[#00ff66]" />
+                    <h2 className="text-xl sm:text-2xl font-black text-white group-hover:text-[#00ff66] transition-colors">
+                      VENDO
+                    </h2>
+                  </div>
+                  <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                    Cosa offrono gli utenti: beni, oggetti, artigianato e prodotti locali disponibili subito.
                   </p>
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-zinc-800">
+                <div className="flex items-center justify-between pt-2">
                   <span className="text-xs font-black text-[#00ff66] group-hover:underline">
-                    Apri
+                    Entra e vedi annunci
                   </span>
                   <ArrowRight className="w-4 h-4 text-[#00ff66] group-hover:translate-x-1.5 transition-transform" />
                 </div>
@@ -807,29 +832,32 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
               {/* 2. SCAMBIO */}
               <button
                 onClick={() => handleSelectSection('SCAMBIO')}
-                className="p-5 sm:p-6 rounded-3xl bg-zinc-950 hover:bg-[#1f190a] border-2 border-amber-500/40 hover:border-amber-400 transition-all text-left flex flex-col justify-between gap-4 cursor-pointer group shadow-xl hover:shadow-amber-400/10"
+                className="p-6 sm:p-7 rounded-3xl bg-zinc-950 hover:bg-[#1f190a] border-0 transition-all text-left flex flex-col justify-between gap-6 cursor-pointer group shadow-xl hover:shadow-amber-400/10"
               >
                 <div className="flex items-center justify-between">
-                  <div className="w-11 h-11 rounded-2xl bg-amber-950 border border-amber-500/40 text-amber-400 flex items-center justify-center group-hover:scale-110 transition-transform">
+                  <div className="w-12 h-12 rounded-2xl bg-amber-950 text-amber-400 flex items-center justify-center group-hover:scale-110 transition-transform">
                     <HeartHandshake className="w-6 h-6 stroke-[2.5]" />
                   </div>
-                  <span className="text-xs font-mono font-black px-3 py-1.5 rounded-full bg-amber-950/80 border border-amber-500/50 text-amber-400">
-                    {sectionCounts.SCAMBIO}
+                  <span className="text-xs font-mono font-black px-3 py-1.5 rounded-full bg-amber-950/80 text-amber-400">
+                    {sectionCounts.SCAMBIO} annunci
                   </span>
                 </div>
 
-                <div className="space-y-1">
-                  <h2 className="text-xl font-black text-white group-hover:text-amber-400 transition-colors">
-                    SCAMBIO
-                  </h2>
-                  <p className="text-xs text-zinc-400">
-                    Baratto diretto tra utenti
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className="w-3.5 h-3.5 rounded-full bg-amber-400" />
+                    <h2 className="text-xl sm:text-2xl font-black text-white group-hover:text-amber-400 transition-colors">
+                      SCAMBIO
+                    </h2>
+                  </div>
+                  <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                    Scambi diretti senza denaro: proponi ciò che hai in cambio di ciò che ti serve.
                   </p>
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-zinc-800">
+                <div className="flex items-center justify-between pt-2">
                   <span className="text-xs font-black text-amber-400 group-hover:underline">
-                    Apri
+                    Entra e vedi annunci
                   </span>
                   <ArrowRight className="w-4 h-4 text-amber-400 group-hover:translate-x-1.5 transition-transform" />
                 </div>
@@ -838,29 +866,32 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
               {/* 3. CERCO */}
               <button
                 onClick={() => handleSelectSection('CERCO')}
-                className="p-5 sm:p-6 rounded-3xl bg-zinc-950 hover:bg-[#0a1526] border-2 border-blue-500/40 hover:border-blue-400 transition-all text-left flex flex-col justify-between gap-4 cursor-pointer group shadow-xl hover:shadow-blue-400/10"
+                className="p-6 sm:p-7 rounded-3xl bg-zinc-950 hover:bg-[#0a1526] border-0 transition-all text-left flex flex-col justify-between gap-6 cursor-pointer group shadow-xl hover:shadow-blue-400/10"
               >
                 <div className="flex items-center justify-between">
-                  <div className="w-11 h-11 rounded-2xl bg-blue-950 border border-blue-500/40 text-blue-400 flex items-center justify-center group-hover:scale-110 transition-transform">
+                  <div className="w-12 h-12 rounded-2xl bg-blue-950 text-blue-400 flex items-center justify-center group-hover:scale-110 transition-transform">
                     <Sparkles className="w-6 h-6 stroke-[2.5]" />
                   </div>
-                  <span className="text-xs font-mono font-black px-3 py-1.5 rounded-full bg-blue-950/80 border border-blue-500/50 text-blue-400">
-                    {sectionCounts.CERCO}
+                  <span className="text-xs font-mono font-black px-3 py-1.5 rounded-full bg-blue-950/80 text-blue-400">
+                    {sectionCounts.CERCO} annunci
                   </span>
                 </div>
 
-                <div className="space-y-1">
-                  <h2 className="text-xl font-black text-white group-hover:text-blue-400 transition-colors">
-                    CERCO
-                  </h2>
-                  <p className="text-xs text-zinc-400">
-                    Richieste della comunità
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className="w-3.5 h-3.5 rounded-full bg-blue-400" />
+                    <h2 className="text-xl sm:text-2xl font-black text-white group-hover:text-blue-400 transition-colors">
+                      CERCO
+                    </h2>
+                  </div>
+                  <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                    Richieste e bisogni specifici inseriti dalle persone della tua zona da soddisfare.
                   </p>
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-zinc-800">
+                <div className="flex items-center justify-between pt-2">
                   <span className="text-xs font-black text-blue-400 group-hover:underline">
-                    Apri
+                    Entra e vedi annunci
                   </span>
                   <ArrowRight className="w-4 h-4 text-blue-400 group-hover:translate-x-1.5 transition-transform" />
                 </div>
@@ -875,7 +906,7 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <button
                   onClick={() => handleSelectSection('LIBRI')}
-                  className="p-4 rounded-2xl bg-zinc-900/80 hover:bg-zinc-850 border border-zinc-800 hover:border-zinc-700 transition-all text-left flex items-center justify-between cursor-pointer group"
+                  className="p-4 rounded-2xl bg-zinc-900/80 hover:bg-zinc-800 border-0 transition-all text-left flex items-center justify-between cursor-pointer group"
                 >
                   <div className="flex items-center gap-3">
                     <GraduationCap className="w-5 h-5 text-purple-400 group-hover:scale-110 transition-transform" />
@@ -889,12 +920,12 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
 
                 <button
                   onClick={() => handleSelectSection('TRASFERTE')}
-                  className="p-4 rounded-2xl bg-zinc-900/80 hover:bg-zinc-850 border border-zinc-800 hover:border-zinc-700 transition-all text-left flex items-center justify-between cursor-pointer group"
+                  className="p-4 rounded-2xl bg-zinc-900/80 hover:bg-zinc-800 border-0 transition-all text-left flex items-center justify-between cursor-pointer group"
                 >
                   <div className="flex items-center gap-3">
                     <Car className="w-5 h-5 text-emerald-400 group-hover:scale-110 transition-transform" />
                     <div>
-                      <h4 className="text-sm font-bold text-white">🚗 Passaggi Auto & Viaggi</h4>
+                      <h4 className="text-sm font-bold text-white">Passaggi Auto &amp; Viaggi</h4>
                       <p className="text-[11px] text-zinc-400">Carpooling tra città e borghi</p>
                     </div>
                   </div>
@@ -903,12 +934,12 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
 
                 <button
                   onClick={() => handleSelectSection('SERVIZI')}
-                  className="p-4 rounded-2xl bg-zinc-900/80 hover:bg-zinc-850 border border-zinc-800 hover:border-zinc-700 transition-all text-left flex items-center justify-between cursor-pointer group"
+                  className="p-4 rounded-2xl bg-zinc-900/80 hover:bg-zinc-800 border-0 transition-all text-left flex items-center justify-between cursor-pointer group"
                 >
                   <div className="flex items-center gap-3">
                     <Wrench className="w-5 h-5 text-orange-400 group-hover:scale-110 transition-transform" />
                     <div>
-                      <h4 className="text-sm font-bold text-white">🛠️ Servizi & Riparazioni</h4>
+                      <h4 className="text-sm font-bold text-white">Servizi &amp; Riparazioni</h4>
                       <p className="text-[11px] text-zinc-400">Manodopera, lezioni e assistenza</p>
                     </div>
                   </div>
@@ -921,8 +952,11 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
             <div className="space-y-3 pt-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs sm:text-sm font-black uppercase tracking-wider text-white">
-                  Categorie
+                  Pagine Dedicate per Tipologia
                 </h2>
+                <span className="text-[11px] text-[#00ff66] font-mono font-bold">
+                  8 Pagine Indipendenti
+                </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
                 {REAL_CATEGORIES_MATRIX.map((cat) => {
@@ -933,24 +967,30 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
                       onClick={() => {
                         setDedicatedCategory(cat.key);
                       }}
-                      className="relative h-28 rounded-2xl overflow-hidden border-2 border-zinc-800 hover:border-[#00ff66] transition-all text-left flex flex-col justify-end p-3 cursor-pointer group shadow-lg"
+                      className="relative h-28 rounded-2xl overflow-hidden border-0 transition-all text-left flex flex-col justify-end p-3 cursor-pointer group shadow-lg"
                     >
                       <img
                         src={cat.realImage}
                         alt={cat.label}
+                        referrerPolicy="no-referrer"
                         className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-transform duration-500 brightness-75 contrast-105"
                         loading="lazy"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black via-black/60 to-transparent" />
-                      <div className="relative z-10 flex items-end justify-between gap-2">
-                        <h4 className="text-xs sm:text-sm font-black text-white group-hover:text-[#00ff66] transition-colors leading-snug break-words drop-shadow-sm">
+                      <div className="relative z-10 space-y-0.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[9px] font-black uppercase tracking-wider text-[#00ff66] bg-black/80 px-1.5 py-0.5 rounded">
+                            PAGINA
+                          </span>
+                          {count > 0 && (
+                            <span className="text-[10px] font-mono font-bold text-zinc-300">
+                              {count}
+                            </span>
+                          )}
+                        </div>
+                        <h4 className="text-xs font-black text-white group-hover:text-[#00ff66] transition-colors leading-snug break-words drop-shadow-sm">
                           {cat.label}
                         </h4>
-                        {count > 0 && (
-                          <span className="text-xs font-mono font-bold text-[#00ff66] shrink-0">
-                            {count}
-                          </span>
-                        )}
                       </div>
                     </button>
                   );
@@ -1117,9 +1157,9 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
               variant="feed_inline"
             />
 
-            {/* Griglia Annunci (Nero, Neon, Bianco - NO cornicette) */}
+            {/* Griglia Annunci: 2 card per linea, zero cornici */}
             {filteredListings.length === 0 ? (
-              <div className="p-12 rounded-2xl bg-[#0e0e11] text-center space-y-3">
+              <div className="p-12 rounded-2xl bg-[#0e0e11] text-center space-y-3 border-0">
                 <ShoppingBag className="w-10 h-10 text-zinc-600 mx-auto" />
                 <h3 className="text-base font-bold text-white">Nessun annuncio presente per questi parametri</h3>
                 <p className="text-xs text-zinc-400">
@@ -1127,50 +1167,122 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
                 </p>
                 <button
                   onClick={() => setShowCreateModal(true)}
-                  className="px-4 py-2 rounded-xl bg-[#00ff66] text-black font-black text-xs"
+                  className="px-4 py-2 rounded-xl bg-[#00ff66] text-black font-black text-xs border-0 cursor-pointer"
                 >
                   Pubblica Annuncio Ora
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
+              <div className="grid grid-cols-2 gap-3">
                 {filteredListings.map((item) => {
                   const isVendo = item.intent === "VENDO";
                   const isBaratto = item.intent === "BARATTO_SCAMBIO";
-                  const piVal = Number(item.piPrice || 0);
-                  const eurFallback = item.price !== undefined && item.price > 0
-                    ? `${item.price}€`
-                    : `${(piVal * (getCachedPiMarketData().marketPrice.priceEur || PI_COMMUNITY_BASELINE_EUR)).toFixed(piVal >= 15 ? 0 : 2)}€`;
-                  const priceSummary = isVendo
-                    ? (piVal > 0 ? `${piVal} π (${eurFallback})` : "Vendo")
+                  const isInternal = item.originType === 'REAL_P2P' || (!item.isExternal && item.originType !== 'EXTERNAL');
+                  const isExpanded = Boolean(expandedIds[item.id]);
+                  const priceLabel = item.piPrice && item.piPrice > 0
+                    ? `${item.piPrice} π`
                     : isBaratto
-                    ? "Scambio"
-                    : (piVal > 0 ? `${piVal} π` : "Cerco");
+                      ? "Scambio"
+                      : "In π";
+                  const statusLabel = isVendo ? "VENDO" : isBaratto ? "SCAMBIO" : "CERCO";
+                  const channelLabel = isInternal ? "H2W Diretto" : (item.sourceMarketplace || "Esterno");
+                  const skuCode = item.sku || `H2W-${String(item.id).slice(-6).toUpperCase()}`;
+                  const eanCode = item.ean || "N/D";
+                  const partCode = item.partNumber || "N/D";
+                  const daysLeft = getListingDaysRemaining(item.expiresAt);
 
                   return (
-                    <button
+                    <div
                       key={item.id}
-                      type="button"
-                      onClick={() => setSelectedListingForDetail(item)}
-                      className="group text-left rounded-2xl overflow-hidden bg-black hover:opacity-95 transition-all cursor-pointer flex flex-col"
+                      className="rounded-2xl bg-zinc-950 border-0 overflow-hidden flex flex-col justify-between transition-all"
                     >
-                      <div className="relative aspect-[4/5] w-full rounded-2xl overflow-hidden bg-zinc-900">
+                      {/* Foto tappabile: tap sulla foto apre descrizione, specifiche e SKU/EAN/Part Number sotto */}
+                      <button
+                        type="button"
+                        onClick={() => toggleExpandCard(item.id)}
+                        className="relative h-32 sm:h-44 w-full overflow-hidden bg-zinc-900 cursor-pointer border-0 p-0 text-left group"
+                        title="Tocca la foto per descrizione, specifiche e SKU/EAN/Part Number"
+                      >
                         <img
                           src={item.imageUrl || "https://images.unsplash.com/photo-1581783342308-f792dbdd27c5?w=800&auto=format&fit=crop&q=80"}
                           alt={item.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           loading="lazy"
                         />
-                      </div>
-                      <div className="px-1 pt-2 pb-1 flex items-center justify-between gap-2 text-xs">
-                        <span className="font-bold text-white truncate group-hover:text-[#00ff66] transition-colors">
-                          {item.title}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/25 pointer-events-none" />
+                        <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-bold text-[#00ff66] flex items-center gap-0.5">
+                          {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                          <span>Dettagli</span>
                         </span>
-                        <span className="font-black font-mono text-[#00ff66] shrink-0">
-                          {priceSummary}
-                        </span>
+                      </button>
+
+                      {/* Prima vista essenziale: titolo breve + prezzo in π + stato + canale + 1 azione */}
+                      <div className="p-3 flex-1 flex flex-col justify-between gap-2">
+                        <div className="space-y-1">
+                          <h3 className="text-xs sm:text-sm font-black text-white line-clamp-1">
+                            {item.title}
+                          </h3>
+                          <div className="flex items-center justify-between gap-1 text-xs">
+                            <span className="font-mono font-black text-[#00ff66]">
+                              {priceLabel}
+                            </span>
+                            <span className="text-[10px] font-bold text-amber-300">
+                              {statusLabel}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-zinc-400 truncate">
+                            Canale: {channelLabel}
+                          </div>
+                        </div>
+
+                        {/* 1 azione principale */}
+                        <button
+                          type="button"
+                          onClick={() => onSelectListingForTrade(item)}
+                          className="w-full py-2 px-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer border-0"
+                        >
+                          <HeartHandshake className="w-3.5 h-3.5" />
+                          <span>{isVendo ? "Accordo (π)" : "Scambia"}</span>
+                        </button>
+
+                        {/* Espansione sotto al tap sulla foto */}
+                        {isExpanded && (
+                          <div className="pt-2 space-y-2 text-[10px] bg-black/50 rounded-xl p-2.5">
+                            <p className="text-zinc-300 leading-snug">{item.description}</p>
+                            <div className="flex items-center justify-between text-zinc-400 font-mono">
+                              <span className="flex items-center gap-1 text-emerald-400">
+                                <MapPin className="w-3 h-3" />
+                                {item.author?.city || item.city || "Territorio"}
+                              </span>
+                              <span>Scade tra {daysLeft}gg</span>
+                            </div>
+                            <div className="font-mono text-zinc-400 space-y-0.5">
+                              <div>SKU: <span className="text-emerald-300">{skuCode}</span></div>
+                              <div>EAN: <span className="text-zinc-200">{eanCode}</span></div>
+                              <div>Part Number: <span className="text-zinc-200">{partCode}</span></div>
+                            </div>
+                            <div className="flex items-center justify-between gap-1.5 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedListingForDetail(item)}
+                                className="flex-1 py-1.5 px-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white font-bold cursor-pointer border-0"
+                              >
+                                Scheda completa
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setReportTargetListing(item)}
+                                className="p-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/80 text-zinc-400 hover:text-red-400 cursor-pointer border-0"
+                                title="Segnala annuncio"
+                              >
+                                <Flag className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -1203,10 +1315,6 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
                   <X className="w-4 h-4" />
                 </button>
               </div>
-
-              {commandAd && (
-                <DisappearingAdBanner ad={commandAd} onDismiss={clearAd} variant="inline" />
-              )}
 
               <form onSubmit={handleCreateSubmit} className="space-y-4">
                 
@@ -1292,73 +1400,24 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
                   </div>
 
                   {newIntent === "VENDO" || newIntent === "ACQUISTO_CERCO" ? (
-                    <div className="col-span-1 sm:col-span-2 py-3 border-t border-b border-zinc-900 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <label className="block text-xs font-bold text-zinc-300">
-                          {newIntent === "VENDO" ? "Prezzo di Vendita" : "Budget / Prezzo d'Acquisto"} (Conversione Live)
-                        </label>
-                        {/* Riferimento Reale CoinMarketCap */}
-                        <div className="flex items-center gap-1.5 text-[10px] text-emerald-400 font-mono">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                          1 π ≈ {currentRate} {selectedCurrency}
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-[1fr,auto,1fr] items-center gap-2">
-                        {/* Valuta Locale */}
-                        <div>
-                          <label className="text-[10px] text-zinc-400 font-bold block mb-1">
-                            Valuta Locale ({selectedCurrency})
-                          </label>
-                          <div className="flex items-center rounded-lg bg-black border border-zinc-800 overflow-hidden focus-within:border-[#00ff66]">
-                            <select
-                              value={selectedCurrency}
-                              onChange={(e) => setSelectedCurrency(e.target.value)}
-                              className="bg-zinc-900 text-white font-bold text-xs px-2 py-2 border-r border-zinc-800 focus:outline-none cursor-pointer"
-                            >
-                              <option value="EUR">€ EUR</option>
-                              <option value="USD">$ USD</option>
-                              <option value="GBP">£ GBP</option>
-                              <option value="CHF">CHF</option>
-                            </select>
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={localFiatPrice || ""}
-                              onChange={(e) => handleFiatChange(e.target.value)}
-                              placeholder="Es: 50.00"
-                              className="w-full px-2.5 py-2 bg-transparent text-white font-mono font-bold text-xs focus:outline-none"
-                            />
-                          </div>
-                        </div>
-
-                        {/* Icona Sync */}
-                        <div className="hidden sm:flex items-center justify-center pt-4 text-[#00ff66]">
-                          <ArrowRightLeft className="w-3.5 h-3.5" />
-                        </div>
-
-                        {/* Equivalente Pi Coin */}
-                        <div>
-                          <label className="text-[10px] text-[#00ff66] font-bold block mb-1">
-                            Equivalente Pi Coin (π)
-                          </label>
-                          <div className="flex items-center rounded-lg bg-black border border-[#00ff66]/40 overflow-hidden focus-within:border-[#00ff66]">
-                            <span className="px-2.5 py-2 bg-[#00ff66]/10 text-[#00ff66] font-bold text-xs border-r border-zinc-800 font-mono">
-                              π
-                            </span>
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              required
-                              value={newPiPrice || ""}
-                              onChange={(e) => handlePiChange(e.target.value)}
-                              placeholder="Es: 1.59"
-                              className="w-full px-2.5 py-2 bg-transparent text-[#00ff66] font-mono font-bold text-xs focus:outline-none"
-                            />
-                          </div>
-                        </div>
+                    <div>
+                      <label className="block text-xs font-bold text-[#00ff66] mb-1">
+                        {newIntent === "VENDO" ? "Prezzo in Pi Coin (π)" : "Budget in Pi Coin (π)"}
+                      </label>
+                      <div className="flex items-center rounded-xl bg-black overflow-hidden">
+                        <span className="px-3 py-2.5 bg-[#00ff66]/10 text-[#00ff66] font-bold text-xs font-mono">
+                          π
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          required
+                          value={newPiPrice || ""}
+                          onChange={(e) => setNewPiPrice(parseFloat(e.target.value) || 0)}
+                          placeholder="Es: 10"
+                          className="w-full px-3 py-2.5 bg-transparent text-[#00ff66] font-mono font-bold text-xs focus:outline-none"
+                        />
                       </div>
                     </div>
                   ) : (
@@ -1373,6 +1432,63 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
                       />
                     </div>
                   )}
+                </div>
+
+                {/* Scadenza (15 / 30 giorni) & Codici SKU/EAN/Part Number */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-300 mb-1">
+                      Durata Annuncio (15 / 30 giorni)
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {LISTING_EXPIRY_OPTIONS.map((daysOpt) => (
+                        <button
+                          key={daysOpt}
+                          type="button"
+                          onClick={() => setNewExpiryDays(daysOpt)}
+                          className={`py-2 rounded-xl text-xs font-black cursor-pointer border-0 ${
+                            newExpiryDays === daysOpt
+                              ? "bg-amber-400 text-black"
+                              : "bg-black text-zinc-300"
+                          }`}
+                        >
+                          {daysOpt} giorni
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <div>
+                      <label className="block text-[10px] font-bold text-zinc-400 mb-1">SKU</label>
+                      <input
+                        type="text"
+                        value={newSku}
+                        onChange={(e) => setNewSku(e.target.value)}
+                        placeholder="SKU"
+                        className="w-full px-2 py-2 rounded-xl bg-black text-white text-[11px] font-mono focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-zinc-400 mb-1">EAN</label>
+                      <input
+                        type="text"
+                        value={newEan}
+                        onChange={(e) => setNewEan(e.target.value)}
+                        placeholder="EAN"
+                        className="w-full px-2 py-2 rounded-xl bg-black text-white text-[11px] font-mono focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-zinc-400 mb-1">Part No.</label>
+                      <input
+                        type="text"
+                        value={newPartNumber}
+                        onChange={(e) => setNewPartNumber(e.target.value)}
+                        placeholder="Part #"
+                        className="w-full px-2 py-2 rounded-xl bg-black text-white text-[11px] font-mono focus:outline-none"
+                      />
+                    </div>
+                  </div>
                 </div>
 
                 {/* Descrizione */}
@@ -1472,7 +1588,7 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
                 <div className="p-6 text-center space-y-2">
                   <span className="text-2xl">✓</span>
                   <p className="text-sm font-bold text-[#00ff66]">Bozza messaggio registrata nella sessione</p>
-                  <p className="text-[11px] text-zinc-400">Messaggio salvato nella sessione locale. Apri Chat per proseguire la conversazione.</p>
+                  <p className="text-[11px] text-zinc-400">Nota: La chat remota P2P richiede la collezione Firestore dedicata lato server (Kilo).</p>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -1575,7 +1691,7 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
         )}
       </AnimatePresence>
 
-      {/* HUB DEDICATO PUNTI COMUNITARI & PRELIEVO PI NETWORK (0.50 Pi SOGLIA) */}
+      {/* HUB WALLET PI COIN & PRELIEVO PI NETWORK (0.50 Pi SOGLIA) */}
       <PioneerRewardsHubModal
         isOpen={showRewardsHub}
         onClose={() => setShowRewardsHub(false)}
@@ -1591,8 +1707,8 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
             title: selectedListingForDetail.title,
             description: selectedListingForDetail.description,
             category: selectedListingForDetail.category || 'Generale',
-            price: selectedListingForDetail.price,
-            currency: '€',
+            price: selectedListingForDetail.piPrice,
+            currency: 'π',
             imageUrl: selectedListingForDetail.imageUrl,
             images: selectedListingForDetail.images || [],
             city: selectedListingForDetail.author?.city || 'Territorio Locale',
@@ -1600,6 +1716,9 @@ export const HomeFeedView: React.FC<HomeFeedViewProps> = ({
             authorUsername: selectedListingForDetail.author?.username,
             originType: selectedListingForDetail.originType,
             piPrice: selectedListingForDetail.piPrice,
+            sku: selectedListingForDetail.sku,
+            ean: selectedListingForDetail.ean,
+            partNumber: selectedListingForDetail.partNumber,
             wantsInExchange: selectedListingForDetail.concreteExchange?.itemOrServiceAccepted,
           }}
           onClose={() => setSelectedListingForDetail(null)}

@@ -1,4 +1,4 @@
-import { spendPoints, pointsToPi } from '@/lib/communityRewardsService';
+import { spendPiBalance } from '@/lib/communityRewardsService';
 import { db } from '@/lib/firebase';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { isValidCoord } from '@/lib/worldAtlas';
@@ -31,43 +31,28 @@ const KNOWN_MUNICIPALITY_CENTROIDS = {
   'tokyo': { lat: 35.6762, lng: 139.6503 }
 };
 
-import { shouldRememberPreferences } from '@/lib/privacyConsent';
-
-let memoryTerritoryCoords = null;
-
 /**
- * Risoluzione dinamica delle coordinate territoriali di base (RAM-first, nessuna memoria persistente automatica)
+ * Risoluzione dinamica delle coordinate territoriali di base (evita vincoli obbligatori su un singolo Paese)
  */
 export function getDefaultTerritoryCoordinates() {
-  if (memoryTerritoryCoords && typeof memoryTerritoryCoords.lat === 'number' && typeof memoryTerritoryCoords.lng === 'number') {
-    return memoryTerritoryCoords;
-  }
-  if (shouldRememberPreferences()) {
-    try {
-      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('h2w_user_country_coords') : null;
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (typeof parsed.lat === 'number' && typeof parsed.lng === 'number') {
-          memoryTerritoryCoords = parsed;
-          return parsed;
-        }
+  try {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('h2w_user_country_coords') : null;
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (typeof parsed.lat === 'number' && typeof parsed.lng === 'number') {
+        return parsed;
       }
-    } catch (e) {
-      // fallback sicuro
     }
+  } catch (e) {
+    // fallback sicuro
   }
   return { lat: 0, lng: 0, label: 'Globale (nessun territorio preselezionato)' };
 }
 
 export function setDefaultTerritoryCoordinates(lat, lng, label = 'Territorio Selezionato') {
-  memoryTerritoryCoords = { lat, lng, label };
   try {
     if (typeof localStorage !== 'undefined') {
-      if (shouldRememberPreferences()) {
-        localStorage.setItem('h2w_user_country_coords', JSON.stringify(memoryTerritoryCoords));
-      } else {
-        localStorage.removeItem('h2w_user_country_coords');
-      }
+      localStorage.setItem('h2w_user_country_coords', JSON.stringify({ lat, lng, label }));
     }
   } catch (e) {}
 }
@@ -378,30 +363,29 @@ export async function verifySpecialistCap(cityName, currentAbitanti) {
 }
 
 /**
- * Gestore della Tokenomics: Controlla ed addebita la Quota X ufficiale (0.25 π = 250 punti) dal saldo comunitario unificato
+ * Gestore della Tokenomics: Addebita 0.25 π dal wallet interno in Pi Coin
  */
 export async function processChatInteractionBilling(profileId) {
   try {
-    const QUOTA_POINTS = 250; // Quota X ufficiale: 0.25 π equivalenti (1000 punti = 1.0 π)
-    const spend = spendPoints(
-      QUOTA_POINTS,
-      `Sblocco interazione chat discreta - Quota X 0.25 π (${profileId || 'pioneer'})`
+    const QUOTA_PI = 0.25;
+    const spend = spendPiBalance(
+      QUOTA_PI,
+      `Sblocco interazione chat discreta - Quota 0.25 π (${profileId || 'pioneer'})`
     );
 
     if (!spend.success) {
       return {
         success: false,
-        reason: `Saldo insufficiente: servono ${QUOTA_POINTS} punti (0.25 π) per avviare la chat discreta.`,
-        pointsRemaining: spend.newBalance,
+        reason: `Saldo insufficiente: servono ${QUOTA_PI} π per avviare la chat discreta.`,
+        piRemaining: spend.newBalancePi,
       };
     }
 
     return {
       success: true,
-      newBalance: pointsToPi(spend.newBalance),
-      pointsRemaining: spend.newBalance,
+      newBalance: spend.newBalancePi,
     };
   } catch (err) {
-    return { success: false, reason: "Errore nell'addebito della quota chat" };
+    return { success: false, reason: "Errore nell'addebito della quota in Pi Coin" };
   }
 }

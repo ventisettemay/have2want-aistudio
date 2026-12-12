@@ -45,6 +45,7 @@ import LiveWebcamsModal from './LiveWebcamsModal';
 import Google3DUrbanLayer, { getConfiguredGoogleMapsKey } from './Google3DUrbanLayer';
 import WeatherAtmosphereOverlay from './WeatherAtmosphereOverlay';
 import StreetView360Modal from './StreetView360Modal';
+import MerchantDetailModal from './MerchantDetailModal';
 import { getRealtimeWeather, getRainViewerRadarData, getRouteWeatherForecast } from '@/lib/weatherService';
 import { getExternalServicesForArea, fetchRealExternalServicesForArea } from '@/lib/externalGatewayServices';
 import { calculateRealRoutes, distanceToRouteMeters } from '@/lib/routingService';
@@ -53,10 +54,6 @@ import { buildOsmBuildingLayers, TERRARIUM_DEM_SOURCE_CONFIG } from '@/lib/osmBu
 import { UrbanoThreeCustomLayer } from '@/lib/urbanoThreeLayer';
 import { SPONSORED_BUSINESSES } from '@/data/regions';
 import { subscribeToCloudShops } from '@/lib/firestoreService';
-import {
-  hasLocationSearchConsent,
-  updatePrivacyConsentState,
-} from '@/lib/privacyConsent';
 import {
   formatLocalPrice,
   lookupLocationFromCoords,
@@ -285,7 +282,7 @@ export default function Urbano3D({
   activeChannel = null,
   onOpenZoneAnnouncements = null,
   onOpenWeather = null,
-  onSelectMerchant = null,
+  externalPickupTarget = null,
 }) {
   const initialPlaceCoords = getInitialTargetCoords(placeData);
   const effectiveLat =
@@ -325,6 +322,7 @@ export default function Urbano3D({
   const lastSpokenBannerRef = useRef('');
 
   const [selectedSponsor, setSelectedSponsor] = useState(null);
+  const [selectedMerchantModal, setSelectedMerchantModal] = useState(null);
   const [cloudMerchants, setCloudMerchants] = useState([]);
   const [realExternalServices, setRealExternalServices] = useState([]);
   const [pitch, setPitch] = useState(60); // 60° = Prospettiva 3D volumetrica reale per visualizzare gli edifici che sorgono
@@ -364,46 +362,11 @@ export default function Urbano3D({
   navProfileRef.current = navProfile;
   const [userLocation, setUserLocation] = useState(null);
   const [navDestination, setNavDestination] = useState(null);
-  const [navOriginMode, setNavOriginMode] = useState('GPS'); // 'GPS' | 'CUSTOM' | 'MAP_CENTER'
-  const [navOrigin, setNavOrigin] = useState(null);
-  const [originSearchQuery, setOriginSearchQuery] = useState('');
-  const [originSearchResults, setOriginSearchResults] = useState([]);
-  const [isSearchingOrigin, setIsSearchingOrigin] = useState(false);
-  const [isOriginPrompted, setIsOriginPrompted] = useState(false);
-  const [poiCategoryFilter, setPoiCategoryFilter] = useState('ALL'); // 'ALL' | 'MERCHANTS' | 'SERVICES' | 'LISTINGS'
   const [placeSearchQuery, setPlaceSearchQuery] = useState('');
   const [placeSearchResults, setPlaceSearchResults] = useState([]);
   const [isSearchingPlace, setIsSearchingPlace] = useState(false);
 
   activeRouteRef.current = activeRoute;
-
-  // Rileva la posizione su mount SOLO se l'utente ha concesso esplicitamente il consenso interno H2W
-  useEffect(() => {
-    if (!hasLocationSearchConsent()) return;
-    if (typeof navigator === 'undefined' || !navigator.geolocation || !navigator.permissions?.query) return;
-    let alive = true;
-    navigator.permissions
-      .query({ name: 'geolocation' })
-      .then((status) => {
-        if (!alive || !hasLocationSearchConsent() || status.state !== 'granted') return;
-        navigator.geolocation.getCurrentPosition(
-          (pos) => {
-            if (!alive) return;
-            setUserLocation({
-              lat: pos.coords.latitude,
-              lng: pos.coords.longitude,
-              heading: Number.isFinite(pos.coords.heading) ? pos.coords.heading : 0,
-            });
-          },
-          () => {},
-          { enableHighAccuracy: false, timeout: 4000, maximumAge: 60000 }
-        );
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   // Unisci sempre INITIAL_PI_MERCHANTS + prop sponsoredBusinesses + Firestore senza duplicati
   const allMerchants = useMemo(() => {
@@ -473,33 +436,6 @@ export default function Urbano3D({
     };
   }, [placeSearchQuery, allMerchants, selectedCity, effectiveLat, effectiveLng]);
 
-  // Autocompletamento indirizzo di partenza personalizzato ("Da:") in stile Google Maps
-  useEffect(() => {
-    const clean = originSearchQuery.trim();
-    if (clean.length < 2) {
-      setOriginSearchResults([]);
-      setIsSearchingOrigin(false);
-      return;
-    }
-    let active = true;
-    setIsSearchingOrigin(true);
-    const timer = setTimeout(async () => {
-      try {
-        const places = await searchAnyWorldPlace(clean);
-        if (!active) return;
-        setOriginSearchResults(places.slice(0, 5));
-      } catch {
-        if (active) setOriginSearchResults([]);
-      } finally {
-        if (active) setIsSearchingOrigin(false);
-      }
-    }, 260);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [originSearchQuery]);
-
   // Carica in tempo reale eventuali commercianti da Firestore
   useEffect(() => {
     const unsubscribe = subscribeToCloudShops((shops) => {
@@ -526,14 +462,7 @@ export default function Urbano3D({
       language: isIt
         ? { code: 'it-IT', name: 'Italiano', greeting: 'Benvenuto in Italia!' }
         : { code: 'und', name: 'Lingua Locale', greeting: `Benvenuto in ${countryName || 'Have2Want'}!` },
-      currency: isIt
-        ? {
-            code: 'EUR',
-            symbol: '€',
-            name: 'Euro',
-            piRate: getCachedPiRealPrice()?.priceEur || PI_REAL_PRICE_EUR,
-          }
-        : { code: 'PI', symbol: 'π', name: 'Pi Coin', piRate: 1.0 },
+      currency: { code: 'PI', symbol: 'π', name: 'Pi Coin', piRate: 1.0 },
       timezone: isIt ? 'Europe/Rome' : 'UTC',
       greeting: `Benvenuto in ${countryName || 'Have2Want'}!`
     };
@@ -700,9 +629,9 @@ export default function Urbano3D({
     }
   }, [selectedListing, hasValidCoords, effectiveLat, effectiveLng]);
 
-  // Inizializzazione Mappa WebGL 3D ad alta definizione (sempre aperta e visibile, mai bloccata)
+  // Inizializzazione Mappa WebGL 3D ad alta definizione (Google Earth 3D, Google Maps 3D e Stradale HD)
   useEffect(() => {
-    if (!mapContainerRef.current) return;
+    if (!mapContainerRef.current || !hasValidCoords) return;
 
     // Tile Raster Satellitari HD (Esri World Imagery con maxzoom 16 per evitare tile "Map data not yet available")
     const esriSatelliteTiles = [
@@ -880,9 +809,9 @@ export default function Urbano3D({
     const map = new maplibregl.Map({
       container: mapContainerRef.current,
       style: mapStyle,
-      center: hasValidCoords ? [effectiveLng, effectiveLat] : [12.0, 24.0],
-      zoom: hasValidCoords ? 16.5 : 2.3,
-      pitch: hasValidCoords ? 60 : 0,
+      center: [effectiveLng, effectiveLat],
+      zoom: 16.5, // Vista a livello strada: edifici 3D immediatamente visibili con strade e piazze
+      pitch: 60,  // Prospettiva 3D inclinata a 60°
       bearing: 15,
       minPitch: 0,
       maxPitch: 85,
@@ -895,7 +824,6 @@ export default function Urbano3D({
       minZoom: 1.5,
       maxZoom: 20,
       antialias: true,
-      attributionControl: false,
     });
 
     mapRef.current = map;
@@ -1131,7 +1059,7 @@ export default function Urbano3D({
     }
   }, [hasValidCoords, effectiveLat, effectiveLng]);
 
-  // Renderizza i Marker interattivi sulla mappa (filtrabili per categoria POI)
+  // Renderizza i Marker interattivi sulla mappa
   useEffect(() => {
     if (!mapRef.current || !hasValidCoords) return;
     const map = mapRef.current;
@@ -1140,10 +1068,7 @@ export default function Urbano3D({
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
 
-    const visibleListings =
-      poiCategoryFilter === 'ALL' || poiCategoryFilter === 'LISTINGS' ? annunci : [];
-
-    visibleListings.forEach((item) => {
+    annunci.forEach((item) => {
       if (!isValidCoord(item.lat, item.lng)) return;
       // Elemento DOM per il punto (Ingrandito ed Accentuato ad Alta Visibilità)
       const el = document.createElement('div');
@@ -1309,14 +1234,12 @@ export default function Urbano3D({
       currentPlace?.countryCode || ''
     );
     const mergedExternalMap = new Map();
-    if (poiCategoryFilter === 'ALL' || poiCategoryFilter === 'SERVICES') {
-      fallbackExternalServices.forEach((svc) => {
-        if (svc?.id) mergedExternalMap.set(svc.id, svc);
-      });
-      realExternalServices.forEach((svc) => {
-        if (svc?.id) mergedExternalMap.set(svc.id, svc);
-      });
-    }
+    fallbackExternalServices.forEach((svc) => {
+      if (svc?.id) mergedExternalMap.set(svc.id, svc);
+    });
+    realExternalServices.forEach((svc) => {
+      if (svc?.id) mergedExternalMap.set(svc.id, svc);
+    });
     const externalServices = Array.from(mergedExternalMap.values());
     externalServices.forEach((svc) => {
       if (!isValidCoord(svc.lat, svc.lng)) return;
@@ -1409,7 +1332,7 @@ export default function Urbano3D({
 
       markersRef.current.push(svcMarker);
     });
-  }, [annunci, realExternalServices, mapStyleMode, poiCategoryFilter, onBazarSelect, onSelectListing, onSelectExternalPlace, selectedCity, effectiveLat, effectiveLng]);
+  }, [annunci, realExternalServices, mapStyleMode, onBazarSelect, onSelectListing, onSelectExternalPlace, selectedCity, effectiveLat, effectiveLng]);
 
   // 1B. RENDER SEMPRE VISIBILE DI TUTTI I COMMERCIANTI (INITIAL_PI_MERCHANTS + Firestore)
   // Rimangono visibili sia a mappa ferma che durante la navigazione a piedi/in auto e SOPRA il percorso
@@ -1419,10 +1342,6 @@ export default function Urbano3D({
 
     merchantMarkersRef.current.forEach((m) => m.remove());
     merchantMarkersRef.current = [];
-
-    if (poiCategoryFilter === 'SERVICES' || poiCategoryFilter === 'LISTINGS') {
-      return;
-    }
 
     allMerchants.forEach((biz) => {
       if (!isValidCoord(biz.lat, biz.lng)) return;
@@ -1584,12 +1503,9 @@ export default function Urbano3D({
           duration: 600,
         });
         if (pinType.hasAd) {
-          if (onSelectMerchant) {
-            onSelectMerchant(biz);
-          } else {
-            setSelectedSponsor(biz);
-          }
+          setSelectedMerchantModal(biz);
         } else {
+          setSelectedMerchantModal(null);
           toast.info(`📍 ${biz.name}`, {
             description: `Posizione geografica: ${biz.city || selectedCity} (${bizLat.toFixed(4)}, ${bizLng.toFixed(4)}) • Accetta Pi Network`,
           });
@@ -1609,7 +1525,7 @@ export default function Urbano3D({
 
       merchantMarkersRef.current.push(bizMarker);
     });
-  }, [allMerchants, mapStyleMode, poiCategoryFilter, hasValidCoords, effectiveLat, effectiveLng, selectedCity]);
+  }, [allMerchants, mapStyleMode, hasValidCoords, effectiveLat, effectiveLng, selectedCity]);
 
   // Gestione Rotazione Automatica 360°
   useEffect(() => {
@@ -1744,7 +1660,7 @@ export default function Urbano3D({
         essential: true,
       });
       toast.success(`🏙️ Volo Satellitare 3D su ${place.name} (${place.countryName})!`, {
-        description: `Lingua: ${place.language?.name || 'Locale'} • Valuta: ${place.currency?.code || 'EUR'} (${place.currency?.symbol || '€'})`,
+        description: `Lingua: ${place.language?.name || 'Locale'} • Valuta: Pi Coin (π)`,
       });
     }
     if (onLocationChange) {
@@ -1904,15 +1820,8 @@ export default function Urbano3D({
       if (!silent) toast.error('Coordinate di destinazione reali non valide');
       return null;
     }
-    const customOrigin =
-      navOriginMode === 'CUSTOM' && navOrigin && isValidCoord(navOrigin.lat, navOrigin.lng)
-        ? navOrigin
-        : navOriginMode === 'MAP_CENTER' && isValidCoord(effectiveLat, effectiveLng)
-        ? { lat: effectiveLat, lng: effectiveLng, name: selectedCity || 'Centro mappa' }
-        : null;
-
-    const startLat = startCoords?.lat ?? customOrigin?.lat ?? userLocation?.lat ?? effectiveLat;
-    const startLng = startCoords?.lng ?? customOrigin?.lng ?? userLocation?.lng ?? effectiveLng;
+    const startLat = startCoords?.lat ?? userLocation?.lat ?? effectiveLat;
+    const startLng = startCoords?.lng ?? userLocation?.lng ?? effectiveLng;
     if (!isValidCoord(startLat, startLng)) return null;
 
     setShowRoutePlanner(true);
@@ -1983,6 +1892,19 @@ export default function Urbano3D({
     return null;
   };
 
+  useEffect(() => {
+    if (!externalPickupTarget || !isValidCoord(externalPickupTarget.lat, externalPickupTarget.lng)) return;
+    const timer = setTimeout(() => {
+      handleCalculateRoute(
+        externalPickupTarget.lat,
+        externalPickupTarget.lng,
+        externalPickupTarget.name || 'Ritiro Km 0',
+        'driving'
+      );
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [externalPickupTarget?.lat, externalPickupTarget?.lng, externalPickupTarget?.trigger]);
+
   const selectAlternativeRoute = (idx) => {
     if (!activeRoute || !Array.isArray(activeRoute.alternatives) || !activeRoute.alternatives[idx]) return;
     const alt = activeRoute.alternatives[idx];
@@ -2036,136 +1958,81 @@ export default function Urbano3D({
     }
   };
 
-  const requestGpsPositionOnce = () =>
-    new Promise((resolve) => {
-      if (typeof navigator === 'undefined' || !navigator.geolocation) {
-        resolve(null);
-        return;
-      }
-      let settled = false;
-      const fallbackTimer = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          resolve(null);
-        }
-      }, 2800);
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          if (!settled) {
-            settled = true;
-            clearTimeout(fallbackTimer);
-            updatePrivacyConsentState({ locationSearchConsent: true });
-            const coords = {
-              lat: pos.coords.latitude,
-              lng: pos.coords.longitude,
-              heading: Number.isFinite(pos.coords.heading) ? pos.coords.heading : 0,
-            };
-            setUserLocation(coords);
-            resolve(coords);
-          }
-        },
-        () => {
-          if (!settled) {
-            settled = true;
-            clearTimeout(fallbackTimer);
-            resolve(null);
-          }
-        },
-        { enableHighAccuracy: true, timeout: 2400 }
-      );
-    });
-
-  // Flusso Google Maps: apre la barra Indicazioni chiedendo/usando GPS o partenza manuale
-  const openGoogleMapsDirections = async (targetDest, forcedProfile = null) => {
-    if (!targetDest || !isValidCoord(targetDest.lat, targetDest.lng)) {
-      toast.error('Seleziona una destinazione valida sulla mappa o dalla ricerca');
-      return;
-    }
-    const profileToUse = forcedProfile || navProfile;
-    setNavDestination(targetDest);
-    setShowRoutePlanner(true);
-    setSelectedSponsor(null);
-
-    if (navOriginMode === 'CUSTOM' && navOrigin && isValidCoord(navOrigin.lat, navOrigin.lng)) {
-      setIsOriginPrompted(false);
-      await handleCalculateRoute(targetDest.lat, targetDest.lng, targetDest.name, profileToUse, navOrigin);
-      return;
-    }
-
-    if (navOriginMode === 'MAP_CENTER' && hasValidCoords) {
-      setIsOriginPrompted(false);
-      await handleCalculateRoute(targetDest.lat, targetDest.lng, targetDest.name, profileToUse, {
-        lat: effectiveLat,
-        lng: effectiveLng,
-      });
-      return;
-    }
-
-    // Modalità GPS: usa la posizione già nota oppure prova a rilevarla
-    const gps = userLocation || (await requestGpsPositionOnce());
-    if (gps && isValidCoord(gps.lat, gps.lng)) {
-      setIsOriginPrompted(false);
-      await handleCalculateRoute(targetDest.lat, targetDest.lng, targetDest.name, profileToUse, gps);
-    } else {
-      // Su Pi Browser / browser senza GPS: chiedi partenza nella barra in alto (GPS o manuale)
-      setNavOriginMode('CUSTOM');
-      setIsOriginPrompted(true);
-      toast.info('📍 Attiva il GPS oppure scrivi da dove parti nella barra in alto');
-    }
-  };
-
-  const handleNavProfileChange = (nextProfile) => {
-    setNavProfile(nextProfile);
-    if (navDestination && isValidCoord(navDestination.lat, navDestination.lng)) {
-      if (navOriginMode === 'CUSTOM' && navOrigin && isValidCoord(navOrigin.lat, navOrigin.lng)) {
-        handleCalculateRoute(navDestination.lat, navDestination.lng, navDestination.name, nextProfile, navOrigin);
-      } else if (navOriginMode === 'MAP_CENTER' && hasValidCoords) {
-        handleCalculateRoute(navDestination.lat, navDestination.lng, navDestination.name, nextProfile, {
-          lat: effectiveLat,
-          lng: effectiveLng,
-        });
-      } else if (userLocation && isValidCoord(userLocation.lat, userLocation.lng)) {
-        handleCalculateRoute(navDestination.lat, navDestination.lng, navDestination.name, nextProfile, userLocation);
-      }
-    }
-  };
-
   const startTurnByTurnNavigation = async (targetDest = null, forcedProfile = null) => {
-    if (!mapRef.current) return;
+    if (!mapRef.current || !hasValidCoords) return;
     setShowRoutePlanner(true);
     const profileToUse = forcedProfile || navProfile;
 
+    // Determina destinazione reale (niente offset +0.004 inventati)
     let dest = targetDest && isValidCoord(targetDest.lat, targetDest.lng) ? targetDest : null;
     if (!dest && navDestination && isValidCoord(navDestination.lat, navDestination.lng)) {
       dest = navDestination;
     }
-    if (!dest && selectedSponsor) {
-      const biz = selectedSponsor;
+    if (!dest && (selectedMerchantModal || selectedSponsor)) {
+      const biz = selectedMerchantModal || selectedSponsor;
       if (isValidCoord(biz.lat, biz.lng)) {
         dest = { lat: biz.lat, lng: biz.lng, name: biz.name };
       }
     }
-    if (!dest) {
-      toast.error('Scrivi dove vuoi andare o seleziona un POI sulla mappa');
-      return;
-    }
-    setNavDestination(dest);
-
-    let initialPos = null;
-    if (navOriginMode === 'CUSTOM' && navOrigin && isValidCoord(navOrigin.lat, navOrigin.lng)) {
-      initialPos = { lat: navOrigin.lat, lng: navOrigin.lng, heading: 0 };
-    } else if (navOriginMode === 'MAP_CENTER' && hasValidCoords) {
-      initialPos = { lat: effectiveLat, lng: effectiveLng, heading: 0 };
-    } else {
-      initialPos = userLocation || (await requestGpsPositionOnce());
-      if (!initialPos) {
-        setNavOriginMode('CUSTOM');
-        setIsOriginPrompted(true);
-        toast.info('📍 Posizione GPS non attiva: consenti il GPS o scrivi la partenza in alto');
-        return;
+    if (!dest && allMerchants.length > 0) {
+      let nearestBiz = null;
+      let minD = Infinity;
+      allMerchants.forEach((b) => {
+        if (isValidCoord(b.lat, b.lng)) {
+          const d = haversineMeters(effectiveLat, effectiveLng, b.lat, b.lng);
+          if (d < minD) {
+            minD = d;
+            nearestBiz = b;
+          }
+        }
+      });
+      if (nearestBiz) {
+        dest = { lat: nearestBiz.lat, lng: nearestBiz.lng, name: nearestBiz.name };
       }
     }
+    if (!dest) {
+      toast.error('Seleziona una destinazione reale dalla ricerca o da un pin sulla mappa');
+      return;
+    }
 
+    // Ottieni posizione iniziale GPS se disponibile (con fallback rapido alla vista corrente)
+    const getStartPosition = () =>
+      new Promise((resolve) => {
+        if (typeof navigator === 'undefined' || !navigator.geolocation) {
+          resolve({ lat: effectiveLat, lng: effectiveLng, heading: 0 });
+          return;
+        }
+        let settled = false;
+        const fallbackTimer = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            resolve({ lat: effectiveLat, lng: effectiveLng, heading: 0 });
+          }
+        }, 2500);
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            if (!settled) {
+              settled = true;
+              clearTimeout(fallbackTimer);
+              resolve({
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude,
+                heading: Number.isFinite(pos.coords.heading) ? pos.coords.heading : 0,
+              });
+            }
+          },
+          () => {
+            if (!settled) {
+              settled = true;
+              clearTimeout(fallbackTimer);
+              resolve({ lat: effectiveLat, lng: effectiveLng, heading: 0 });
+            }
+          },
+          { enableHighAccuracy: true, timeout: 2200 }
+        );
+      });
+
+    const initialPos = await getStartPosition();
     const calculated = await handleCalculateRoute(dest.lat, dest.lng, dest.name, profileToUse, initialPos);
     if (!calculated) return;
 
@@ -2188,13 +2055,7 @@ export default function Urbano3D({
       });
     }
 
-    if (
-      navOriginMode === 'GPS' &&
-      hasLocationSearchConsent() &&
-      typeof navigator !== 'undefined' &&
-      navigator.geolocation &&
-      typeof navigator.geolocation.watchPosition === 'function'
-    ) {
+    if (typeof navigator !== 'undefined' && navigator.geolocation && typeof navigator.geolocation.watchPosition === 'function') {
       if (watchIdRef.current !== null) {
         navigator.geolocation.clearWatch(watchIdRef.current);
       }
@@ -2270,7 +2131,6 @@ export default function Urbano3D({
     setActiveRoute(null);
     setRouteWeather(null);
     setNavDestination(null);
-    setIsOriginPrompted(false);
     setShowRoutePlanner(false);
     if (mapRef.current && mapRef.current.getSource('real-route-source')) {
       mapRef.current.getSource('real-route-source').setData({
@@ -2405,9 +2265,9 @@ export default function Urbano3D({
 
   return (
     <div className={`relative w-full h-full overflow-hidden select-none ${mapStyleMode === 'night3d' ? 'bg-[#0b1120]' : 'bg-[#e2e8f0]'}`}>
-      {/* BARRA UNIFICATA IN ALTO STILE GOOGLE MAPS (Ricerca · Partenza/Destinazione · Navigazione Turn-by-Turn) */}
+      {/* BANNER SUPERIORE NAVIGAZIONE ATTIVA (Turn-by-Turn) OPPURE BARRA DI RICERCA DESTINAZIONE */}
       {isNavigating && activeRoute ? (
-        <div className="absolute top-2.5 left-2.5 right-14 z-40 pointer-events-auto max-w-xl bg-gradient-to-r from-sky-950/95 via-slate-950/95 to-emerald-950/95 backdrop-blur-md p-3 rounded-2xl border-2 border-sky-400/80 shadow-2xl flex flex-col gap-2 text-white">
+        <div className="absolute top-14 left-2.5 right-14 z-40 pointer-events-auto max-w-xl bg-gradient-to-r from-sky-950/95 via-slate-950/95 to-emerald-950/95 backdrop-blur-md p-3 rounded-2xl border-2 border-sky-400/80 shadow-2xl flex flex-col gap-2 text-white">
           <div className="flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-sky-500 text-white flex items-center justify-center font-black shrink-0 shadow-lg shadow-sky-500/40 animate-pulse">
@@ -2418,7 +2278,7 @@ export default function Urbano3D({
                   {nextTurnBanner.text}
                 </div>
                 <div className="text-[11px] text-zinc-200 font-bold flex items-center gap-2 mt-0.5 flex-wrap">
-                  <span>{navProfile === 'walking' ? '🚶 A piedi' : navProfile === 'cycling' ? '🚲 In bici' : '🚗 In auto'} · {activeRoute.destinationName}</span>
+                  <span>{navProfile === 'walking' ? '🚶 A piedi' : navProfile === 'cycling' ? '🚲 In bici' : '🚗 In auto'} • Verso {activeRoute.destinationName}</span>
                   <span className="text-[#00ff66]">{activeRoute.totalDistanceKm} km ({activeRoute.totalDurationMinutes} min)</span>
                 </div>
               </div>
@@ -2442,7 +2302,7 @@ export default function Urbano3D({
                   onClick={recenterGpsNavigation}
                   className="px-2.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-[11px] shrink-0 cursor-pointer shadow-lg active:scale-95"
                 >
-                  🎯 Ricentra
+                  🎯 Ricentra GPS
                 </button>
               )}
               <button
@@ -2459,324 +2319,108 @@ export default function Urbano3D({
             <div className="space-y-1.5 border-t border-white/10 pt-1.5">
               <RouteWeatherSparkline points={routeWeather.points} />
               <div className="flex items-center gap-2 flex-wrap text-[10px] text-zinc-300">
-                <span className="text-sky-300 font-bold">Meteo tratta:</span>
+                <span className="text-sky-300 font-bold">Meteo percorso:</span>
                 {routeWeather.points.map((pt, i) => (
                   <span key={i} className="bg-black/40 px-1.5 py-0.5 rounded border border-white/10">
                     {pt.label} {pt.icon || pt.condition?.icon || '🌤️'} {pt.temp ?? pt.temperature ?? '--'}°C
+                  </span>
+                ))}
+                <span className="text-zinc-500 ml-auto">Traffico live: non disponibile</span>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : activeRoute ? (
+        <div className="absolute top-14 left-2.5 right-14 z-40 pointer-events-auto max-w-xl bg-black/95 backdrop-blur-md p-3 rounded-2xl border border-emerald-500/50 shadow-2xl flex flex-col gap-2 text-white">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-emerald-500 text-black flex items-center justify-center font-black shrink-0 shadow-lg shadow-emerald-500/30">
+                <Navigation className="w-4 h-4 fill-current" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-black flex items-center gap-2 break-words">
+                  <span>Verso: {activeRoute.destinationName}</span>
+                </div>
+                <div className="text-[11px] text-zinc-300 font-bold mt-0.5">
+                  {activeRoute.totalDistanceKm} km • {activeRoute.totalDurationMinutes} min ({navProfile === 'walking' ? '🚶 A piedi' : navProfile === 'cycling' ? '🚲 In bici' : '🚗 In auto'})
+                </div>
+                <div className="text-[10px] text-sky-300 font-bold break-words mt-0.5">
+                  {nextTurnBanner.text}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                id="btn-start-turn-by-turn"
+                type="button"
+                onClick={() => startTurnByTurnNavigation()}
+                className="px-2.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-[11px] cursor-pointer shadow-md"
+              >
+                Avvia Navigazione
+              </button>
+              <button
+                type="button"
+                onClick={handleClearRoute}
+                className="p-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white cursor-pointer"
+                title="Chiudi percorso"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 flex-wrap border-t border-zinc-800 pt-1.5 text-[10px]">
+            {Array.isArray(activeRoute.alternatives) && activeRoute.alternatives.length > 1 ? (
+              <div className="flex items-center gap-1 flex-wrap">
+                <span className="text-zinc-400 font-bold">Alternative OSRM:</span>
+                {activeRoute.alternatives.map((alt, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => selectAlternativeRoute(idx)}
+                    className={`px-2 py-0.5 rounded-md font-bold cursor-pointer border ${
+                      activeRoute.selectedAlternativeIdx === idx
+                        ? 'bg-[#00ff66] text-black border-[#00ff66]'
+                        : 'bg-zinc-900 text-zinc-300 border-zinc-700 hover:border-zinc-500'
+                    }`}
+                  >
+                    #{idx + 1}: {alt.totalDistanceKm} km ({alt.totalDurationMinutes}m)
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="text-zinc-400 font-semibold">Fonte: OSRM (OpenStreetMap)</span>
+            )}
+            <span className="text-amber-400/90">Traffico live: fonte non configurata</span>
+          </div>
+
+          {routeWeather?.points?.length > 0 && (
+            <div className="space-y-1.5">
+              <RouteWeatherSparkline points={routeWeather.points} />
+              <div className="flex items-center gap-2 flex-wrap text-[10px] text-zinc-300">
+                <span className="text-sky-400 font-bold">Open-Meteo tratta:</span>
+                {routeWeather.points.map((pt, i) => (
+                  <span key={i} className="bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800">
+                    {pt.label}: {pt.icon || pt.condition?.icon || '🌤️'} {pt.temp ?? pt.temperature ?? '--'}°C ({pt.windSpeed ?? '--'} km/h)
                   </span>
                 ))}
               </div>
             </div>
           )}
         </div>
-      ) : showRoutePlanner || Boolean(activeRoute) ? (
-        /* FLUSSO INDICAZIONI STILE GOOGLE MAPS: Partenza (GPS o manuale) -> Destinazione -> Mezzi -> Avvia */
-        <div className="absolute top-2.5 left-2.5 right-14 z-40 pointer-events-auto max-w-xl bg-black/92 backdrop-blur-md p-2.5 rounded-2xl border border-zinc-700/90 shadow-2xl flex flex-col gap-2 text-white">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              {onBackToGlobe && (
-                <button
-                  type="button"
-                  onClick={onBackToGlobe}
-                  className="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-bold text-zinc-200 flex items-center gap-1 cursor-pointer shrink-0"
-                  title="Torna al Globo 3D"
-                >
-                  <Globe className="w-3.5 h-3.5 text-[#00ff66]" />
-                  <span className="hidden sm:inline">Globo</span>
-                </button>
-              )}
-              <span className="text-xs font-black text-[#00ff66] truncate">
-                Indicazioni e Navigazione
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleClearRoute}
-              className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
-              title="Chiudi indicazioni"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Riga DA (Partenza: GPS oppure indirizzo scritto manualmente) */}
-          <div className="space-y-1">
-            <div className="flex items-center gap-1.5 bg-zinc-900/95 border border-zinc-700/90 focus-within:border-sky-400 rounded-xl px-2.5 py-1.5">
-              <span className="text-[10px] font-black text-sky-400 shrink-0 w-6">Da</span>
-              {navOriginMode === 'CUSTOM' || isOriginPrompted ? (
-                <input
-                  id="input-urbano-origin-place"
-                  type="text"
-                  value={originSearchQuery}
-                  onChange={(e) => setOriginSearchQuery(e.target.value)}
-                  placeholder={navOrigin?.name ? `Partenza: ${navOrigin.name}` : 'Scrivi via o città di partenza...'}
-                  className="w-full bg-transparent text-xs text-white placeholder-zinc-400 outline-none font-medium"
-                />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNavOriginMode('CUSTOM');
-                    setIsOriginPrompted(true);
-                  }}
-                  className="flex-1 text-left text-xs font-semibold text-zinc-200 truncate cursor-pointer hover:text-white"
-                  title="Tocca per scrivere un indirizzo di partenza diverso"
-                >
-                  {navOriginMode === 'MAP_CENTER'
-                    ? `Centro mappa: ${selectedCity}`
-                    : userLocation
-                    ? 'La tua posizione attuale (GPS)'
-                    : 'La tua posizione (GPS) — tocca per scrivere'}
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={async () => {
-                  const gps = await requestGpsPositionOnce();
-                  if (gps) {
-                    setNavOriginMode('GPS');
-                    setIsOriginPrompted(false);
-                    setOriginSearchQuery('');
-                    setOriginSearchResults([]);
-                    toast.success('📍 Partenza impostata sulla tua posizione GPS');
-                    if (navDestination && isValidCoord(navDestination.lat, navDestination.lng)) {
-                      handleCalculateRoute(navDestination.lat, navDestination.lng, navDestination.name, navProfile, gps);
-                    }
-                  } else {
-                    setNavOriginMode('CUSTOM');
-                    setIsOriginPrompted(true);
-                    toast.info('GPS non attivo: scrivi da dove parti o usa il centro mappa');
-                  }
-                }}
-                className={`px-2 py-1 rounded-lg text-[10px] font-bold shrink-0 cursor-pointer border ${
-                  navOriginMode === 'GPS'
-                    ? 'bg-sky-500/20 text-sky-300 border-sky-500/50'
-                    : 'bg-zinc-800 text-zinc-300 border-zinc-700 hover:text-white'
-                }`}
-                title="Usa la tua posizione GPS"
-              >
-                📍 GPS
-              </button>
-
-              {hasValidCoords && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNavOriginMode('MAP_CENTER');
-                    setIsOriginPrompted(false);
-                    setOriginSearchQuery('');
-                    setOriginSearchResults([]);
-                    if (navDestination && isValidCoord(navDestination.lat, navDestination.lng)) {
-                      handleCalculateRoute(navDestination.lat, navDestination.lng, navDestination.name, navProfile, {
-                        lat: effectiveLat,
-                        lng: effectiveLng,
-                      });
-                    }
-                  }}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-bold shrink-0 cursor-pointer border ${
-                    navOriginMode === 'MAP_CENTER'
-                      ? 'bg-emerald-500/20 text-[#00ff66] border-emerald-500/50'
-                      : 'bg-zinc-800 text-zinc-300 border-zinc-700 hover:text-white'
-                  }`}
-                  title={`Parti da ${selectedCity}`}
-                >
-                  Zona
-                </button>
-              )}
-            </div>
-
-            {isOriginPrompted && (
-              <div className="text-[11px] text-amber-300 px-1">
-                Posizione GPS non rilevata automaticamente: consenti GPS oppure scrivi da dove parti.
-              </div>
-            )}
-
-            {(isSearchingOrigin || originSearchResults.length > 0) && (
-              <div className="bg-zinc-950 border border-zinc-700 rounded-xl shadow-2xl overflow-hidden max-h-44 overflow-y-auto">
-                {isSearchingOrigin && originSearchResults.length === 0 && (
-                  <div className="px-3 py-2 text-xs text-zinc-400">Cerco indirizzo di partenza...</div>
-                )}
-                {originSearchResults.map((orig) => (
-                  <button
-                    key={orig.id}
-                    type="button"
-                    onClick={() => {
-                      const pickedOrigin = { lat: orig.lat, lng: orig.lng, name: orig.name };
-                      setNavOrigin(pickedOrigin);
-                      setNavOriginMode('CUSTOM');
-                      setIsOriginPrompted(false);
-                      setOriginSearchQuery('');
-                      setOriginSearchResults([]);
-                      if (navDestination && isValidCoord(navDestination.lat, navDestination.lng)) {
-                        handleCalculateRoute(
-                          navDestination.lat,
-                          navDestination.lng,
-                          navDestination.name,
-                          navProfile,
-                          pickedOrigin
-                        );
-                      }
-                    }}
-                    className="w-full text-left px-3 py-2 text-xs text-white hover:bg-zinc-900 border-b border-zinc-900 last:border-b-0 cursor-pointer"
-                  >
-                    {orig.displayName || orig.name}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Riga A (Destinazione) */}
-          <div className="space-y-1">
-            <div className="flex items-center gap-1.5 bg-zinc-900/95 border border-zinc-700/90 focus-within:border-[#00ff66] rounded-xl px-2.5 py-1.5">
-              <span className="text-[10px] font-black text-[#00ff66] shrink-0 w-6">A</span>
-              <input
-                id="input-urbano-search-place"
-                type="text"
-                value={placeSearchQuery}
-                onChange={(e) => setPlaceSearchQuery(e.target.value)}
-                placeholder={navDestination?.name ? `Destinazione: ${navDestination.name}` : 'Dove vuoi andare? (via, città, POI...)'}
-                className="w-full bg-transparent text-xs text-white placeholder-zinc-400 outline-none font-medium"
-              />
-              {placeSearchQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlaceSearchQuery('');
-                    setPlaceSearchResults([]);
-                  }}
-                  className="p-0.5 text-zinc-400 hover:text-white cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {(isSearchingPlace || placeSearchResults.length > 0) && (
-              <div className="bg-zinc-950 border border-zinc-700 rounded-xl shadow-2xl overflow-hidden max-h-48 overflow-y-auto">
-                {isSearchingPlace && placeSearchResults.length === 0 && (
-                  <div className="px-3 py-2 text-xs text-zinc-400">Cerco luoghi e punti di interesse...</div>
-                )}
-                {placeSearchResults.map((resItem) => (
-                  <button
-                    key={resItem.id}
-                    type="button"
-                    onClick={() => {
-                      setPlaceSearchQuery('');
-                      setPlaceSearchResults([]);
-                      openGoogleMapsDirections({
-                        lat: resItem.lat,
-                        lng: resItem.lng,
-                        name: resItem.name,
-                      });
-                    }}
-                    className="w-full text-left px-3 py-2 text-xs text-white hover:bg-zinc-900 border-b border-zinc-900 last:border-b-0 cursor-pointer flex items-center justify-between gap-2"
-                  >
-                    <span className="truncate">{resItem.displayName || resItem.name}</span>
-                    <span className="text-[10px] font-bold text-[#00ff66] shrink-0">Seleziona</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Selettore Mezzi + Avvia Navigazione */}
-          <div id="urbano-route-transport-bar" className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
-            <div className="flex items-center gap-1 bg-zinc-900 rounded-xl p-0.5 border border-zinc-800">
-              <button
-                type="button"
-                onClick={() => handleNavProfileChange('driving')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer transition-colors whitespace-nowrap ${
-                  navProfile === 'driving' ? 'bg-sky-500 text-slate-950' : 'text-zinc-300 hover:bg-zinc-800'
-                }`}
-              >
-                🚗 Auto
-              </button>
-              <button
-                type="button"
-                onClick={() => handleNavProfileChange('cycling')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer transition-colors whitespace-nowrap ${
-                  navProfile === 'cycling' ? 'bg-sky-500 text-slate-950' : 'text-zinc-300 hover:bg-zinc-800'
-                }`}
-              >
-                🚲 Bici
-              </button>
-              <button
-                type="button"
-                onClick={() => handleNavProfileChange('walking')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer transition-colors whitespace-nowrap ${
-                  navProfile === 'walking' ? 'bg-sky-500 text-slate-950' : 'text-zinc-300 hover:bg-zinc-800'
-                }`}
-              >
-                🚶 Piedi
-              </button>
-            </div>
-
-            <button
-              id="btn-start-turn-by-turn"
-              type="button"
-              onClick={() => startTurnByTurnNavigation()}
-              disabled={isCalculatingRoute}
-              className="px-3 py-1.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-md whitespace-nowrap"
-            >
-              <Navigation className="w-3.5 h-3.5" />
-              <span>{isCalculatingRoute ? 'Calcolo...' : activeRoute ? 'Avvia Navigazione' : 'Calcola e Avvia'}</span>
-            </button>
-          </div>
-
-          {/* Riepilogo compatto percorso e alternative OSRM */}
-          {activeRoute && (
-            <div className="border-t border-zinc-800 pt-1.5 flex items-center justify-between gap-2 flex-wrap text-[11px]">
-              <span className="font-bold text-white">
-                {activeRoute.totalDistanceKm} km · {activeRoute.totalDurationMinutes} min
-              </span>
-              {Array.isArray(activeRoute.alternatives) && activeRoute.alternatives.length > 1 ? (
-                <div className="flex items-center gap-1 flex-wrap">
-                  {activeRoute.alternatives.map((alt, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => selectAlternativeRoute(idx)}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer border ${
-                        activeRoute.selectedAlternativeIdx === idx
-                          ? 'bg-[#00ff66] text-black border-[#00ff66]'
-                          : 'bg-zinc-900 text-zinc-300 border-zinc-700 hover:border-zinc-500'
-                      }`}
-                    >
-                      #{idx + 1}: {alt.totalDistanceKm} km ({alt.totalDurationMinutes}m)
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <span className="text-zinc-400 text-xs">Percorso pronto</span>
-              )}
-            </div>
-          )}
-        </div>
       ) : (
-        /* VISTA DEFAULT MAPPA STILE GOOGLE MAPS: Unica barra in alto "Dove vuoi andare?" + filtri POI compatti */
-        <div className="absolute top-2.5 left-2.5 right-14 z-30 pointer-events-auto max-w-xl space-y-1.5">
-          <div className="flex items-center gap-1.5 bg-black/90 backdrop-blur-md border border-zinc-700/90 focus-within:border-[#00ff66] rounded-2xl px-2 py-1.5 shadow-2xl">
-            {onBackToGlobe && (
-              <button
-                type="button"
-                onClick={onBackToGlobe}
-                className="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-white text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
-                title="Torna al Globo 3D"
-              >
-                <Globe className="w-3.5 h-3.5 text-[#00ff66]" />
-                <span className="hidden sm:inline">Globo</span>
-              </button>
-            )}
-            <Search className="w-4 h-4 text-[#00ff66] shrink-0 ml-0.5" />
+        /* BARRA DI RICERCA DESTINAZIONE DIRETTA: Scrivi città, via, piazza o negozio */
+        <div className="absolute top-14 left-2.5 right-14 z-30 pointer-events-auto max-w-lg">
+          <div className="flex items-center gap-1.5 bg-black/90 backdrop-blur-md border border-zinc-700 focus-within:border-[#00ff66] rounded-xl px-2.5 py-1.5 shadow-2xl">
+            <Search className="w-4 h-4 text-[#00ff66] shrink-0" />
             <input
               id="input-urbano-search-place"
               type="text"
               value={placeSearchQuery}
               onChange={(e) => setPlaceSearchQuery(e.target.value)}
-              placeholder="Dove vuoi andare? Cerca via, città o POI..."
-              className="w-full bg-transparent text-xs sm:text-sm text-white placeholder-zinc-400 outline-none font-medium"
+              placeholder="Scrivi città, via, piazza o negozio..."
+              className="w-full bg-transparent text-xs text-white placeholder-zinc-400 outline-none font-medium"
             />
             {placeSearchQuery && (
               <button
@@ -2785,7 +2429,7 @@ export default function Urbano3D({
                   setPlaceSearchQuery('');
                   setPlaceSearchResults([]);
                 }}
-                className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+                className="p-0.5 text-zinc-400 hover:text-white cursor-pointer"
                 title="Cancella ricerca"
               >
                 <X className="w-3.5 h-3.5" />
@@ -2793,49 +2437,18 @@ export default function Urbano3D({
             )}
             <button
               type="button"
-              onClick={handleLocateMe}
-              className="p-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-emerald-400 shrink-0 cursor-pointer"
-              title="Centra sulla mia posizione GPS"
-            >
-              <Navigation className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
               onClick={() => setShowWorldModal(true)}
-              className="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-bold text-sky-300 shrink-0 cursor-pointer whitespace-nowrap"
-              title="Scegli Paese, Regione o Città nel mondo"
+              className="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[10px] font-black text-sky-300 shrink-0 cursor-pointer"
+              title="Sfoglia Paesi, Regioni e Comuni"
             >
-              🌍 Zone
+              🌍 Città
             </button>
-          </div>
-
-          {/* Filtri POI rapidi sulla cartina (Negozi Pi · Servizi · Annunci) */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            {[
-              { id: 'ALL', label: 'Tutti i POI' },
-              { id: 'MERCHANTS', label: 'Negozi Pi' },
-              { id: 'SERVICES', label: 'Servizi & Luoghi' },
-              { id: 'LISTINGS', label: 'Annunci & Carpool' },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setPoiCategoryFilter(tab.id)}
-                className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                  poiCategoryFilter === tab.id
-                    ? 'bg-[#00ff66] text-black border-[#00ff66] font-bold shadow-md'
-                    : 'bg-black/80 text-zinc-200 border-zinc-700/80 hover:border-zinc-500'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
           </div>
 
           {(isSearchingPlace || placeSearchResults.length > 0) && (
-            <div className="bg-black/95 backdrop-blur-xl border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden max-h-60 overflow-y-auto">
+            <div className="mt-1 bg-black/95 backdrop-blur-xl border border-zinc-700 rounded-xl shadow-2xl overflow-hidden max-h-60 overflow-y-auto">
               {isSearchingPlace && placeSearchResults.length === 0 && (
-                <div className="px-3 py-2 text-xs text-zinc-400">Cerco luoghi, vie e punti di interesse...</div>
+                <div className="px-3 py-2 text-xs text-zinc-400">Cerco luoghi e vie in corso...</div>
               )}
               {placeSearchResults.map((resItem) => (
                 <div
@@ -2861,24 +2474,24 @@ export default function Urbano3D({
                         setPlaceSearchQuery('');
                         setPlaceSearchResults([]);
                       }}
-                      className="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white text-[10px] font-bold cursor-pointer whitespace-nowrap"
+                      className="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white text-[10px] font-black cursor-pointer"
                     >
-                      Vedi 3D
+                      👁️ Vedi 3D
                     </button>
                     <button
                       type="button"
                       onClick={() => {
                         setPlaceSearchQuery('');
                         setPlaceSearchResults([]);
-                        openGoogleMapsDirections({
+                        startTurnByTurnNavigation({
                           lat: resItem.lat,
                           lng: resItem.lng,
                           name: resItem.name,
                         });
                       }}
-                      className="px-2 py-1 rounded-lg bg-[#00ff66] hover:bg-[#00e65c] text-black text-[10px] font-black cursor-pointer whitespace-nowrap"
+                      className="px-2 py-1 rounded-lg bg-[#00ff66] hover:bg-[#00e65c] text-black text-[10px] font-black cursor-pointer"
                     >
-                      Indicazioni
+                      🧭 Naviga
                     </button>
                   </div>
                 </div>
@@ -2888,7 +2501,7 @@ export default function Urbano3D({
         </div>
       )}
 
-      {/* 1. LAYER MAPPA SATELLITARE WEBGL (FULL SCREEN SEMPRE VISIBILE) */}
+      {/* 1. LAYER MAPPA SATELLITARE WEBGL (FULL SCREEN) */}
       <div ref={mapContainerRef} className={`absolute inset-0 w-full h-full z-0 ${mapStyleMode === 'night3d' ? 'bg-[#0b1120]' : 'bg-[#e2e8f0]'}`} />
 
       {/* 1A. MODALITÀ OPZIONALE GOOGLE PHOTOREALISTIC 3D TILES (Strict API-key gated, costo zero di default) */}
@@ -2901,6 +2514,40 @@ export default function Urbano3D({
           cityName={selectedCity}
           onFallbackToOpenData={() => setUseGooglePhotorealistic(false)}
         />
+      )}
+
+      {!hasValidCoords && (
+        <div className="absolute inset-0 z-20 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-zinc-950 border border-zinc-800 rounded-3xl p-6 text-center shadow-2xl space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 text-[#00ff66] flex items-center justify-center mx-auto">
+              <Globe className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="text-base font-black text-white">Seleziona un Territorio o una Città</h3>
+              <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
+                Nessuna coordinata territoriale preselezionata. Scegli un Paese o una città dal navigatore globale oppure torna al Globo 3D.
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-2.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setShowWorldModal(true)}
+                className="px-4 py-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black text-xs font-black cursor-pointer transition-colors"
+              >
+                🌍 Scegli Paese / Città
+              </button>
+              {onBackToGlobe && (
+                <button
+                  type="button"
+                  onClick={onBackToGlobe}
+                  className="px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white border border-zinc-700 text-xs font-bold cursor-pointer transition-colors"
+                >
+                  ← Torna al Globo 3D
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* 1b. LAYER PARTICELLE METEO REALI TRASPARENTI (Pioggia fine, neve o nubi leggere senza oscurare la visuale 3D) */}
@@ -2930,101 +2577,109 @@ export default function Urbano3D({
         <button
           id="btn-toggle-2d-3d"
           onClick={toggle2D3D}
-          className={`w-11 h-11 rounded-xl shadow-xl flex flex-col items-center justify-center font-black text-xs cursor-pointer transition-all border active:scale-95 ${
+          className={`w-10 h-10 rounded-xl shadow-xl flex flex-col items-center justify-center font-black text-xs cursor-pointer transition-all border active:scale-95 ${
             is3D
               ? 'bg-gradient-to-tr from-emerald-500 to-cyan-400 text-slate-950 shadow-emerald-500/25 ring-2 ring-emerald-400'
               : 'bg-slate-900/90 text-sky-400 border-slate-700/80 hover:bg-slate-800'
           }`}
-          title={is3D ? 'Passa a vista 2D piana' : 'Passa a vista 3D'}
+          title={is3D ? 'Attualmente in 3D. Clicca per Vista 2D Piana e Dritta (0°)' : 'Attualmente in 2D. Clicca per Prospettiva 3D Volumetrica'}
         >
-          <span className="text-xs font-black leading-none">{is3D ? '3D' : '2D'}</span>
+          <span className="text-[11px] font-black leading-none">{is3D ? '3D' : '2D'}</span>
+          <span className="text-[8px] font-mono leading-none opacity-85 font-black">{pitch}°</span>
         </button>
 
         {/* LOCALIZZAMI */}
         <button
           id="btn-locate-me"
           onClick={handleLocateMe}
-          className="w-11 h-11 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-700/80 shadow-xl backdrop-blur-xl flex items-center justify-center cursor-pointer transition-all active:scale-90"
+          className="w-10 h-10 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-700/80 shadow-xl backdrop-blur-xl flex items-center justify-center cursor-pointer transition-all active:scale-90"
           title="Centra sulla mia posizione"
         >
           <Navigation className="w-4 h-4 text-emerald-400" />
         </button>
 
-        {/* PIANIFICA PERCORSO */}
+        {/* PIANIFICA PERCORSO (Mostra/Nasconde la barra Piedi | Bici | Auto) */}
         <button
           id="btn-urbano-toggle-route"
           type="button"
           onClick={() => setShowRoutePlanner((prev) => !prev)}
-          className={`w-11 h-11 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer transition-all border active:scale-90 font-black text-[10px] ${
+          className={`w-10 h-10 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer transition-all border active:scale-90 font-black text-[7px] ${
             showRoutePlanner || Boolean(activeRoute) || isNavigating
               ? 'bg-[#00ff66] text-black border-[#00ff66]'
               : 'bg-slate-900/90 text-sky-300 border-slate-700/80 hover:bg-slate-800'
           }`}
-          title="Pianifica percorso (Piedi / Bici / Auto)"
+          title="Pianifica percorso e mezzi (Piedi / Bici / Auto)"
         >
           <Compass className="w-4 h-4" />
-          <span className="leading-none mt-0.5">Via</span>
+          <span className="leading-none mt-0.5">ROTTA</span>
         </button>
 
-        {/* STREET VIEW 360° */}
+        {/* STREET VIEW 360° & NAVIGAZIONE STRADALE INTEGRATA */}
         <button
           id="btn-open-street-view-360"
           type="button"
           onClick={() => {
             setShowStreetView(true);
+            toast.success(`🚶 Entro in Street View 360° a ${selectedCity}`, {
+              description: 'Ricerca fotografie stradali reali Panoramax / Mapillary',
+              duration: 3000,
+            });
           }}
-          className="w-11 h-11 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 border border-amber-300 shadow-xl backdrop-blur-xl flex items-center justify-center cursor-pointer transition-all active:scale-90 font-black text-xs"
-          title="Foto stradali 360°"
+          className="w-10 h-10 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 border border-amber-300 shadow-xl backdrop-blur-xl flex items-center justify-center cursor-pointer transition-all active:scale-90 font-black text-[11px]"
+          title="Street View 360°: Visualizza foto panoramiche stradali reali"
         >
           <span>360°</span>
         </button>
 
-        {/* ANNUNCI IN QUESTA ZONA */}
+        {/* ANNUNCI IN QUESTA ZONA (ex Radar spostato dentro la vista del luogo scelto) */}
         {onOpenZoneAnnouncements && (
           <button
             id="btn-urbano-zone-listings"
             type="button"
             onClick={onOpenZoneAnnouncements}
-            className="w-11 h-11 rounded-xl bg-slate-950/95 hover:bg-sky-950 text-sky-300 border border-sky-400/70 shadow-lg shadow-sky-500/20 flex flex-col items-center justify-center cursor-pointer transition-all active:scale-90 font-black text-[10px]"
-            title={`Annunci in zona (${selectedCity || countryName})`}
+            className="w-10 h-10 rounded-xl bg-slate-950/95 hover:bg-sky-950 text-sky-300 border border-sky-400/70 shadow-lg shadow-sky-500/20 flex flex-col items-center justify-center cursor-pointer transition-all active:scale-90 font-black text-[7px]"
+            title={`Annunci in questa zona (${selectedCity || countryName})`}
           >
             <MapPin className="w-4 h-4 text-sky-400" />
-            <span className="leading-none mt-0.5">Zona</span>
+            <span className="leading-none mt-0.5">ZONA</span>
           </button>
         )}
 
-        {/* STRUMENTI MAPPA */}
+        {/* PULSANTE COMPATTO STRUMENTI SECONDARI (Inclinazione, DEM, FOTO3D, CAM, RADAR, Stili) */}
         <button
           id="btn-urbano-toggle-tools"
           type="button"
           onClick={() => setIsUrbanToolsOpen((prev) => !prev)}
-          className={`w-11 h-11 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer transition-all border active:scale-90 font-black text-[10px] ${
+          className={`w-10 h-10 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer transition-all border active:scale-90 font-black text-[7px] ${
             isUrbanToolsOpen
               ? 'bg-[#00ff66] text-black border-[#00ff66]'
               : 'bg-slate-900/90 text-slate-200 border-slate-700/80 hover:bg-slate-800'
           }`}
-          title={isUrbanToolsOpen ? 'Chiudi controlli vista' : 'Altri controlli mappa'}
+          title={isUrbanToolsOpen ? 'Chiudi strumenti mappa secondari' : 'Apri strumenti mappa (Inclinazione, DEM, Foto3D, Cam, Radar, Stili)'}
         >
           <SlidersHorizontal className="w-4 h-4" />
-          <span className="leading-none mt-0.5">Altro</span>
+          <span className="leading-none mt-0.5">EXTRA</span>
         </button>
 
         {isUrbanToolsOpen && (
           <>
+            {/* PRESET INCLINAZIONE RAPIDA (0° PIANA / 50° AEREA / 60° 3D / 75° SKYLINE) */}
             <button
               id="btn-pitch-preset"
               onClick={cycle3DPerspective}
-              className="w-11 h-11 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-700/80 shadow-xl backdrop-blur-xl flex flex-col items-center justify-center cursor-pointer transition-all active:scale-90 text-[10px] font-black"
-              title="Cambia inclinazione vista"
+              className="w-10 h-10 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-700/80 shadow-xl backdrop-blur-xl flex flex-col items-center justify-center cursor-pointer transition-all active:scale-90 text-[10px] font-black"
+              title={`Inclinazione attuale: ${pitch}°. Clicca per cambiare angolo (2D 0° / Aerea 50° / 3D 60° / Skyline 75°)`}
             >
-              <span>{pitch}°</span>
+              <span>📐</span>
+              <span className="text-[8px] text-emerald-400 font-bold">{pitch}°</span>
             </button>
 
+            {/* BUSSOLA NORD (0°) */}
             <button
               id="btn-reset-compass"
               onClick={resetCompass}
-              className="w-11 h-11 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-700/80 shadow-xl backdrop-blur-xl flex items-center justify-center cursor-pointer transition-all active:scale-90"
-              title="Orienta a Nord"
+              className="w-10 h-10 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-700/80 shadow-xl backdrop-blur-xl flex items-center justify-center cursor-pointer transition-all active:scale-90"
+              title={`Bussola: ${bearing}°. Clicca per puntare a Nord (0°)`}
             >
               <Compass
                 className="w-5 h-5 text-red-400 transition-transform duration-200"
@@ -3032,105 +2687,125 @@ export default function Urbano3D({
               />
             </button>
 
+            {/* PULSANTE RADDRIZZA RAPIDO (SE INCLINATA O RUOTATA) */}
             {(bearing !== 0 || pitch !== 0) && (
               <button
                 id="btn-straighten-map"
                 onClick={straightenMap}
-                className="w-11 h-11 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/50 shadow-xl backdrop-blur-xl flex flex-col items-center justify-center cursor-pointer transition-all active:scale-90 text-[10px] font-black"
-                title="Vista piana verso Nord"
+                className="w-10 h-10 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/50 shadow-xl backdrop-blur-xl flex flex-col items-center justify-center cursor-pointer transition-all active:scale-90 text-[8px] font-black"
+                title="Raddrizza: orienta a Nord e imposta vista ortogonale piana (0°)"
               >
-                <span>Nord</span>
+                <span>🧭</span>
+                <span className="text-[7px]">DRITTO</span>
               </button>
             )}
 
+            {/* ORBITA 360° */}
             <button
               id="btn-orbit-360"
               onClick={() => setIsOrbiting(!isOrbiting)}
-              className={`w-11 h-11 rounded-xl shadow-xl flex items-center justify-center cursor-pointer transition-all border ${
+              className={`w-10 h-10 rounded-xl shadow-xl flex items-center justify-center cursor-pointer transition-all border ${
                 isOrbiting
                   ? 'bg-blue-500 text-white border-blue-300 animate-spin shadow-blue-500/25'
                   : 'bg-slate-900/90 text-slate-200 border-slate-700/80 hover:bg-slate-800'
               }`}
-              title={isOrbiting ? 'Ferma orbita' : 'Ruota attorno alla città'}
+              title={isOrbiting ? 'Ferma Volo 360°' : 'Volo Panoramico Orbitale 360°'}
             >
               {isOrbiting ? <Pause className="w-4 h-4" /> : <RotateCw className="w-4 h-4" />}
             </button>
 
+            {/* CICLO STILE CARTOGRAFICO: STRADALE 3D -> SATELLITE -> NOTTE */}
             <button
               id="btn-urbano-style-mode"
               type="button"
               onClick={() => {
-                setMapStyleMode((prev) => (prev === 'vector3d' ? 'satellite' : prev === 'satellite' ? 'night3d' : 'vector3d'));
+                setMapStyleMode((prev) => {
+                  const next = prev === 'vector3d' ? 'satellite' : prev === 'satellite' ? 'night3d' : 'vector3d';
+                  toast.info(
+                    next === 'satellite'
+                      ? '🛰️ Vista Satellitare + Edifici OSM 3D'
+                      : next === 'night3d'
+                      ? '🌙 Vista Notturna Urbana 3D'
+                      : '🗺️ Vista Stradale Architettonica 3D'
+                  );
+                  return next;
+                });
               }}
-              className="w-11 h-11 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-700/80 shadow-xl backdrop-blur-xl flex flex-col items-center justify-center cursor-pointer transition-all active:scale-90 font-black text-[10px]"
-              title="Cambia stile mappa"
+              className="w-10 h-10 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-700/80 shadow-xl backdrop-blur-xl flex flex-col items-center justify-center cursor-pointer transition-all active:scale-90 font-black text-[8px]"
+              title="Cambia stile cartografico (Stradale 3D / Satellite / Notte)"
             >
               <Layers className="w-4 h-4 text-[#00ff66]" />
-              <span className="leading-none mt-0.5">
-                {mapStyleMode === 'satellite' ? 'Sat' : mapStyleMode === 'night3d' ? 'Notte' : 'Strade'}
+              <span className="leading-none mt-0.5 uppercase">
+                {mapStyleMode === 'satellite' ? 'SAT' : mapStyleMode === 'night3d' ? 'NOTTE' : 'MAPPA'}
               </span>
             </button>
 
+            {/* TOGGLE RILIEVO OROGRAFICO TERRARIUM DEM 3D */}
             <button
               id="btn-urbano-terrain-dem"
               type="button"
               onClick={() => setShowTerrain3D((prev) => !prev)}
-              className={`w-11 h-11 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer transition-all border active:scale-90 font-black text-[10px] ${
+              className={`w-10 h-10 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer transition-all border active:scale-90 font-black text-[8px] ${
                 showTerrain3D
                   ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow-emerald-500/30'
                   : 'bg-slate-900/90 text-emerald-300 border-slate-700/80 hover:bg-slate-800'
               }`}
-              title="Rilievo colline e montagne"
+              title="Attiva/Disattiva rilievo orografico reale DEM Terrarium"
             >
               <Mountain className="w-4 h-4" />
-              <span className="leading-none mt-0.5">Rilievi</span>
+              <span className="leading-none mt-0.5">DEM</span>
             </button>
 
+            {/* TOGGLE GOOGLE PHOTOREALISTIC 3D TILES OPZIONALE (GATED DA CHIAVE API) */}
             <button
               id="btn-urbano-photorealistic"
               type="button"
               onClick={() => {
                 const hasKey = Boolean(getConfiguredGoogleMapsKey());
                 if (!useGooglePhotorealistic && !hasKey) {
-                  toast.info('Vista fotografica attiva solo con chiave configurata');
+                  toast.info('Google Photorealistic 3D Tiles richiede VITE_GOOGLE_MAPS_API_KEY', {
+                    description: 'Apro l’informativa sicura a costo zero con fallback Open-Data 3D.',
+                  });
                 }
                 setUseGooglePhotorealistic((prev) => !prev);
               }}
-              className={`w-11 h-11 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer transition-all border active:scale-90 font-black text-[10px] ${
+              className={`w-10 h-10 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer transition-all border active:scale-90 font-black text-[8px] ${
                 useGooglePhotorealistic
                   ? 'bg-[#00ff66] text-black border-[#00ff66] shadow-[#00ff66]/30'
                   : 'bg-slate-900/90 text-amber-300 border-slate-700/80 hover:bg-slate-800'
               }`}
-              title="Vista fotografica 3D"
+              title="Google Photorealistic 3D Tiles (Opzionale con API Key)"
             >
               <Building2 className="w-4 h-4" />
-              <span className="leading-none mt-0.5">Foto</span>
+              <span className="leading-none mt-0.5">FOTO3D</span>
             </button>
 
+            {/* WEBCAM LIVE WINDY V3 */}
             <button
               id="btn-urbano-webcams"
               type="button"
               onClick={() => setShowWebcamsModal(true)}
-              className="w-11 h-11 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-sky-300 border border-slate-700/80 shadow-xl backdrop-blur-xl flex flex-col items-center justify-center cursor-pointer transition-all active:scale-90 font-black text-[10px]"
-              title="Webcam live"
+              className="w-10 h-10 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-sky-300 border border-slate-700/80 shadow-xl backdrop-blur-xl flex flex-col items-center justify-center cursor-pointer transition-all active:scale-90 font-black text-[8px]"
+              title="Webcam Live territoriali (Windy Webcams API v3)"
             >
               <Camera className="w-4 h-4" />
-              <span className="leading-none mt-0.5">Cam</span>
+              <span className="leading-none mt-0.5">CAM</span>
             </button>
 
+            {/* TOGGLE RADAR PRECIPITAZIONI RAINVIEWER SU MAPPA */}
             <button
               id="btn-urbano-radar"
               type="button"
               onClick={() => setRadarOverlayEnabled((prev) => !prev)}
-              className={`w-11 h-11 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer transition-all border active:scale-90 font-black text-[10px] ${
+              className={`w-10 h-10 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer transition-all border active:scale-90 font-black text-[9px] ${
                 radarOverlayEnabled
                   ? 'bg-sky-500 text-slate-950 border-sky-300 shadow-sky-500/30'
                   : 'bg-slate-900/90 text-sky-400 border-slate-700/80 hover:bg-slate-800'
               }`}
-              title="Pioggia e nuvole in diretta"
+              title="Mostra/Nascondi radar meteorologico reale RainViewer sulla mappa"
             >
               <Radar className="w-4 h-4" />
-              <span className="leading-none mt-0.5">Pioggia</span>
+              <span className="text-[7px] leading-none mt-0.5">RADAR</span>
             </button>
           </>
         )}
@@ -3170,11 +2845,65 @@ export default function Urbano3D({
         </div>
       )}
 
-      {/* CONTENITORE IN BASSO A SINISTRA (RIEPILOGO TERRITORIO COMPATTO) */}
-      <div className="absolute bottom-10 left-4 right-14 sm:right-auto z-30 pointer-events-none flex flex-col items-start gap-1.5">
+      {/* CONTENITORE IMPILATO IN BASSO A SINISTRA (BARRA MEZZI VISIBILE SOLO QUANDO SI PIANIFICA/AVVIA UN PERCORSO) */}
+      <div className="absolute bottom-10 left-4 right-14 sm:right-auto z-40 pointer-events-none flex flex-col items-start gap-1.5">
+        {!isNavigating && (showRoutePlanner || isCalculatingRoute || Boolean(activeRoute)) && (
+          <div id="urbano-route-transport-bar" className="pointer-events-auto flex flex-wrap items-center gap-1 bg-black/90 border border-zinc-800 rounded-xl p-1 shadow-xl">
+            <button
+              type="button"
+              onClick={() => setNavProfile('walking')}
+              className={`px-2 py-1 rounded-lg text-[10px] font-black cursor-pointer transition-colors ${
+                navProfile === 'walking' ? 'bg-sky-500 text-slate-950' : 'text-zinc-300 hover:bg-zinc-900'
+              }`}
+              title="Modalità navigazione a piedi"
+            >
+              🚶 Piedi
+            </button>
+            <button
+              type="button"
+              onClick={() => setNavProfile('cycling')}
+              className={`px-2 py-1 rounded-lg text-[10px] font-black cursor-pointer transition-colors ${
+                navProfile === 'cycling' ? 'bg-sky-500 text-slate-950' : 'text-zinc-300 hover:bg-zinc-900'
+              }`}
+              title="Modalità navigazione in bicicletta"
+            >
+              🚲 Bici
+            </button>
+            <button
+              type="button"
+              onClick={() => setNavProfile('driving')}
+              className={`px-2 py-1 rounded-lg text-[10px] font-black cursor-pointer transition-colors ${
+                navProfile === 'driving' ? 'bg-sky-500 text-slate-950' : 'text-zinc-300 hover:bg-zinc-900'
+              }`}
+              title="Modalità navigazione in auto"
+            >
+              🚗 Auto
+            </button>
+            <button
+              id="btn-quick-start-navigation"
+              type="button"
+              onClick={() => startTurnByTurnNavigation()}
+              disabled={isCalculatingRoute}
+              className="px-2.5 py-1 rounded-lg bg-[#00ff66] hover:bg-[#00e65c] text-black text-[10px] font-black flex items-center gap-1 cursor-pointer shadow-md"
+            >
+              <Navigation className="w-3 h-3" />
+              <span>{isCalculatingRoute ? 'Calcolo...' : 'Avvia Navigazione'}</span>
+            </button>
+            {!activeRoute && !isCalculatingRoute && (
+              <button
+                type="button"
+                onClick={() => setShowRoutePlanner(false)}
+                className="p-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+                title="Chiudi barra percorso"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        )}
 
-        {/* FOOTER INFORMATIVO TERRITORIO */}
-        <div className="pointer-events-auto text-xs text-slate-300 font-medium flex flex-wrap items-center gap-x-2 gap-y-1 bg-slate-950/90 px-3 py-1.5 rounded-2xl backdrop-blur-md border border-slate-800 shadow-2xl">
+        {/* FOOTER INFORMATIVO & TELEMETRIA 3D */}
+        <div className="pointer-events-auto text-[10px] text-slate-300 font-medium flex flex-wrap items-center gap-x-2 gap-y-1 bg-slate-950/90 px-3 py-1.5 rounded-2xl backdrop-blur-md border border-slate-800 shadow-2xl">
           <span className="flex items-center gap-1.5 font-bold text-white">
             <span className="text-xs">{currentPlace.flag || '📍'}</span>
             <span>{currentPlace.name}</span>
@@ -3400,11 +3129,7 @@ export default function Urbano3D({
                     toast.error('Coordinate reali di questo esercente non disponibili');
                     return;
                   }
-                  openGoogleMapsDirections({
-                    lat: selectedSponsor.lat,
-                    lng: selectedSponsor.lng,
-                    name: selectedSponsor.name,
-                  });
+                  handleCalculateRoute(selectedSponsor.lat, selectedSponsor.lng, selectedSponsor.name);
                 }}
                 disabled={isCalculatingRoute}
                 className="py-2.5 px-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black flex flex-col items-center justify-center gap-1 shadow-lg shadow-emerald-500/25 cursor-pointer active:scale-95 transition-all"
@@ -3418,6 +3143,39 @@ export default function Urbano3D({
         </div>
         );
       })()}
+
+      {/* MODALE UFFICIALE DETTAGLIO COMMERCIANTE (Aperto al click su qualsiasi pin commerciante) */}
+      <MerchantDetailModal
+        isOpen={Boolean(selectedMerchantModal)}
+        onClose={() => setSelectedMerchantModal(null)}
+        businesses={allMerchants}
+        selectedBusiness={selectedMerchantModal}
+        onSelectBusiness={(biz) => setSelectedMerchantModal(biz)}
+        onOpenVoiceChat={(biz) => {
+          if (onOpenVoiceChat) onOpenVoiceChat(biz);
+        }}
+        onFlyToBusiness={(biz) => {
+          if (mapRef.current && isValidCoord(biz.lat, biz.lng)) {
+            mapRef.current.flyTo({
+              center: [biz.lng, biz.lat],
+              zoom: 17.5,
+              pitch: 60,
+              duration: 900,
+            });
+          }
+        }}
+        onNavigateToBusiness={(biz) => {
+          if (!isValidCoord(biz.lat, biz.lng)) {
+            toast.error('Coordinate reali di questa attività non disponibili');
+            return;
+          }
+          startTurnByTurnNavigation({
+            lat: biz.lat,
+            lng: biz.lng,
+            name: biz.name,
+          });
+        }}
+      />
 
       {/* MODAL WEBCAM LIVE WINDY V3 */}
       <LiveWebcamsModal

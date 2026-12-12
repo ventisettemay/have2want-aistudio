@@ -3668,12 +3668,14 @@ async function startServer() {
 
       const sectionHint =
         targetSection === 'PULSE'
-          ? 'Contenuto Video/Musica per Defiance Pulse'
+          ? 'Spazio Creator Defiance Pulse (Video, Video Musicali o Brani Audio: ambiente creativo distinto dalle promo commerciali)'
           : targetSection === 'KM0'
-          ? 'Prodotto agricolo locale Filiera Km 0'
+          ? 'Produttore locale Filiera Corta Km 0 (prodotti freschi/artigianali del territorio con stima in Pi)'
+          : targetSection === 'LAVORO'
+          ? 'Bacheca Lavoro P2P (competenza manuale, riparazione o servizio locale: accordo diretto o in Pi)'
           : targetSection === 'AD'
-          ? 'Promozione Vetrina o Annuncio Sponsorizzato H2W'
-          : 'Annuncio di vendita, scambio/baratto o ricerca P2P';
+          ? 'Inserzione Commerciale / Vetrina Azienda H2W (servizio visibilità regolato esclusivamente in Pi Coin SDK)'
+          : 'Annuncio Privato P2P (pubblicazione gratuita via sblocco spot: Vendita, Baratto o Ricerca)';
 
       const parts: any[] = [];
       if (trimmedImg) {
@@ -3687,14 +3689,21 @@ async function startServer() {
       }
 
       parts.push({
-        text: `Analizza questo input e compila i metadati in italiano conciso per Have2Want Plus.
-Sezione di destinazione: ${sectionHint}.
-Testo utente: ${trimmedPrompt || '(nessuno)'}
-URL esterno: ${trimmedUrl || '(nessuno)'}
+        text: `Analizza questo input (foto, voce o breve nota) e prepara una scheda visiva essenziale in italiano per Have2Want Plus.
+Non creare questionari: deduci tutto il possibile in autonomia.
+Sezione di destinazione e ruolo economico: ${sectionHint}.
+Testo/Voce utente: ${trimmedPrompt || '(nessuno)'}
+URL o media collegato: ${trimmedUrl || '(nessuno)'}
 Scegli category tra: casa_fai_da_te, auto_moto_veicoli, elettronica_informatica, libri_scuola_cultura, servizi_lavoro_buoni, abbigliamento_accessori, alimentari_km0, rete_specialisti_supporto.
-Scegli intent tra: VENDO, BARATTO_SCAMBIO, ACQUISTO_CERCO.
+Scegli intent tra: VENDO, BARATTO_SCAMBIO, ACQUISTO_CERCO, OFFRO_SERVIZIO.
 Scegli mediaKind tra: VIDEO, MUSIC_VIDEO, AUDIO.
-Restituisci titolo corto (max 55 caratteri), descrizione concisa (1-2 frasi) e stima prezzo reale in EUR.`,
+Regole:
+- title: max 52 caratteri, chiaro e visivo.
+- description: max 1-2 frasi brevi e concrete.
+- estimatedPriceEur: stima indicativa reale in EUR (numero >= 0).
+- estimatedPiPrice: equivalente indicativo in Pi Coin (1 Pi ~ 0.0674 EUR, arrotondato a 1 decimale; 0 se baratto puro).
+- desiredExchange: se baratto, oggetto/servizio suggerito in cambio (stringa breve, altrimenti vuoto).
+- missingHint: solo SE manca un dato pratico essenziale (es. "Aggiungi solo la tua città" oppure "Indica cosa vorresti in cambio"), scrivi una dritta di max 8 parole; altrimenti lascia stringa vuota "".`,
       });
 
       const response = await ai.models.generateContent({
@@ -3710,9 +3719,12 @@ Restituisci titolo corto (max 55 caratteri), descrizione concisa (1-2 frasi) e s
               category: { type: Type.STRING },
               intent: { type: Type.STRING },
               estimatedPriceEur: { type: Type.NUMBER },
+              estimatedPiPrice: { type: Type.NUMBER },
+              desiredExchange: { type: Type.STRING },
               mediaKind: { type: Type.STRING },
+              missingHint: { type: Type.STRING },
             },
-            required: ['title', 'description', 'category', 'intent', 'estimatedPriceEur', 'mediaKind'],
+            required: ['title', 'description', 'category', 'intent', 'estimatedPriceEur', 'estimatedPiPrice', 'mediaKind'],
           },
         },
       });

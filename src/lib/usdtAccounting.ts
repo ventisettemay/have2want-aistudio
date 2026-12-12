@@ -1,6 +1,6 @@
 // ============================================================================
-// HAVE2WANT PLUS - USDT ACCOUNTING FOR EXTERNAL MARKETPLACE
-// Tracciamento commissioni USDT su acquisti esterni (eBay, AliExpress, ecc.)
+// HAVE2WANT PLUS - PI COIN ACCOUNTING FOR EXTERNAL MARKETPLACE
+// Tracciamento ordini e commissioni partner esclusivamente in Pi Coin (π)
 // ============================================================================
 
 export type CommissionStatus = "pending" | "confirmed" | "paid" | "cancelled";
@@ -12,9 +12,8 @@ export interface ExternalCommission {
   partnerName: string; // es. "eBay", "AliExpress"
   partnerTrackingId: string;
   commissionRate: number; // percentuale (es. 0.03 = 3%)
-  saleAmountUsd: number;
-  commissionAmountUsd: number;
-  commissionAmountPi: number; // convertito al prezzo Pi reale
+  saleAmountPi: number;
+  commissionAmountPi: number;
   status: CommissionStatus;
   buyerUsername?: string;
   createdAt: string;
@@ -24,51 +23,46 @@ export interface ExternalCommission {
   transactionHash?: string;
 }
 
-export interface UsdtAccountingState {
-  totalSalesUsd: number;
-  totalCommissionUsd: number;
+export interface PiAccountingState {
+  totalSalesPi: number;
   totalCommissionPi: number;
-  pendingCommissionUsd: number;
-  confirmedCommissionUsd: number;
-  paidCommissionUsd: number;
+  pendingCommissionPi: number;
+  confirmedCommissionPi: number;
+  paidCommissionPi: number;
   commissions: ExternalCommission[];
   payoutWalletAddress: string;
 }
 
-const STORAGE_KEY = "have2want_usdt_accounting_v1";
+const STORAGE_KEY = "have2want_pi_accounting_v1";
 
-// Tasso di conversione Pi -> USD RIMOSSO: usare esclusivamente piRealPriceService
-// export const PI_TO_USD_RATE = 0.0751; // RIMOSSO - placeholder hardcoded non conforme
-
-export function getUsdtAccountingState(): UsdtAccountingState {
+export function getUsdtAccountingState(): PiAccountingState {
   if (typeof localStorage === "undefined") {
-    return initUsdtAccountingState();
+    return initPiAccountingState();
   }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      return initUsdtAccountingState();
+      return initPiAccountingState();
     }
-    return JSON.parse(raw);
+    return { ...initPiAccountingState(), ...JSON.parse(raw) };
   } catch {
-    return initUsdtAccountingState();
+    return initPiAccountingState();
   }
 }
 
-function initUsdtAccountingState(): UsdtAccountingState {
+function initPiAccountingState(): PiAccountingState {
   return {
-    totalSalesUsd: 0,
-    totalCommissionUsd: 0,
+    totalSalesPi: 0,
     totalCommissionPi: 0,
-    pendingCommissionUsd: 0,
-    confirmedCommissionUsd: 0,
-    paidCommissionUsd: 0,
+    pendingCommissionPi: 0,
+    confirmedCommissionPi: 0,
+    paidCommissionPi: 0,
     commissions: [],
     payoutWalletAddress: "",
   };
 }
 
-export function saveUsdtAccountingState(state: UsdtAccountingState): void {
+export function saveUsdtAccountingState(state: PiAccountingState): void {
   if (typeof localStorage === "undefined") return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -83,13 +77,12 @@ export function registerExternalCommission(
   partnerName: string,
   partnerTrackingId: string,
   commissionRate: number,
-  saleAmountUsd: number,
+  saleAmountPi: number,
   buyerUsername?: string
 ): ExternalCommission {
   const state = getUsdtAccountingState();
-  const commissionAmountUsd = Number((saleAmountUsd * commissionRate).toFixed(4));
-  // commissionAmountPi calcolato on-demand via piRealPriceService, non hardcodato
-  const commissionAmountPi = 0;
+  const safeSalePi = Number.isFinite(saleAmountPi) ? Math.max(0, saleAmountPi) : 0;
+  const commissionAmountPi = Number((safeSalePi * commissionRate).toFixed(4));
 
   const commission: ExternalCommission = {
     id: `comm_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -98,8 +91,7 @@ export function registerExternalCommission(
     partnerName,
     partnerTrackingId,
     commissionRate,
-    saleAmountUsd,
-    commissionAmountUsd,
+    saleAmountPi: safeSalePi,
     commissionAmountPi,
     status: "pending",
     buyerUsername,
@@ -107,10 +99,9 @@ export function registerExternalCommission(
   };
 
   state.commissions.unshift(commission);
-  state.totalSalesUsd = Number((state.totalSalesUsd + saleAmountUsd).toFixed(2));
-  state.totalCommissionUsd = Number((state.totalCommissionUsd + commissionAmountUsd).toFixed(4));
+  state.totalSalesPi = Number((state.totalSalesPi + safeSalePi).toFixed(2));
   state.totalCommissionPi = Number((state.totalCommissionPi + commissionAmountPi).toFixed(4));
-  state.pendingCommissionUsd = Number((state.pendingCommissionUsd + commissionAmountUsd).toFixed(4));
+  state.pendingCommissionPi = Number((state.pendingCommissionPi + commissionAmountPi).toFixed(4));
 
   saveUsdtAccountingState(state);
   return commission;
@@ -123,8 +114,8 @@ export function confirmCommission(commissionId: string): ExternalCommission | nu
 
   commission.status = "confirmed";
   commission.confirmedAt = new Date().toISOString();
-  state.pendingCommissionUsd = Number((state.pendingCommissionUsd - commission.commissionAmountUsd).toFixed(4));
-  state.confirmedCommissionUsd = Number((state.confirmedCommissionUsd + commission.commissionAmountUsd).toFixed(4));
+  state.pendingCommissionPi = Number(Math.max(0, state.pendingCommissionPi - commission.commissionAmountPi).toFixed(4));
+  state.confirmedCommissionPi = Number((state.confirmedCommissionPi + commission.commissionAmountPi).toFixed(4));
 
   saveUsdtAccountingState(state);
   return commission;
@@ -143,36 +134,20 @@ export function payCommission(
   commission.paidAt = new Date().toISOString();
   commission.payoutWalletAddress = payoutWalletAddress;
   commission.transactionHash = transactionHash;
-  state.paidCommissionUsd = Number((state.paidCommissionUsd + commission.commissionAmountUsd).toFixed(4));
+  state.paidCommissionPi = Number((state.paidCommissionPi + commission.commissionAmountPi).toFixed(4));
   state.payoutWalletAddress = payoutWalletAddress;
 
   saveUsdtAccountingState(state);
   return commission;
 }
 
-export function setPayoutWallet(address: string): UsdtAccountingState {
+export function setPayoutWallet(address: string): PiAccountingState {
   const state = getUsdtAccountingState();
   state.payoutWalletAddress = address;
   saveUsdtAccountingState(state);
   return state;
 }
 
-/**
- * Converte una commissione USDT in Pi usando il prezzo reale di mercato.
- * Usa esclusivamente piRealPriceService. Nessun tasso fisso hardcodato.
- */
-export async function convertCommissionToPi(
-  commissionAmountUsd: number
-): Promise<number> {
-  try {
-    const { getCachedPiRealPrice } = await import("./piRealPriceService");
-    const price = getCachedPiRealPrice();
-    if (price.priceUsd > 0) {
-      return Number((commissionAmountUsd / price.priceUsd).toFixed(4));
-    }
-  } catch {
-    // Nessun fallback hardcodato: restituisce 0 e segnala errore al chiamante
-    console.warn('[USDT Accounting] Impossibile ottenere prezzo Pi reale');
-  }
-  return 0;
+export async function convertCommissionToPi(amountPi: number): Promise<number> {
+  return Number.isFinite(amountPi) ? Number(amountPi.toFixed(4)) : 0;
 }

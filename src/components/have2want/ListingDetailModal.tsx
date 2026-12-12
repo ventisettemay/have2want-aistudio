@@ -18,7 +18,6 @@ import {
   Flag
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { getCachedPiRealPrice } from '@/lib/piRealPriceService';
 
 export interface ListingDetailItem {
   id: string;
@@ -43,6 +42,9 @@ export interface ListingDetailItem {
   wantsInExchange?: string;
   acceptsPi?: boolean;
   piPrice?: number;
+  sku?: string;
+  ean?: string;
+  partNumber?: string;
   deliveryOption?: 'HANDSHAKE_ONLY' | 'SHIPPING_AVAILABLE' | 'BOTH';
 }
 
@@ -205,33 +207,20 @@ export const ListingDetailModal: React.FC<ListingDetailModalProps> = ({
               </h1>
             </div>
 
-            {/* Blocco Prezzo / Pi Network */}
+            {/* Blocco Prezzo Pi Coin (π) */}
             <div className="px-4 py-2.5 rounded-2xl bg-black border border-zinc-800 flex items-center gap-3 shrink-0 self-start">
-              {listing.price !== undefined && listing.price > 0 ? (
-                <div className="text-right">
-                  <span className="block text-[10px] text-zinc-400 uppercase font-mono">Valore Stimato</span>
-                  <span className="text-lg font-black text-white font-mono">
-                    {listing.price} {listing.currency || '€'}
-                  </span>
-                </div>
-              ) : null}
-
-              <div className="text-right border-l border-zinc-800 pl-3">
+              <div className="text-right">
                 <span className="block text-[10px] text-amber-400 uppercase font-mono flex items-center gap-1 justify-end">
                   <Coins className="w-3 h-3 text-amber-400" />
-                  Pi Network
+                  Pi Coin (π)
                 </span>
                 <span className="text-lg font-black text-amber-300 font-mono block">
-                  {listing.piPrice ? `${listing.piPrice} π` : 'Accetta Pi'}
+                  {listing.piPrice && listing.piPrice > 0
+                    ? `${listing.piPrice} π`
+                    : listing.price && listing.price > 0
+                      ? `${listing.price} π`
+                      : 'Baratto / Pi'}
                 </span>
-                {listing.piPrice ? (() => {
-                  const piRate = getCachedPiRealPrice();
-                  return (
-                    <span className="text-[10px] text-zinc-400 font-mono block">
-                      ≈ {(listing.price !== undefined && listing.price > 0 ? listing.price : (listing.piPrice * piRate.priceEur)).toFixed(2)} € (Mercato CMC ~{piRate.priceUsd.toFixed(3)}$)
-                    </span>
-                  );
-                })() : null}
               </div>
             </div>
           </div>
@@ -248,14 +237,14 @@ export const ListingDetailModal: React.FC<ListingDetailModalProps> = ({
           <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2">
             <div className="flex items-center gap-2 text-amber-300 text-xs font-black uppercase tracking-wider">
               <Handshake className="w-4 h-4 text-amber-400" />
-              <span>Cosa Vuole in Cambio (Baratto & Accordo)</span>
+              <span>Cosa Vuole in Cambio (Baratto &amp; Accordo)</span>
             </div>
             <p className="text-xs text-amber-100/90 leading-relaxed font-medium">
-              {listing.wantsInExchange || 'Accetta proposte di baratto alla pari, beni di valore equivalente o transazione diretta in Pi.'}
+              {listing.wantsInExchange || 'Accetta proposte di baratto alla pari, beni di valore equivalente o transazione diretta in Pi Coin (π).'}
             </p>
           </div>
 
-          {/* Specifiche Tecniche & Condizioni */}
+          {/* Specifiche Tecniche, Condizioni & Codici Identificativi */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div className="p-3.5 rounded-xl bg-black border border-zinc-900 flex items-center justify-between">
               <span className="text-zinc-400 font-medium">Condizione del Bene</span>
@@ -270,6 +259,13 @@ export const ListingDetailModal: React.FC<ListingDetailModalProps> = ({
                 Recente
               </span>
             </div>
+            {(listing.sku || listing.ean || listing.partNumber) && (
+              <div className="p-3.5 rounded-xl bg-black border border-zinc-900 sm:col-span-2 flex flex-wrap gap-3 font-mono text-[11px] text-zinc-300">
+                {listing.sku && <span>SKU: <strong className="text-white">{listing.sku}</strong></span>}
+                {listing.ean && <span>EAN: <strong className="text-white">{listing.ean}</strong></span>}
+                {listing.partNumber && <span>Part Number: <strong className="text-white">{listing.partNumber}</strong></span>}
+              </div>
+            )}
           </div>
 
           {/* Opzioni di Consegna & Ritiro (Territoriale vs Spedizione) */}

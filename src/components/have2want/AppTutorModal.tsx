@@ -209,9 +209,17 @@ export default function AppTutorModal({ isOpen, onClose, onActionTrigger }: AppT
               <GraduationCap className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-sm font-black text-white uppercase tracking-wider">
-                Guida Rapida HAVE2WANT
-              </h3>
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-black text-white uppercase tracking-wider">
+                  Tutor Ufficiale HAVE2WANT
+                </h3>
+                <span className="text-[10px] font-black px-2 py-0.5 rounded bg-[#00ff66] text-black">
+                  Guida Passo-Passo
+                </span>
+              </div>
+              <p className="text-[11px] text-zinc-400">
+                Impara in pochi passi come usare tutte le funzioni dell'app
+              </p>
             </div>
           </div>
 
@@ -276,8 +284,8 @@ export default function AppTutorModal({ isOpen, onClose, onActionTrigger }: AppT
             </div>
 
             <div className="space-y-1">
-              <span className="text-xs font-bold text-[#00ff66]">
-                Passo {currentStep.stepNumber} di {TUTOR_STEPS.length}
+              <span className="text-[10px] font-mono uppercase font-black tracking-wider text-[#00ff66]">
+                CAPITOLO {currentStep.stepNumber} • {currentStep.id.toUpperCase()}
               </span>
               <h2 className="text-base sm:text-lg font-black text-white leading-tight">
                 {currentStep.title}

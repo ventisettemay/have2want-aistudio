@@ -1,182 +1,257 @@
 import React, { useState, useMemo } from 'react';
 import {
   Search,
+  ExternalLink,
   ShoppingBag,
-  ArrowRight,
+  Repeat,
+  Wallet,
   X,
+  Star,
+  Settings,
   Briefcase,
   Handshake,
-  Scale,
-  ExternalLink,
   Truck,
-  MapPin,
-  Coins,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { HaveWantListing, PioneerUser } from '@/types';
-import { calculateRealPiEquivalent } from '@/lib/piRealPriceService';
+import {
+  GlobalProduct,
+  searchGlobalProducts,
+  getPartnerWalletConfig,
+  savePartnerWalletConfig,
+  buildMonetizedProductUrl,
+  PartnerWalletConfig,
+} from '@/lib/globalProductsCatalog';
+import { HaveWantListing, PioneerUser, RealCategoryKey, RealSubcategoryKey } from '@/types';
 import MarketplaceOrderModal, { MarketplaceOrderTarget } from './MarketplaceOrderModal';
 import BachecaLavoroP2P from './BachecaLavoroP2P';
+import DisappearingAdBanner from './DisappearingAdBanner';
 
-export type GlobalMarketSection = 'VENDITE_P2P' | 'BARATTO' | 'LAVORO' | 'CATALOGO';
+export type GlobalMarketSection = 'CATALOGO' | 'BARATTO' | 'LAVORO';
 
 interface GlobalMarketplaceViewProps {
   onBack?: () => void;
   onAddWantListing?: (listing: HaveWantListing) => void;
-  listings?: HaveWantListing[];
-  onTriggerHandshake?: (listing: HaveWantListing) => void;
-  onOpenSupplyCompare?: () => void;
-  onOpenExternalMarket?: () => void;
   currentUser?: PioneerUser;
   initialSection?: GlobalMarketSection;
   embedded?: boolean;
 }
 
-function normalizeSection(sec?: GlobalMarketSection): 'VENDITE_P2P' | 'BARATTO' | 'LAVORO' {
-  if (sec === 'BARATTO') return 'BARATTO';
-  if (sec === 'LAVORO') return 'LAVORO';
-  return 'VENDITE_P2P';
-}
-
 export function GlobalMarketplaceView({
   onBack,
   onAddWantListing,
-  listings = [],
-  onTriggerHandshake,
-  onOpenSupplyCompare,
-  onOpenExternalMarket,
   currentUser,
-  initialSection = 'VENDITE_P2P',
+  initialSection = 'CATALOGO',
   embedded = false,
 }: GlobalMarketplaceViewProps) {
-  const [activeSection, setActiveSection] = useState<'VENDITE_P2P' | 'BARATTO' | 'LAVORO'>(() =>
-    normalizeSection(initialSection)
-  );
+  const [activeSection, setActiveSection] = useState<GlobalMarketSection>(initialSection);
   const [searchQuery, setSearchQuery] = useState('');
-  const [intentFilter, setIntentFilter] = useState<'ALL' | 'VENDO' | 'BARATTO' | 'CERCO'>('ALL');
-  const [selectedItem, setSelectedItem] = useState<any | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [walletConfig, setWalletConfig] = useState<PartnerWalletConfig>(getPartnerWalletConfig());
+  const [showWalletModal, setShowWalletModal] = useState(false);
+  const [tempWalletAddress, setTempWalletAddress] = useState(walletConfig.payoutWalletAddress);
+  const [tempPartnerId, setTempPartnerId] = useState(walletConfig.partnerTrackingId);
   const [orderTarget, setOrderTarget] = useState<MarketplaceOrderTarget | null>(null);
   const [showOrdersModal, setShowOrdersModal] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   // Baratto / Cerco / Acquisto state
   const [barattoIntent, setBarattoIntent] = useState<'BARATTO_SCAMBIO' | 'ACQUISTO_CERCO'>('BARATTO_SCAMBIO');
   const [barattoHave, setBarattoHave] = useState('');
   const [barattoWant, setBarattoWant] = useState('');
-  const [barattoCity, setBarattoCity] = useState(currentUser?.city || '');
-  const [barattoItems, setBarattoItems] = useState<
-    Array<{
-      id: string;
-      intent: 'BARATTO_SCAMBIO' | 'ACQUISTO_CERCO';
-      title: string;
-      city: string;
-      author: string;
-    }>
-  >([]);
+  const [barattoCity, setBarattoCity] = useState(currentUser?.city || 'Roma');
+  const [barattoItems, setBarattoItems] = useState([
+    {
+      id: 'brt_1',
+      intent: 'BARATTO_SCAMBIO',
+      title: 'Offro: Bicicletta Gravel 28" · Cerco: Trapano a batteria o Pannello Solare',
+      city: 'Bologna',
+      author: 'Marco R.',
+    },
+    {
+      id: 'brt_2',
+      intent: 'ACQUISTO_CERCO',
+      title: 'Cerco: Forno elettrico da banco / Impastatrice per laboratorio',
+      city: 'Napoli',
+      author: 'Lucia M.',
+    },
+  ]);
 
   React.useEffect(() => {
-    setActiveSection(normalizeSection(initialSection));
+    setActiveSection(initialSection);
   }, [initialSection]);
 
-  const internalListings = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return (listings || []).filter((item: any) => {
-      if (item?.isExternal || item?.source_type === 'external') return false;
-      const itemIntent = String(item?.intent || item?.action_type || '').toUpperCase();
-      if (intentFilter === 'VENDO' && !itemIntent.includes('VENDO')) return false;
-      if (intentFilter === 'BARATTO' && !itemIntent.includes('BARATTO')) return false;
-      if (intentFilter === 'CERCO' && !itemIntent.includes('CERCO') && !itemIntent.includes('ACQUISTO')) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        String(item?.title || '').toLowerCase().includes(q) ||
-        String(item?.description || '').toLowerCase().includes(q) ||
-        String(item?.author?.city || item?.locationArea || '').toLowerCase().includes(q)
-      );
-    });
-  }, [listings, searchQuery, intentFilter]);
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
-  const resolveItemPi = (item: any) => {
-    const piPrice = Number(item?.piPrice || 0);
-    const fallbackPi = item?.price ? calculateRealPiEquivalent(Number(item.price), 'EUR').piAmount : 0;
-    return piPrice > 0 ? piPrice : fallbackPi;
+  const categories = [
+    { id: 'ALL', label: 'Tutti i Prodotti', icon: '🌐' },
+    { id: 'tecnologia', label: 'Tech & Smartphone', icon: '📱' },
+    { id: 'bricolage', label: 'Bricolage & Attrezzi', icon: '🛠️' },
+    { id: 'mobilita', label: 'Bici & Mobilità', icon: '🚲' },
+    { id: 'motori', label: 'Ricambi Auto & Moto', icon: '🔧' },
+    { id: 'moda', label: 'Moda & Outdoor', icon: '🧥' },
+    { id: 'casa', label: 'Casa & Pulizia Smart', icon: '🏠' },
+  ];
+
+  const products = useMemo(() => {
+    return searchGlobalProducts(searchQuery, selectedCategory);
+  }, [searchQuery, selectedCategory]);
+
+  const handleSaveWalletConfig = (e: React.FormEvent) => {
+    e.preventDefault();
+    const updated: PartnerWalletConfig = {
+      ...walletConfig,
+      payoutWalletAddress: tempWalletAddress.trim() || walletConfig.payoutWalletAddress,
+      partnerTrackingId: tempPartnerId.trim() || walletConfig.partnerTrackingId,
+      piPublicWallet: tempWalletAddress.trim() || walletConfig.piPublicWallet,
+      network: 'PI_WALLET_NONCUSTODIAL',
+    };
+    savePartnerWalletConfig(updated);
+    setWalletConfig(updated);
+    setShowWalletModal(false);
+    toast.success('Configurazione Pi Wallet salvata con successo!', {
+      description: `Indirizzo Pi Wallet non-custodial: ${updated.payoutWalletAddress.slice(0, 14)}...`,
+      duration: 3500,
+    });
+  };
+
+  const handleCreateWantFromProduct = (product: GlobalProduct) => {
+    let catKey: RealCategoryKey = 'elettronica_informatica';
+    let subKey: RealSubcategoryKey = 'telefonia_smartphone';
+
+    if (product.category === 'bricolage') {
+      catKey = 'attrezzi_lavoro';
+      subKey = 'elettroutensili_professionali';
+    } else if (product.category === 'mobilita' || product.category === 'motori') {
+      catKey = 'auto_moto_veicoli';
+      subKey = 'componenti_meccanici_ricambi';
+    } else if (product.category === 'moda') {
+      catKey = 'abbigliamento_accessori';
+      subKey = 'vestiario_abiti';
+    } else if (product.category === 'casa') {
+      catKey = 'arredamento_casa';
+      subKey = 'illuminazione_complementi';
+    }
+
+    const wantItem: any = {
+      id: `want_${Date.now()}`,
+      title: `CERCO: ${product.title}`,
+      description: `Cerco questo prodotto o modello equivalente per baratto o scambio in Pi Coin. Valore indicativo: ${product.formattedPrice}.`,
+      have_description: 'Offro baratto con altri oggetti o accordo in Pi Coin (π).',
+      want_description: product.title,
+      category: catKey,
+      subcategory: subKey,
+      intent: 'ACQUISTO_CERCO',
+      action_type: 'acquisto_cerco',
+      originType: 'REAL_P2P',
+      isExternal: false,
+      piPrice: product.pricePi,
+      sku: product.sku,
+      ean: product.ean,
+      partNumber: product.partNumber,
+      imageUrl: product.imageUrl,
+      images: [product.imageUrl],
+      created_at: new Date().toISOString(),
+      city: currentUser?.city || 'Roma',
+      author: {
+        name: currentUser?.name || 'Pioneer User',
+        username: currentUser?.username || 'pioneer_me',
+        avatar:
+          currentUser?.avatar ||
+          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80',
+        city: currentUser?.city || 'Roma',
+        reputation: 5.0,
+        isPioneerVerified: true,
+      },
+    };
+
+    if (onAddWantListing) {
+      onAddWantListing(wantItem);
+    }
+    toast.success(`Annuncio 'CERCO' pubblicato su Have2Want!`);
   };
 
   return (
-    <div className={`w-full ${embedded ? 'h-full overflow-y-auto' : 'min-h-screen'} bg-black text-white flex flex-col`}>
-      {/* Header Marketplace Interno */}
-      <div className="border-b border-zinc-900 bg-black/95 backdrop-blur-md px-4 sm:px-8 py-3.5 sticky top-0 z-30 flex flex-col sm:flex-row items-center justify-between gap-2.5">
+    <div
+      className={`w-full ${embedded ? 'h-full overflow-y-auto' : 'min-h-screen pt-14'} bg-black text-white flex flex-col`}
+    >
+      {/* Header Catalogo Globale */}
+      <div className="bg-black/95 backdrop-blur-md px-4 sm:px-8 py-4 sticky top-0 z-30 flex flex-col sm:flex-row items-center justify-between gap-3">
         <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-start">
           {onBack && !embedded && (
             <button
+              type="button"
               onClick={onBack}
-              className="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white text-xs font-bold transition-colors cursor-pointer"
+              className="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white text-xs font-bold transition-colors cursor-pointer border-0"
             >
-              ← Indietro
+              ← Torna Indietro
             </button>
           )}
-          <h1 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-            <ShoppingBag className="w-4 h-4 text-[#00ff66]" />
-            <span>MARKETPLACE INTERNO H2W</span>
-          </h1>
+          <div>
+            <h1 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
+              <span>MERCATO GLOBALE</span>
+              <span className="text-[10px] uppercase font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-[#00ff66]">
+                Listino Pi Coin (π)
+              </span>
+            </h1>
+            <p className="text-[11px] text-zinc-400">
+              Regolamento esclusivo in Pi Coin (π) via Pi SDK 2.0 o Pi Wallet non-custodial
+            </p>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          {onOpenSupplyCompare && (
-            <button
-              type="button"
-              onClick={onOpenSupplyCompare}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/40 text-teal-200 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer"
-            >
-              <Scale className="w-3.5 h-3.5" />
-              <span>Supply Compare</span>
-            </button>
-          )}
-          {onOpenExternalMarket && (
-            <button
-              type="button"
-              onClick={onOpenExternalMarket}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-orange-300 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>Market Esterni</span>
-            </button>
-          )}
+        <div className="flex items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => {
               setOrderTarget(null);
               setShowOrdersModal(true);
             }}
-            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/40 text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0"
+            className="px-3.5 py-2 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0 border-0"
+            title="Gestisci ordini tracciati in Pi Coin (π)"
           >
-            <Coins className="w-4 h-4 text-[#00ff66]" />
+            <ShoppingBag className="w-4 h-4 text-[#00ff66]" />
             <span>Ordini (π)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowWalletModal(true)}
+            className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-amber-300 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer border-0 active:scale-95"
+            title="Imposta il tuo indirizzo Pi Wallet non-custodial (π)"
+          >
+            <Wallet className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="font-mono whitespace-nowrap">
+              Pi: {walletConfig.payoutWalletAddress.slice(0, 6)}...{walletConfig.payoutWalletAddress.slice(-4)}
+            </span>
+            <Settings className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
           </button>
         </div>
       </div>
 
-      {/* Sotto-barra interna: Scambi P2P | Baratto / Cerco | Lavoro P2P */}
-      <div className="border-b border-zinc-900 bg-zinc-950/90 px-4 sm:px-8 py-2.5 flex flex-wrap items-center gap-2">
+      {/* Sotto-barra unificata senza cornici */}
+      <div className="bg-zinc-950/90 px-4 sm:px-8 py-2.5 flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={() => setActiveSection('VENDITE_P2P')}
-          className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer border transition-all ${
-            activeSection === 'VENDITE_P2P'
-              ? 'bg-[#00ff66] text-black border-[#00ff66]'
-              : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:text-white'
+          onClick={() => setActiveSection('CATALOGO')}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer border-0 transition-all ${
+            activeSection === 'CATALOGO'
+              ? 'bg-[#00ff66] text-black'
+              : 'bg-zinc-900 text-zinc-300 hover:text-white'
           }`}
         >
           <ShoppingBag className="w-3.5 h-3.5" />
-          <span>Scambi &amp; Offerte H2W</span>
+          <span>Prodotti del Mondo</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveSection('BARATTO')}
-          className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer border transition-all ${
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer border-0 transition-all ${
             activeSection === 'BARATTO'
-              ? 'bg-amber-400 text-black border-amber-300'
-              : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:text-white'
+              ? 'bg-amber-400 text-black'
+              : 'bg-zinc-900 text-zinc-300 hover:text-white'
           }`}
         >
           <Handshake className="w-3.5 h-3.5" />
@@ -185,10 +260,10 @@ export function GlobalMarketplaceView({
         <button
           type="button"
           onClick={() => setActiveSection('LAVORO')}
-          className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer border transition-all ${
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer border-0 transition-all ${
             activeSection === 'LAVORO'
-              ? 'bg-purple-500 text-white border-purple-400'
-              : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:text-white'
+              ? 'bg-purple-500 text-white'
+              : 'bg-zinc-900 text-zinc-300 hover:text-white'
           }`}
         >
           <Briefcase className="w-3.5 h-3.5" />
@@ -197,18 +272,18 @@ export function GlobalMarketplaceView({
       </div>
 
       {activeSection === 'LAVORO' ? (
-        <div className="px-2 sm:px-6 py-4 max-w-6xl mx-auto w-full pb-28">
+        <div className="px-2 sm:px-6 py-4 max-w-6xl mx-auto w-full">
           <BachecaLavoroP2P isOpen={true} currentUser={currentUser} />
         </div>
       ) : activeSection === 'BARATTO' ? (
-        <div className="px-4 sm:px-8 py-6 max-w-5xl mx-auto w-full space-y-5 pb-28">
+        <div className="px-4 sm:px-8 py-6 max-w-5xl mx-auto w-full space-y-5">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               if (!barattoWant.trim()) return;
               const titleText =
                 barattoIntent === 'BARATTO_SCAMBIO'
-                  ? `SCAMBIO: ${barattoHave.trim() || 'Proposta'} ➔ ${barattoWant.trim()}`
+                  ? `SCAMBIO: ${barattoHave.trim() || 'Proposta'} -> ${barattoWant.trim()}`
                   : `CERCO: ${barattoWant.trim()}`;
               const newItem = {
                 id: `baratto_${Date.now()}`,
@@ -222,7 +297,7 @@ export function GlobalMarketplaceView({
                 onAddWantListing({
                   id: newItem.id,
                   title: titleText,
-                  description: `${barattoIntent === 'BARATTO_SCAMBIO' ? 'Proposta baratto diretto' : 'Richiesta acquisto / cerco'} su Marketplace Interno.`,
+                  description: `${barattoIntent === 'BARATTO_SCAMBIO' ? 'Proposta baratto diretto' : 'Richiesta acquisto / cerco'} su Mercato Globale.`,
                   have_description: barattoHave.trim() || 'Oggetto / prestazione da concordare',
                   want_description: barattoWant.trim(),
                   category: 'casa_fai_da_te',
@@ -245,19 +320,19 @@ export function GlobalMarketplaceView({
               }
               setBarattoHave('');
               setBarattoWant('');
-              toast.success('Proposta pubblicata su Marketplace Interno');
+              toast.success('Proposta Baratto / Cerco pubblicata');
             }}
-            className="p-5 rounded-2xl bg-zinc-950 border border-amber-500/40 space-y-3"
+            className="p-5 rounded-2xl bg-zinc-950 border-0 space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-black text-amber-300 uppercase">
-                Pubblica Scambio o Richiesta
+                Pubblica Scambio Diretto, Baratto o Richiesta Acquisto
               </h2>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setBarattoIntent('BARATTO_SCAMBIO')}
-                  className={`px-3 py-1 rounded-lg text-xs font-black cursor-pointer ${
+                  className={`px-3 py-1 rounded-lg text-xs font-black cursor-pointer border-0 ${
                     barattoIntent === 'BARATTO_SCAMBIO' ? 'bg-amber-400 text-black' : 'bg-zinc-900 text-zinc-300'
                   }`}
                 >
@@ -266,7 +341,7 @@ export function GlobalMarketplaceView({
                 <button
                   type="button"
                   onClick={() => setBarattoIntent('ACQUISTO_CERCO')}
-                  className={`px-3 py-1 rounded-lg text-xs font-black cursor-pointer ${
+                  className={`px-3 py-1 rounded-lg text-xs font-black cursor-pointer border-0 ${
                     barattoIntent === 'ACQUISTO_CERCO' ? 'bg-sky-400 text-black' : 'bg-zinc-900 text-zinc-300'
                   }`}
                 >
@@ -279,140 +354,226 @@ export function GlobalMarketplaceView({
                 type="text"
                 value={barattoHave}
                 onChange={(e) => setBarattoHave(e.target.value)}
-                placeholder={barattoIntent === 'BARATTO_SCAMBIO' ? 'Cosa offri...' : 'Budget / Metodo...'}
-                className="px-3 py-2 rounded-xl bg-black border border-zinc-800 text-xs text-white"
+                placeholder={barattoIntent === 'BARATTO_SCAMBIO' ? 'Cosa offri in scambio...' : 'Budget in π o scambio...'}
+                className="px-3 py-2 rounded-xl bg-black border-0 text-xs text-white"
               />
               <input
                 type="text"
                 value={barattoWant}
                 onChange={(e) => setBarattoWant(e.target.value)}
-                placeholder="Cosa cerchi..."
+                placeholder="Cosa cerchi o vuoi acquistare..."
                 required
-                className="px-3 py-2 rounded-xl bg-black border border-zinc-800 text-xs text-white"
+                className="px-3 py-2 rounded-xl bg-black border-0 text-xs text-white"
               />
               <input
                 type="text"
                 value={barattoCity}
                 onChange={(e) => setBarattoCity(e.target.value)}
                 placeholder="Città / Area"
-                className="px-3 py-2 rounded-xl bg-black border border-zinc-800 text-xs text-white"
+                className="px-3 py-2 rounded-xl bg-black border-0 text-xs text-white"
               />
             </div>
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black text-xs font-black cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black text-xs font-black cursor-pointer border-0"
             >
-              Pubblica in Marketplace P2P
+              Pubblica in Bacheca P2P
             </button>
           </form>
 
-          {barattoItems.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {barattoItems.map((b) => (
-                <div key={b.id} className="p-3.5 rounded-2xl bg-zinc-950 border border-zinc-800 flex items-center justify-between gap-2">
-                  <span className="text-sm font-black text-white truncate">{b.title}</span>
-                  <span className="text-xs font-bold text-amber-300 shrink-0">{b.city}</span>
+          <div className="grid grid-cols-2 gap-3">
+            {barattoItems.map((b) => (
+              <div key={b.id} className="p-3.5 rounded-2xl bg-zinc-950 border-0 space-y-1.5">
+                <span className="text-[10px] font-black px-2 py-0.5 rounded bg-amber-500/20 text-amber-300">
+                  {b.intent === 'BARATTO_SCAMBIO' ? 'BARATTO' : 'CERCO'}
+                </span>
+                <div className="text-xs sm:text-sm font-black text-white line-clamp-2">{b.title}</div>
+                <div className="text-[11px] text-zinc-400">
+                  {b.author} · {b.city}
                 </div>
-              ))}
-            </div>
-          )}
+              </div>
+            ))}
+          </div>
         </div>
       ) : (
-        <div className="px-4 sm:px-8 py-5 max-w-7xl mx-auto w-full space-y-4 pb-28">
-          {/* Ricerca e filtri interni H2W */}
-          <div className="flex flex-col sm:flex-row gap-2.5">
-            <div className="relative flex-1 rounded-2xl border-2 border-zinc-800 focus-within:border-[#00ff66] bg-zinc-950 transition-all">
-              <Search className="w-4 h-4 text-[#00ff66] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                placeholder="Cerca annunci (oggetto, città)..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-10 py-2.5 bg-transparent text-white text-xs sm:text-sm font-medium placeholder-zinc-500 focus:outline-none"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
+        <div className="px-3 sm:px-8 py-4 max-w-7xl mx-auto w-full space-y-4">
+          <DisappearingAdBanner onOpenRewardsHub={() => setShowOrdersModal(true)} />
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(['ALL', 'VENDO', 'BARATTO', 'CERCO'] as const).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setIntentFilter(key)}
-                  className={`px-3 py-2 rounded-xl text-xs font-black cursor-pointer border transition-all ${
-                    intentFilter === key
-                      ? 'bg-[#00ff66] text-black border-[#00ff66]'
-                      : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:text-white'
-                  }`}
-                >
-                  {key === 'ALL' ? 'Tutti' : key}
-                </button>
-              ))}
-            </div>
+          {/* Barra di Ricerca senza cornici */}
+          <div className="relative w-full rounded-2xl bg-zinc-950 border-0 transition-all">
+            <Search className="w-4 h-4 text-[#00ff66] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Cerca prodotti fisici, SKU, EAN o Part Number..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-10 pr-10 py-3 bg-transparent text-white text-xs sm:text-sm font-medium placeholder-zinc-500 focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
-          {internalListings.length === 0 ? (
-            <div className="p-10 text-center rounded-2xl bg-zinc-950 border border-zinc-900 space-y-3">
-              <ShoppingBag className="w-9 h-9 text-zinc-600 mx-auto" />
-              <h3 className="text-sm font-bold text-white">Nessun annuncio P2P interno trovato</h3>
-              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setActiveSection('BARATTO')}
-                  className="px-4 py-2 rounded-xl bg-amber-400 text-black text-xs font-black cursor-pointer"
-                >
-                  Pubblica Scambio / Cerco
-                </button>
-                {onOpenExternalMarket && (
-                  <button
-                    type="button"
-                    onClick={onOpenExternalMarket}
-                    className="px-4 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-orange-300 text-xs font-bold cursor-pointer"
-                  >
-                    Market Esterni <ArrowRight className="w-3.5 h-3.5 inline" />
-                  </button>
-                )}
-              </div>
+          {/* Categorie senza cornici */}
+          <div className="flex flex-wrap items-center gap-2 pb-1">
+            {categories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSelectedCategory(cat.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border-0 ${
+                  selectedCategory === cat.id
+                    ? 'bg-[#00ff66] text-black font-black'
+                    : 'bg-zinc-900 text-zinc-300 hover:text-white hover:bg-zinc-800'
+                }`}
+              >
+                <span>{cat.icon}</span>
+                <span>{cat.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-between text-xs text-zinc-400">
+            <span>{products.length} prodotti disponibili in Pi Coin (π)</span>
+            <span className="flex items-center gap-1 text-emerald-400 font-medium">
+              <Truck className="w-3.5 h-3.5" />
+              <span>Tocca la foto per SKU / EAN / Part Number</span>
+            </span>
+          </div>
+
+          {/* Griglia 2 card per linea, zero cornici */}
+          {products.length === 0 ? (
+            <div className="p-10 text-center rounded-2xl bg-zinc-950 border-0 space-y-2">
+              <ShoppingBag className="w-10 h-10 text-zinc-600 mx-auto" />
+              <h3 className="text-base font-bold text-white">Nessun prodotto trovato</h3>
             </div>
           ) : (
-            /* GRIGLIA FOTOGRAFICA STILE VINTED: Solo Foto + 1 riga (Titolo · Prezzo/Valore) */
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
-              {internalListings.map((item: any) => {
-                const displayPi = resolveItemPi(item);
-                const imageSrc =
-                  item?.imageUrl ||
-                  item?.images?.[0] ||
-                  'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?w=600&auto=format&fit=crop&q=80';
-                const priceTag = displayPi > 0 ? `${displayPi} π` : item?.intent === 'ACQUISTO_CERCO' ? 'Cerco' : 'Scambio';
+            <div className="grid grid-cols-2 gap-3">
+              {products.map((item) => {
+                const buyUrl = buildMonetizedProductUrl(item, walletConfig);
+                const isExpanded = Boolean(expandedIds[item.id]);
 
                 return (
-                  <button
+                  <div
                     key={item.id}
-                    type="button"
-                    onClick={() => setSelectedItem(item)}
-                    className="group text-left rounded-2xl overflow-hidden bg-zinc-950 hover:opacity-95 transition-all cursor-pointer flex flex-col"
+                    className="rounded-2xl bg-zinc-950 border-0 overflow-hidden flex flex-col justify-between transition-all group"
                   >
-                    <div className="relative aspect-[4/5] w-full overflow-hidden rounded-2xl bg-zinc-900">
+                    {/* Foto tappabile: apre descrizione, specifiche e SKU/EAN/Part Number sotto */}
+                    <button
+                      type="button"
+                      onClick={() => toggleExpand(item.id)}
+                      className="relative h-36 sm:h-44 w-full overflow-hidden bg-zinc-900 cursor-pointer border-0 p-0 text-left"
+                      title="Tocca la foto per specifiche tecniche e SKU/EAN/Part Number"
+                    >
                       <img
-                        src={imageSrc}
+                        src={item.imageUrl}
                         alt={item.title}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         loading="lazy"
                       />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/25 pointer-events-none" />
+                      <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-bold text-[#00ff66] flex items-center gap-0.5">
+                        {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                        <span>Specifiche</span>
+                      </span>
+                    </button>
+
+                    {/* Prima vista essenziale: titolo breve + prezzo in Pi Coin (π) + stato + canale + 1 azione */}
+                    <div className="p-3 flex-1 flex flex-col justify-between gap-2">
+                      <div className="space-y-1">
+                        <h3 className="text-xs sm:text-sm font-black text-white line-clamp-1">
+                          {item.title}
+                        </h3>
+                        <div className="flex items-center justify-between gap-1 text-xs">
+                          <span className="font-mono font-black text-[#00ff66]">
+                            {item.formattedPrice}
+                          </span>
+                          <span className="text-[10px] text-amber-300 font-bold truncate">
+                            {item.condition}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-zinc-400 truncate">
+                          Canale: {item.store}
+                        </div>
+                      </div>
+
+                      {/* 1 azione principale */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowOrdersModal(false);
+                          setOrderTarget({
+                            itemTitle: item.title,
+                            sellerUsername: item.store || 'global_partner',
+                            itemPricePi: item.pricePi,
+                            defaultKmZeroPickup: false,
+                            defaultShippingFeePi: 3.0,
+                          });
+                        }}
+                        className="w-full py-2 px-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer border-0"
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5" />
+                        <span>Ordina ({item.formattedPrice})</span>
+                      </button>
+
+                      {/* Espansione sotto al tap sulla foto */}
+                      {isExpanded && (
+                        <div className="pt-2 space-y-2 text-[10px] bg-black/50 rounded-xl p-2.5">
+                          <div className="flex items-center justify-between text-amber-400 font-bold">
+                            <span className="flex items-center gap-1">
+                              <Star className="w-3 h-3 fill-amber-400" />
+                              {item.rating} ({item.reviewsCount})
+                            </span>
+                            <span className="text-emerald-400">{item.shipping}</span>
+                          </div>
+
+                          <div className="flex flex-wrap gap-1">
+                            {Object.entries(item.specifications).map(([k, v]) => (
+                              <span
+                                key={k}
+                                className="font-mono px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-300"
+                              >
+                                {k}: {v}
+                              </span>
+                            ))}
+                          </div>
+
+                          <div className="font-mono text-zinc-400 space-y-0.5 pt-1">
+                            <div>SKU: <span className="text-emerald-300">{item.sku}</span></div>
+                            <div>EAN: <span className="text-zinc-200">{item.ean}</span></div>
+                            <div>Part Number: <span className="text-zinc-200">{item.partNumber}</span></div>
+                          </div>
+
+                          <div className="flex flex-col gap-1.5 pt-1">
+                            <a
+                              href={buyUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="w-full py-1.5 px-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white font-bold flex items-center justify-center gap-1"
+                            >
+                              <span>Vai al Partner Esterno</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => handleCreateWantFromProduct(item)}
+                              className="w-full py-1.5 px-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold flex items-center justify-center gap-1 cursor-pointer border-0"
+                            >
+                              <Repeat className="w-3 h-3" />
+                              <span>Cerco in Baratto (WANT)</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    <div className="px-1 pt-2 pb-1 flex items-center justify-between gap-2 text-xs">
-                      <span className="font-bold text-white truncate">{item.title}</span>
-                      <span className="font-black font-mono text-[#00ff66] shrink-0">{priceTag}</span>
-                    </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -420,79 +581,77 @@ export function GlobalMarketplaceView({
         </div>
       )}
 
-      {/* DETTAGLIO PRODOTTO ALL'INTERNO (SOLO SU CLICK DELLA FOTO) */}
-      {selectedItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
-          <div className="w-full max-w-lg rounded-3xl bg-zinc-950 border border-zinc-800 overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
-            <div className="relative aspect-[4/3] w-full bg-zinc-900 shrink-0">
-              <img
-                src={
-                  selectedItem?.imageUrl ||
-                  selectedItem?.images?.[0] ||
-                  'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?w=600&auto=format&fit=crop&q=80'
-                }
-                alt={selectedItem.title}
-                className="w-full h-full object-cover"
-              />
+      {/* MODALE CONFIGURAZIONE PI WALLET NON-CUSTODIAL */}
+      {showWalletModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="w-full max-w-md bg-zinc-950 rounded-2xl shadow-2xl overflow-hidden p-6 text-white space-y-4">
+            <div className="flex items-center justify-between pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-400/20 text-amber-400 flex items-center justify-center">
+                  <Wallet className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-white">Configurazione Pi Wallet Non-Custodial</h3>
+                  <p className="text-[11px] text-zinc-400">Accredito diretto in Pi Coin (π) via Pi SDK 2.0</p>
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={() => setSelectedItem(null)}
-                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                onClick={() => setShowWalletModal(false)}
+                className="p-1 rounded-lg text-zinc-400 hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 space-y-4 overflow-y-auto">
-              <div className="flex items-start justify-between gap-2">
-                <h2 className="text-lg font-black text-white">{selectedItem.title}</h2>
-                <span className="text-base font-black font-mono text-[#00ff66] shrink-0">
-                  {resolveItemPi(selectedItem) > 0 ? `${resolveItemPi(selectedItem)} π` : 'Scambio'}
-                </span>
+
+            <form onSubmit={handleSaveWalletConfig} className="space-y-4 text-xs">
+              <div className="space-y-1.5">
+                <label className="font-bold text-zinc-200 block text-[11px]">
+                  Indirizzo Pubblico Pi Wallet Non-Custodial (π)
+                </label>
+                <input
+                  type="text"
+                  value={tempWalletAddress}
+                  onChange={(e) => setTempWalletAddress(e.target.value)}
+                  placeholder="Es. GD4HAVE2WANTPIWALLET..."
+                  className="w-full p-2.5 rounded-xl bg-black text-white font-mono text-xs focus:outline-none focus:ring-1 focus:ring-[#00ff66]"
+                  required
+                />
+                <p className="text-[10px] text-zinc-400">
+                  Inserisci la tua chiave pubblica Pi Network per i regolamenti diretti P2P in Pi Coin (π).
+                </p>
               </div>
-              {selectedItem.description && (
-                <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">{selectedItem.description}</p>
-              )}
-              <div className="text-xs text-zinc-400 flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-[#00ff66]" />
-                <span>{selectedItem?.author?.city || selectedItem?.locationArea || selectedItem?.city || 'Territorio locale'}</span>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-zinc-200 block text-[11px]">
+                  Codice Partner / Tracking Tag
+                </label>
+                <input
+                  type="text"
+                  value={tempPartnerId}
+                  onChange={(e) => setTempPartnerId(e.target.value)}
+                  placeholder="have2want_global"
+                  className="w-full p-2.5 rounded-xl bg-black text-white font-mono text-xs focus:outline-none focus:ring-1 focus:ring-[#00ff66]"
+                  required
+                />
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
-                {onTriggerHandshake && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const target = selectedItem;
-                      setSelectedItem(null);
-                      onTriggerHandshake(target);
-                    }}
-                    className="w-full py-2.5 px-3 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Handshake className="w-4 h-4" />
-                    <span>Stretta di Mano P2P</span>
-                  </button>
-                )}
+
+              <div className="pt-2 flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    const target = selectedItem;
-                    const displayPi = resolveItemPi(target);
-                    setSelectedItem(null);
-                    setShowOrdersModal(false);
-                    setOrderTarget({
-                      itemTitle: target.title,
-                      sellerUsername: target?.author?.username || 'pioneer_h2w',
-                      itemPricePi: displayPi > 0 ? displayPi : 5,
-                      defaultKmZeroPickup: true,
-                      defaultShippingFeePi: 0,
-                    });
-                  }}
-                  className="w-full py-2.5 px-3 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-300 border border-emerald-500/40 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  onClick={() => setShowWalletModal(false)}
+                  className="flex-1 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 font-bold"
                 >
-                  <Truck className="w-4 h-4 text-[#00ff66]" />
-                  <span>Ordine Tracciato (π)</span>
+                  Annulla
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black font-black"
+                >
+                  Salva Pi Wallet
                 </button>
               </div>
-            </div>
+            </form>
           </div>
         </div>
       )}

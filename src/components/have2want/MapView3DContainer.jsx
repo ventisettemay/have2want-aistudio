@@ -9,16 +9,16 @@ import PiChatUnifiedHub from './PiChatUnifiedHub';
 import RadarProximityModal from './RadarProximityModal';
 import PiNetworkHub from './PiNetworkHub';
 import { PioneerRewardsHubModal } from './PioneerRewardsHubModal';
+import GlobalCarpoolModal from './GlobalCarpoolModal';
 import ExternalPlaceDetailModal from './ExternalPlaceDetailModal';
 import VetrinaKmZero from './VetrinaKmZero';
 import { GlobalMarketplaceView } from './GlobalMarketplaceView';
-import SupplyCompareHub from './SupplyCompareHub';
 import LiveWeatherModal from './LiveWeatherModal';
 import StreetView360Modal from './StreetView360Modal';
-import SpacecraftInspectorModal from './SpacecraftInspectorModal';
 import ActionFlowHubModal from './ActionFlowHubModal';
 import WorldEmergencyModal from './WorldEmergencyModal';
 import MerchantDetailModal from './MerchantDetailModal';
+import StrettaDiMano from './StrettaDiMano';
 import {
   PubblicitaPage,
   DefiancePage,
@@ -29,8 +29,7 @@ import ProfileWalletModal from './ProfileWalletModal';
 import { SATELLITE_TO_CHANNEL, resolveSatelliteChannel } from '@/lib/satelliteModularEngine';
 import { subscribeSyncMessages } from '@/lib/freeServicesConfig';
 import { COUNTRIES } from '@/data/countries';
-import { ITALIAN_REGIONS } from '@/data/regions';
-import { isApprovedGlobeMerchantPin } from '@/lib/globePinFilter';
+import { SPONSORED_BUSINESSES, ITALIAN_REGIONS } from '@/data/regions';
 import {
   WORLD_COUNTRIES,
   WORLD_ATLAS_LOOKUP,
@@ -39,28 +38,27 @@ import {
   handleCountrySelection as selectAtlasCountryTarget,
   isValidCoord,
 } from '@/lib/worldAtlas';
-import { getCachedPiRealPrice, PI_REAL_PRICE_EUR } from '@/lib/piRealPriceService';
 import { filterVisibleListings, setDefaultTerritoryCoordinates } from '@/lib/geoPrivacy';
 import { publishShopToCloud, subscribeToCloudShops } from '@/lib/firestoreService';
 import {
   HOME_HORIZONTAL_INDEX,
-  isHomeHorizontalPosition,
-  normalizeHorizontalPosition,
-  stepHorizontalPosition,
+  HORIZONTAL_PAGES,
+  SWIPE_THRESHOLD_PX,
+  clampHorizontalIndex,
   clampVerticalLevel,
   resolveSatelliteToInvertedT,
   isSafeCoordinates,
   extractSafeCoords,
   resolveSafeGeoContext,
-  detectBrowserCountry,
-  resolveViewportSwipe,
+  classifySwipeDirection,
   getHorizontalPage,
-  getHorizontalPageOrNull,
   getVerticalLevelDef,
 } from '@/lib/invertedTNavigation';
 import { toast } from 'sonner';
 import {
+  Globe2,
   X,
+  Compass,
   Maximize2,
   Minimize2,
   CloudSun,
@@ -104,13 +102,13 @@ export function resolveCountryData(countryInput) {
       lat: regMatch.lat,
       lng: regMatch.lng,
       lang: 'Italiano',
-      currency: 'EUR (€)',
+      currency: 'Pi Coin (π)',
       language: { code: 'it-IT', name: 'Italiano' },
       currencyData: {
-        code: 'EUR',
-        symbol: '€',
-        name: 'Euro',
-        piRate: getCachedPiRealPrice()?.priceEur || PI_REAL_PRICE_EUR,
+        code: 'PI',
+        symbol: 'π',
+        name: 'Pi Coin',
+        piRate: 1,
       },
       timezone: 'Europe/Rome',
       regions: regMatch.regions || [],
@@ -153,9 +151,9 @@ export function resolveCountryData(countryInput) {
       lat: worldMatch.lat,
       lng: worldMatch.lng,
       lang: worldMatch.language?.name || 'Lingua Locale',
-      currency: `${worldMatch.currency?.code || 'EUR'} (${worldMatch.currency?.symbol || '€'})`,
+      currency: 'Pi Coin (π)',
       language: worldMatch.language,
-      currencyData: worldMatch.currency,
+      currencyData: { code: 'PI', symbol: 'π', name: 'Pi Coin' },
       timezone: worldMatch.timezone,
       regions: worldMatch.regions || [],
       provinces: worldMatch.provinces || [],
@@ -180,9 +178,9 @@ export function resolveCountryData(countryInput) {
       lat: countryMatch.lat,
       lng: countryMatch.lng,
       lang: countryMatch.lang || 'Lingua Locale',
-      currency: countryMatch.currency || 'EUR (€)',
+      currency: 'Pi Coin (π)',
       language: { name: countryMatch.lang || 'Italiano' },
-      currencyData: { code: countryMatch.currency || 'EUR', symbol: '€' },
+      currencyData: { code: 'PI', symbol: 'π', name: 'Pi Coin' },
       timezone: 'UTC',
       regions: countryMatch.regions || [],
       provinces: countryMatch.provinces || [],
@@ -316,32 +314,38 @@ export default function MapView3DContainer({
   verticalLevel: controlledVerticalLevel,
   onVerticalLevelChange,
   isClassicMode = false,
+  onOpenBacheca,
+  onToggleClassicMode,
+  onOpenCarpool,
+  onOpenMeetingPoints,
+  onOpenDriveBackup,
+  onOpenSettings,
+  onOpenSearch,
+  onCycleProximity,
+  proximityLabel = 'Mondo',
 }) {
-  // Stato canonico ⊥ (Opzione 1: HOME=null centrale verticale, 11 pagine laterali 0..10)
+  // Stato canonico ⊥ (11 pagine orizzontali con HOME=5, 4 livelli verticali 0..3)
   const [internalHIndex, setInternalHIndex] = useState(HOME_HORIZONTAL_INDEX);
   const [internalVLevel, setInternalVLevel] = useState(
     viewMode === 'URBANO_3D' ? 2 : 0
   );
 
   const horizontalIndex =
-    controlledHorizontalIndex === undefined
-      ? internalHIndex
-      : normalizeHorizontalPosition(controlledHorizontalIndex);
+    typeof controlledHorizontalIndex === 'number'
+      ? clampHorizontalIndex(controlledHorizontalIndex)
+      : internalHIndex;
 
   const verticalLevel =
     typeof controlledVerticalLevel === 'number'
       ? clampVerticalLevel(controlledVerticalLevel)
       : internalVLevel;
 
-  // Lazy persistence delle pagine laterali già visitate (HOME è sempre montata per preservare Globo3D)
-  const [visitedPages, setVisitedPages] = useState(() => new Set());
+  // Lazy persistence delle pagine già visitate per non perdere stato durante lo swipe
+  const [visitedPages, setVisitedPages] = useState(() => new Set([HOME_HORIZONTAL_INDEX]));
   const [hasMountedUrbano, setHasMountedUrbano] = useState(verticalLevel === 2 || viewMode === 'URBANO_3D');
-  const [meteoWeatherOverlayOpen, setMeteoWeatherOverlayOpen] = useState(false);
-  const [weatherTapPlace, setWeatherTapPlace] = useState(null);
-  const [weatherEffectsEnabled, setWeatherEffectsEnabled] = useState(true);
+  const [meteoWeatherOverlayOpen, setMeteoWeatherOverlayOpen] = useState(true);
 
   useEffect(() => {
-    if (isHomeHorizontalPosition(horizontalIndex)) return;
     setVisitedPages((prev) => {
       if (prev.has(horizontalIndex)) return prev;
       const next = new Set(prev);
@@ -351,16 +355,16 @@ export default function MapView3DContainer({
   }, [horizontalIndex]);
 
   useEffect(() => {
-    if (isHomeHorizontalPosition(horizontalIndex) && verticalLevel === 2) {
+    if (horizontalIndex === HOME_HORIZONTAL_INDEX && verticalLevel === 2) {
       setHasMountedUrbano(true);
     }
   }, [horizontalIndex, verticalLevel]);
 
   const setHorizontal = useCallback(
     (nextIdx) => {
-      const normalized = normalizeHorizontalPosition(nextIdx);
-      setInternalHIndex(normalized);
-      if (onHorizontalIndexChange) onHorizontalIndexChange(normalized);
+      const clamped = clampHorizontalIndex(nextIdx);
+      setInternalHIndex(clamped);
+      if (onHorizontalIndexChange) onHorizontalIndexChange(clamped);
     },
     [onHorizontalIndexChange]
   );
@@ -376,7 +380,9 @@ export default function MapView3DContainer({
       } else if (onViewModeChange) {
         onViewModeChange('GLOBO');
       }
-      setMeteoWeatherOverlayOpen(false);
+      if (clamped === 3) {
+        setMeteoWeatherOverlayOpen(true);
+      }
     },
     [onVerticalLevelChange, onViewModeChange]
   );
@@ -408,22 +414,23 @@ export default function MapView3DContainer({
   const [targetCoords, setTargetCoords] = useState(() => getInitialTargetCoords(resolveCountryData(selectedCountryId)));
   const [isBottomSheetOpen, setIsBottomSheetOpen] = useState(false);
   const [selectedListing, setSelectedListing] = useState(null);
+  const [handshakeListing, setHandshakeListing] = useState(null);
 
   const [identifiedZone, setIdentifiedZone] = useState(null);
   const [isZoomingToZone, setIsZoomingToZone] = useState(false);
 
-  // Inserzionisti approvati H2W, Modali accessori, Stato Satelliti (zero demo statici sul globo)
-  const [sponsoredBusinesses, setSponsoredBusinesses] = useState([]);
+  // Inserzionisti, Modali accessori, Stato Satelliti
+  const [sponsoredBusinesses, setSponsoredBusinesses] = useState(SPONSORED_BUSINESSES);
   const [selectedMerchantModal, setSelectedMerchantModal] = useState(null);
   const [isPiHubOpen, setIsPiHubOpen] = useState(false);
   const [isRewardsHubOpen, setIsRewardsHubOpen] = useState(false);
+  const [isCarpoolModalOpen, setIsCarpoolModalOpen] = useState(false);
   const [isStreetViewOpen, setIsStreetViewOpen] = useState(false);
   const [isRadarModalOpen, setIsRadarModalOpen] = useState(false);
   const [videoChatTarget, setVideoChatTarget] = useState({ roomId: 'h2w_p2p', name: 'Contatto Pioneer' });
   const [selectedExternalPlace, setSelectedExternalPlace] = useState(null);
   const [activeSatellite, setActiveSatellite] = useState(null);
-  const [scientificSatellite, setScientificSatellite] = useState(null);
-  const [inspectorTab, setInspectorTab] = useState('INSPECTOR');
+  const [pickupRouteTarget, setPickupRouteTarget] = useState(null);
   const [focusedSatelliteId, setFocusedSatelliteId] = useState(externalFocusedSatelliteId);
   const [focusSatelliteTrigger, setFocusSatelliteTrigger] = useState(externalFocusSatelliteTrigger);
 
@@ -436,12 +443,6 @@ export default function MapView3DContainer({
   const [defianceCreatorVideos, setDefianceCreatorVideos] = useState([]);
   const [zoneModalOverride, setZoneModalOverride] = useState(null);
 
-  // Rilevamento automatico leggero del Paese dal fuso/lingua del browser (utile su Pi Browser senza GPS)
-  const browserDetectedCountry = useMemo(
-    () => detectBrowserCountry(WORLD_COUNTRIES),
-    []
-  );
-
   // Contesto geografico sicuro unificato (utilizzato su tutti i 4 livelli verticali + modali)
   const safeGeoContext = useMemo(
     () =>
@@ -453,39 +454,21 @@ export default function MapView3DContainer({
     [targetCoords, selectedCountry, identifiedZone]
   );
 
-  const effectiveMapCountry = selectedCountry || identifiedZone || browserDetectedCountry || null;
-  const effectiveMapCoords = useMemo(() => {
-    if (safeGeoContext.coords) return safeGeoContext.coords;
-    if (browserDetectedCountry && isSafeCoordinates(browserDetectedCountry.lat, browserDetectedCountry.lng)) {
-      return { lat: browserDetectedCountry.lat, lng: browserDetectedCountry.lng };
-    }
-    return null;
-  }, [safeGeoContext.coords, browserDetectedCountry]);
-
   const safeWeatherPlace = useMemo(() => {
-    const activeMeta = weatherTapPlace || selectedCountry || identifiedZone || browserDetectedCountry;
-    const latVal = isSafeCoordinates(activeMeta?.lat, activeMeta?.lng)
-      ? activeMeta.lat
-      : effectiveMapCoords?.lat ?? null;
-    const lngVal = isSafeCoordinates(activeMeta?.lat, activeMeta?.lng)
-      ? activeMeta.lng
-      : effectiveMapCoords?.lng ?? null;
-    const placeName = activeMeta?.capital || activeMeta?.name || safeGeoContext.label;
-    const countryTitle = activeMeta?.countryName || activeMeta?.name || 'Mondo';
+    const activeMeta = selectedCountry || identifiedZone;
     return {
-      name: placeName,
-      displayName:
-        activeMeta?.capital && activeMeta?.name && activeMeta.capital !== activeMeta.name
-          ? `${activeMeta.capital}, ${activeMeta.name}`
-          : placeName,
-      countryName: countryTitle,
-      countryCode: (activeMeta?.code || safeGeoContext.countryCode || 'GLOBAL').toString().toUpperCase(),
+      name: activeMeta?.capital || activeMeta?.name || safeGeoContext.label,
+      displayName: activeMeta?.capital
+        ? `${activeMeta.capital}, ${activeMeta.name}`
+        : safeGeoContext.label,
+      countryName: activeMeta?.countryName || activeMeta?.name || 'Mondo',
+      countryCode: safeGeoContext.countryCode,
       flag: activeMeta?.flag || '🌍',
-      lat: latVal,
-      lng: lngVal,
-      timezone: activeMeta?.timezone || safeGeoContext.timezone || 'UTC',
+      lat: safeGeoContext.coords?.lat ?? null,
+      lng: safeGeoContext.coords?.lng ?? null,
+      timezone: safeGeoContext.timezone,
     };
-  }, [weatherTapPlace, selectedCountry, identifiedZone, browserDetectedCountry, effectiveMapCoords, safeGeoContext]);
+  }, [selectedCountry, identifiedZone, safeGeoContext]);
 
   const navigateByInvertedTRoute = useCallback(
     (routeKey) => {
@@ -495,15 +478,13 @@ export default function MapView3DContainer({
         setVertical(target.verticalLevel);
       }
       if (target.horizontalIndex === 2 && target.subTab) {
-        setPubblicitaSubTab(target.subTab === 'STUDIO' ? 'STUDIO' : 'SPONSOR');
+        setPubblicitaSubTab(target.subTab === 'STUDIO' ? 'STUDIO' : target.subTab === 'PI_ADS' ? 'PI_ADS' : 'SPONSOR');
       } else if (target.horizontalIndex === 3 && target.subTab) {
         setDefianceSubTab(target.subTab === 'VIDEO_CREATOR' ? 'VIDEO_CREATOR' : 'HUB');
       } else if (target.horizontalIndex === 4 && target.subTab) {
         setChatInitialTab(target.subTab === 'VIDEO' ? 'VIDEO' : 'CHAT');
-      } else if (target.horizontalIndex === 5 && target.subTab) {
-        setMarketplaceInitialSection(
-          target.subTab === 'CATALOGO' ? 'VENDITE_P2P' : target.subTab
-        );
+      } else if (target.horizontalIndex === 6 && target.subTab) {
+        setMarketplaceInitialSection(target.subTab);
       } else if (target.horizontalIndex === 10 && target.subTab) {
         setProfileInitialTab(target.subTab);
       }
@@ -533,10 +514,10 @@ export default function MapView3DContainer({
     });
     const unsubscribe = subscribeToCloudShops((cloudShops) => {
       if (cloudShops && cloudShops.length > 0) {
-        setSponsoredBusinesses((prev) => {
+        setSponsoredBusinesses(() => {
           const merged = new Map();
-          prev.filter(isApprovedGlobeMerchantPin).forEach((b) => merged.set(b.id, b));
-          cloudShops.filter(isApprovedGlobeMerchantPin).forEach((b) => merged.set(b.id, b));
+          SPONSORED_BUSINESSES.forEach((b) => merged.set(b.id, b));
+          cloudShops.forEach((b) => merged.set(b.id, b));
           return Array.from(merged.values());
         });
       }
@@ -709,14 +690,8 @@ export default function MapView3DContainer({
   };
 
   const handleAddSponsoredBusiness = (newBiz) => {
-    const approvedBiz = {
-      ...newBiz,
-      createdInApp: true,
-      approvedH2W: true,
-      isApproved: true,
-    };
-    setSponsoredBusinesses((prev) => [approvedBiz, ...prev]);
-    publishShopToCloud(approvedBiz).catch(() => {});
+    setSponsoredBusinesses((prev) => [newBiz, ...prev]);
+    publishShopToCloud(newBiz).catch(() => {});
   };
 
   // Fullscreen cartina 3D
@@ -847,197 +822,190 @@ export default function MapView3DContainer({
     }
   };
 
-  // Gestione Gesture Orizzontali/Verticali cooperativa con Globo 3D / MapLibre / input / scroller
-  const viewportTouchStartRef = useRef(null);
-  const viewportMouseStartRef = useRef(null);
-  const lastTouchEndTimeRef = useRef(0);
-
-  const hasBlockingOverlayModal =
-    isPiHubOpen ||
-    isRewardsHubOpen ||
-    isStreetViewOpen ||
-    isRadarModalOpen ||
-    Boolean(selectedExternalPlace) ||
-    Boolean(scientificSatellite);
-
-  const isHorizontalScrollContainer = (target) => {
-    let node = target;
-    while (node && node !== document.body) {
-      if (node.scrollWidth > node.clientWidth + 6) {
-        const overflowX = window.getComputedStyle(node).overflowX;
-        if (overflowX === 'auto' || overflowX === 'scroll') return true;
+  const handleKmZeroPickupRoute = useCallback(
+    async (product) => {
+      let resolved = extractSafeCoords(product);
+      if (!resolved && product?.city) {
+        const directCountry = findCountryByNameOrCode(product.city);
+        if (directCountry && isSafeCoordinates(directCountry.lat, directCountry.lng)) {
+          resolved = { lat: directCountry.lat, lng: directCountry.lng };
+        }
+        if (!resolved) {
+          try {
+            const hits = await searchAnyWorldPlace(product.city);
+            const hit = hits.find((h) => isSafeCoordinates(h.lat, h.lng));
+            if (hit) resolved = { lat: hit.lat, lng: hit.lng };
+          } catch {
+            // fallback below
+          }
+        }
       }
-      node = node.parentElement;
-    }
-    return false;
-  };
-
-  const shouldIgnoreGestureTarget = (target) => {
-    if (!target || typeof target.closest !== 'function') return false;
-    if (
-      target.closest(
-        'input, textarea, select, [contenteditable="true"], [data-no-swipe="true"], #inverted-t-hud, #inverted-t-edge-left, #inverted-t-edge-right'
-      )
-    ) {
-      return true;
-    }
-    return false;
-  };
-
-  const getSurfaceGestureContext = (target, clientY) => {
-    const globoLayer = target?.closest?.('#inverted-t-globo-persistent-layer');
-    const urbanoLayer = target?.closest?.('#inverted-t-level-mappa');
-    const canvasEl = target?.closest?.('canvas');
-    const isGloboCanvas = Boolean(canvasEl && globoLayer);
-    const isUrbanoCanvas = Boolean(canvasEl && urbanoLayer);
-    const isOtherCanvas = Boolean(canvasEl && !isGloboCanvas && !isUrbanoCanvas);
-    const globeHitFlag = globoLayer
-      ?.querySelector('[data-globe-hit-earth]')
-      ?.getAttribute('data-globe-hit-earth');
-    const hitEarth = isGloboCanvas ? globeHitFlag !== '0' : false;
-    const viewportH = window.innerHeight || 844;
-    const inVerticalEdgeBand = clientY <= viewportH * 0.16 || clientY >= viewportH * 0.82;
-
-    return {
-      isGloboCanvas,
-      isUrbanoCanvas,
-      isOtherCanvas,
-      hitEarth,
-      inVerticalEdgeBand,
-      isHorizontalScroller: isHorizontalScrollContainer(target),
-    };
-  };
-
-  const applySwipeDecision = (decision) => {
-    if (!decision || !decision.axis) return;
-    if (decision.restoreGlobeCamera) {
-      window.dispatchEvent(new CustomEvent('h2w-restore-globe-camera'));
-    }
-    if (decision.axis === 'VERTICAL' && typeof decision.nextVerticalLevel === 'number') {
-      setVertical(decision.nextVerticalLevel);
-    } else if (decision.axis === 'HORIZONTAL' && typeof decision.nextHorizontalIndex === 'number') {
-      setHorizontal(decision.nextHorizontalIndex);
-    }
-  };
-
-  const handleViewportTouchStart = (e) => {
-    if (e.touches?.length !== 1) {
-      if (viewportTouchStartRef.current) {
-        viewportTouchStartRef.current.multiTouch = true;
+      if (!resolved) {
+        resolved = safeGeoContext.coords;
       }
-      return;
-    }
-    if (hasBlockingOverlayModal || shouldIgnoreGestureTarget(e.target)) {
-      viewportTouchStartRef.current = null;
-      return;
-    }
-    const t = e.touches[0];
-    const surface = getSurfaceGestureContext(e.target, t.clientY);
-    viewportTouchStartRef.current = {
-      x: t.clientX,
-      y: t.clientY,
-      startTime: performance.now(),
-      target: e.target,
-      multiTouch: false,
-      ...surface,
-    };
-  };
 
-  const handleViewportTouchMove = (e) => {
-    if (e.touches?.length > 1 && viewportTouchStartRef.current) {
-      viewportTouchStartRef.current.multiTouch = true;
-    }
-  };
+      if (!resolved || !isSafeCoordinates(resolved.lat, resolved.lng)) {
+        toast.error('Seleziona prima una città o un territorio sulla mappa per calcolare il percorso Ritiro Km 0');
+        return;
+      }
 
-  const handleViewportTouchCancel = () => {
-    viewportTouchStartRef.current = null;
-  };
-
-  const handleViewportTouchEnd = (e) => {
-    lastTouchEndTimeRef.current = performance.now();
-    const start = viewportTouchStartRef.current;
-    if (!start) return;
-    if (e.touches?.length > 0) {
-      start.multiTouch = true;
-      return;
-    }
-    viewportTouchStartRef.current = null;
-    if (start.multiTouch) return;
-
-    const t = e.changedTouches?.[0];
-    if (!t) return;
-    const dx = t.clientX - start.x;
-    const dy = t.clientY - start.y;
-    const durationMs = performance.now() - start.startTime;
-    const scrollable = start.target?.closest?.('.overflow-y-auto');
-    const meteoScrollTop = scrollable ? scrollable.scrollTop : 0;
-
-    const decision = resolveViewportSwipe({
-      dx,
-      dy,
-      durationMs,
-      horizontalIndex,
-      verticalLevel,
-      isGloboCanvas: start.isGloboCanvas,
-      isUrbanoCanvas: start.isUrbanoCanvas,
-      isOtherCanvas: start.isOtherCanvas,
-      hitEarth: start.hitEarth,
-      inVerticalEdgeBand: start.inVerticalEdgeBand,
-      isHorizontalScroller: start.isHorizontalScroller,
-      meteoOverlayOpen: meteoWeatherOverlayOpen,
-      meteoScrollTop,
-    });
-    applySwipeDecision(decision);
-  };
-
-  const handleViewportMouseDown = (e) => {
-    if (e.button !== 0 || performance.now() - lastTouchEndTimeRef.current < 700) {
-      viewportMouseStartRef.current = null;
-      return;
-    }
-    if (
-      !isHomeHorizontalPosition(horizontalIndex) ||
-      hasBlockingOverlayModal ||
-      shouldIgnoreGestureTarget(e.target)
-    ) {
-      viewportMouseStartRef.current = null;
-      return;
-    }
-    const surface = getSurfaceGestureContext(e.target, e.clientY);
-    // Su desktop col mouse, lascia la rotazione libera sul globo e su MapLibre; consenti swipe verticale rapido solo nello spazio esterno al globo
-    if (!surface.isGloboCanvas || surface.hitEarth) {
-      viewportMouseStartRef.current = null;
-      return;
-    }
-    viewportMouseStartRef.current = {
-      x: e.clientX,
-      y: e.clientY,
-      startTime: performance.now(),
-      target: e.target,
-      ...surface,
-    };
-  };
-
-  const handleViewportMouseUp = (e) => {
-    const start = viewportMouseStartRef.current;
-    viewportMouseStartRef.current = null;
-    if (!start || performance.now() - lastTouchEndTimeRef.current < 700) return;
-
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    const durationMs = performance.now() - start.startTime;
-    if (durationMs > 550 || Math.abs(dy) < 140 || Math.abs(dy) < Math.abs(dx) * 1.6) {
-      return;
-    }
-    const nextV = clampVerticalLevel(verticalLevel + (dy < 0 ? 1 : -1));
-    if (nextV !== verticalLevel) {
-      applySwipeDecision({
-        axis: 'VERTICAL',
-        nextVerticalLevel: nextV,
-        restoreGlobeCamera: true,
+      setTargetCoords(resolved);
+      setPickupRouteTarget({
+        lat: resolved.lat,
+        lng: resolved.lng,
+        name: product?.title || product?.producerName || 'Punto Ritiro Km 0',
+        trigger: Date.now(),
       });
-    }
+      setHorizontal(HOME_HORIZONTAL_INDEX);
+      setVertical(2);
+      toast.success(`🧭 Percorso stradale OSRM verso ${product?.title || 'Ritiro Km 0'}`);
+    },
+    [safeGeoContext.coords, setHorizontal, setVertical]
+  );
+
+  // Regola Touch a 1 dito agganciata direttamente su window (soglia 48px):
+  // - Centro sopra Globo 3D / Mappa: 1 dito ruota ed esplora il 3D
+  // - Fascia in alto e fascia in basso: swipe verticale (UP/DOWN) cambia livello (0 <-> 3)
+  // - Bordi laterali e pagine fuori dal 3D: swipe orizzontale (LEFT/RIGHT) cambia pagina (0 <-> 10)
+  const viewportTouchStartRef = useRef(null);
+  const swipeStateRef = useRef({
+    horizontalIndex,
+    verticalLevel,
+    isClassicMode,
+    hasModalOpen: false,
+  });
+  swipeStateRef.current = {
+    horizontalIndex,
+    verticalLevel,
+    isClassicMode,
+    hasModalOpen: Boolean(
+      isPiHubOpen ||
+        isRewardsHubOpen ||
+        isCarpoolModalOpen ||
+        isStreetViewOpen ||
+        isRadarModalOpen ||
+        selectedExternalPlace ||
+        handshakeListing
+    ),
   };
+
+  useEffect(() => {
+    const HARD_NO_SWIPE_SELECTOR =
+      'input[type="range"], textarea, [contenteditable="true"], [data-no-swipe="true"]';
+
+    const isActivelyFocusedInput = (target) => {
+      if (!target || typeof target.closest !== 'function') return false;
+      const input = target.closest('input, textarea, [contenteditable="true"]');
+      return Boolean(input && document.activeElement === input);
+    };
+
+    const isHorizontalScrollableAncestor = (target) => {
+      let node = target;
+      while (node && node !== document.body) {
+        if (node.scrollWidth > node.clientWidth + 6) {
+          const overflowX = window.getComputedStyle(node).overflowX;
+          if (overflowX === 'auto' || overflowX === 'scroll') return true;
+        }
+        node = node.parentElement;
+      }
+      return false;
+    };
+
+    const shouldIgnoreGestureTarget = (target) => {
+      if (!target || typeof target.closest !== 'function') return false;
+      if (target.closest(`${HARD_NO_SWIPE_SELECTOR}, canvas`) || isActivelyFocusedInput(target)) {
+        return true;
+      }
+      return isHorizontalScrollableAncestor(target);
+    };
+
+    const onWindowTouchStart = (e) => {
+      if (swipeStateRef.current.isClassicMode || swipeStateRef.current.hasModalOpen) {
+        viewportTouchStartRef.current = null;
+        return;
+      }
+      if (e.touches?.length !== 1) {
+        viewportTouchStartRef.current = null;
+        return;
+      }
+      const t = e.touches[0];
+      const target = e.target;
+      if (target?.closest?.(HARD_NO_SWIPE_SELECTOR) || isActivelyFocusedInput(target)) {
+        viewportTouchStartRef.current = null;
+        return;
+      }
+
+      const vw = window.innerWidth || 390;
+      const vh = window.innerHeight || 844;
+      const inTopBand = t.clientY <= 76;
+      const inBottomBand = vh - t.clientY <= 84;
+      const inLeftEdge = t.clientX <= 36;
+      const inRightEdge = vw - t.clientX <= 36;
+      const inEdgeOrBand = inTopBand || inBottomBand || inLeftEdge || inRightEdge;
+
+      if (!inEdgeOrBand && shouldIgnoreGestureTarget(target)) {
+        viewportTouchStartRef.current = null;
+        return;
+      }
+
+      viewportTouchStartRef.current = {
+        x: t.clientX,
+        y: t.clientY,
+        target,
+        inTopBand,
+        inBottomBand,
+        inLeftEdge,
+        inRightEdge,
+        isHorizontalScroller: isHorizontalScrollableAncestor(target),
+      };
+    };
+
+    const onWindowTouchEnd = (e) => {
+      const start = viewportTouchStartRef.current;
+      viewportTouchStartRef.current = null;
+      if (!start) return;
+      const t = e.changedTouches?.[0];
+      if (!t) return;
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+      const dir = classifySwipeDirection(dx, dy, SWIPE_THRESHOLD_PX);
+      if (!dir) return;
+
+      const { horizontalIndex: hIdx, verticalLevel: vLvl } = swipeStateRef.current;
+
+      if (dir === 'LEFT' || dir === 'RIGHT') {
+        if (start.isHorizontalScroller) return;
+        const canHorizontalSwipe =
+          start.inLeftEdge ||
+          start.inRightEdge ||
+          start.inBottomBand ||
+          hIdx !== HOME_HORIZONTAL_INDEX ||
+          (hIdx === HOME_HORIZONTAL_INDEX && vLvl === 3 && !start.target?.closest?.('canvas'));
+        if (canHorizontalSwipe) {
+          setHorizontal(clampHorizontalIndex(hIdx + (dir === 'LEFT' ? 1 : -1)));
+        }
+        return;
+      }
+
+      if (hIdx === HOME_HORIZONTAL_INDEX && (dir === 'UP' || dir === 'DOWN')) {
+        if (start.inTopBand || start.inBottomBand) {
+          setVertical(clampVerticalLevel(vLvl + (dir === 'UP' ? 1 : -1)));
+        } else if (vLvl === 3 && dir === 'DOWN') {
+          const scrollable = start.target?.closest?.('.overflow-y-auto');
+          if (!scrollable || scrollable.scrollTop <= 4) {
+            setVertical(2);
+          }
+        }
+      }
+    };
+
+    window.addEventListener('touchstart', onWindowTouchStart, { passive: true });
+    window.addEventListener('touchend', onWindowTouchEnd, { passive: true });
+    return () => {
+      window.removeEventListener('touchstart', onWindowTouchStart);
+      window.removeEventListener('touchend', onWindowTouchEnd);
+    };
+  }, [setHorizontal, setVertical]);
 
   // Navigazione da tastiera per accesibilità e desktop
   useEffect(() => {
@@ -1046,19 +1014,19 @@ export default function MapView3DContainer({
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) {
         return;
       }
-      if (isPiHubOpen || isRewardsHubOpen || isStreetViewOpen || isRadarModalOpen || selectedExternalPlace || scientificSatellite) {
+      if (isPiHubOpen || isRewardsHubOpen || isCarpoolModalOpen || isStreetViewOpen || isRadarModalOpen || selectedExternalPlace || handshakeListing) {
         return;
       }
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        setHorizontal(stepHorizontalPosition(horizontalIndex, -1));
+        setHorizontal(clampHorizontalIndex(horizontalIndex - 1));
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        setHorizontal(stepHorizontalPosition(horizontalIndex, 1));
-      } else if (e.key === 'ArrowUp' && isHomeHorizontalPosition(horizontalIndex)) {
+        setHorizontal(clampHorizontalIndex(horizontalIndex + 1));
+      } else if (e.key === 'ArrowUp' && horizontalIndex === HOME_HORIZONTAL_INDEX) {
         e.preventDefault();
         setVertical(clampVerticalLevel(verticalLevel + 1));
-      } else if (e.key === 'ArrowDown' && isHomeHorizontalPosition(horizontalIndex)) {
+      } else if (e.key === 'ArrowDown' && horizontalIndex === HOME_HORIZONTAL_INDEX) {
         e.preventDefault();
         setVertical(clampVerticalLevel(verticalLevel - 1));
       }
@@ -1072,13 +1040,14 @@ export default function MapView3DContainer({
     setVertical,
     isPiHubOpen,
     isRewardsHubOpen,
+    isCarpoolModalOpen,
     isStreetViewOpen,
     isRadarModalOpen,
     selectedExternalPlace,
-    scientificSatellite,
+    handshakeListing,
   ]);
 
-  const isHomeActive = isHomeHorizontalPosition(horizontalIndex);
+  const isHomeActive = horizontalIndex === HOME_HORIZONTAL_INDEX;
   const isGloboVisible = isHomeActive && (verticalLevel === 0 || verticalLevel === 1 || verticalLevel === 3);
   const isUrbanoVisible = isHomeActive && verticalLevel === 2;
   const isMeteoVisible = isHomeActive && verticalLevel === 3;
@@ -1098,21 +1067,15 @@ export default function MapView3DContainer({
     };
   }, [selectedMerchantModal, h2wCommercialAds]);
 
-  const currentPageDef = getHorizontalPageOrNull(horizontalIndex);
+  const currentPageDef = getHorizontalPage(horizontalIndex);
   const currentVertDef = getVerticalLevelDef(verticalLevel);
 
   return (
     <div
-      data-horizontal-page={isHomeActive ? 'home' : (currentPageDef?.id || 'home')}
-      data-horizontal-index={isHomeActive ? 'home' : horizontalIndex}
+      data-horizontal-page={currentPageDef.id}
+      data-horizontal-index={horizontalIndex}
       data-vertical-level={isHomeActive ? currentVertDef.id : 'NONE'}
       data-vertical-index={isHomeActive ? verticalLevel : -1}
-      onTouchStart={handleViewportTouchStart}
-      onTouchMove={handleViewportTouchMove}
-      onTouchEnd={handleViewportTouchEnd}
-      onTouchCancel={handleViewportTouchCancel}
-      onMouseDown={handleViewportMouseDown}
-      onMouseUp={handleViewportMouseUp}
       className={
         isFullscreenMap
           ? 'fixed inset-0 z-50 w-screen h-screen bg-black overflow-hidden select-none flex flex-col text-white'
@@ -1166,16 +1129,6 @@ export default function MapView3DContainer({
               }}
               onZoneIdentified={handleZoneIdentified}
               onZoneZoomArrived={handleZoneZoomArrived}
-              onWeatherPlaceTap={(tappedPlace) => {
-                if (!tappedPlace) return;
-                setWeatherTapPlace(tappedPlace);
-                if (isSafeCoordinates(tappedPlace.lat, tappedPlace.lng)) {
-                  setTargetCoords({ lat: tappedPlace.lat, lng: tappedPlace.lng });
-                }
-                const matched = resolveCountryData(tappedPlace);
-                if (matched) setSelectedCountry(matched);
-                setMeteoWeatherOverlayOpen(true);
-              }}
               selectedCountryId={selectedCountryId || selectedCountry?.id || identifiedZone?.id}
               resetWorldTrigger={resetWorldTrigger + internalResetTrigger}
               focusItalyTrigger={focusItalyTrigger}
@@ -1187,23 +1140,13 @@ export default function MapView3DContainer({
               onToggleFullscreen={handleToggleFullscreen}
               focusedSatelliteId={focusedSatelliteId}
               focusSatelliteTrigger={focusSatelliteTrigger}
-              onInspectSatellite={(satId) => {
-                setInspectorTab('INSPECTOR');
-                setScientificSatellite(satId);
-              }}
               onOpenSatellite={(satIdentifier) => {
-                if (satIdentifier === 'FLEET_CONTROLS') {
-                  setInspectorTab('CONTROLS');
-                  setScientificSatellite('METEO_SAT');
-                  return;
-                }
+                if (satIdentifier === 'FLEET_CONTROLS') return;
                 const resolved = resolveSatelliteToInvertedT(satIdentifier);
                 navigateByInvertedTRoute(satIdentifier);
                 const label =
-                  typeof resolved.verticalLevel === 'number' && isHomeHorizontalPosition(resolved.horizontalIndex)
+                  typeof resolved.verticalLevel === 'number' && resolved.horizontalIndex === HOME_HORIZONTAL_INDEX
                     ? getVerticalLevelDef(resolved.verticalLevel).label
-                    : isHomeHorizontalPosition(resolved.horizontalIndex)
-                    ? 'HOME · Globo 3D'
                     : getHorizontalPage(resolved.horizontalIndex).label;
                 toast.success(`🛰️ Apertura diretta: ${label}`);
               }}
@@ -1232,15 +1175,15 @@ export default function MapView3DContainer({
           {(filter || searchQuery) && (verticalLevel === 0 || verticalLevel === 1) && (
             <div className="absolute top-3 left-3 sm:left-4 z-20 pointer-events-auto flex items-center gap-2">
               <div className="px-3 py-1.5 rounded-xl bg-black border border-zinc-800 text-xs font-black text-white flex items-center gap-2 shadow-xl">
-                <span className="w-2 h-2 rounded-full bg-[#00ff66] shrink-0" />
+                <span className="w-2 h-2 rounded-full bg-[#00ff66] animate-ping" />
                 <span>
                   {filter === 'TRASFERTE'
-                    ? 'TRASFERTE & PASSAGGI'
+                    ? '🚗 TRASFERTE & PASSAGGI'
                     : filter || ''}
                   {filter && searchQuery ? ' • ' : ''}
                   {searchQuery ? `Cerca: "${searchQuery}"` : ''}
                 </span>
-                <span className="px-1.5 py-0.5 rounded-full bg-[#00ff66] text-black text-xs font-black">
+                <span className="px-1.5 py-0.5 rounded-full bg-[#00ff66] text-black text-[10px] font-black">
                   {filteredListings.length}
                 </span>
                 {onResetFilter && (
@@ -1260,20 +1203,24 @@ export default function MapView3DContainer({
           {(verticalLevel === 0 || verticalLevel === 1) && isZoomingToZone && identifiedZone && (
             <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-none animate-in fade-in zoom-in duration-300">
               <div className="px-4 py-2 rounded-xl bg-black border border-zinc-800 shadow-2xl flex items-center gap-2.5 text-white">
-                <span className="text-xl">{identifiedZone.flag}</span>
+                <span className="text-xl animate-bounce">{identifiedZone.flag}</span>
                 <div className="text-left">
                   <div className="text-xs font-black text-white flex items-center gap-1.5">
                     <span className="text-[#00ff66]">{identifiedZone.name}</span>
                     {identifiedZone.capital && (
-                      <span className="text-xs text-zinc-400 font-normal">({identifiedZone.capital})</span>
+                      <span className="text-[10px] text-zinc-400 font-normal">({identifiedZone.capital})</span>
                     )}
+                  </div>
+                  <div className="text-[9px] text-zinc-300 font-mono flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#00ff66] animate-ping" />
+                    <span>Allineamento telecamera...</span>
                   </div>
                 </div>
               </div>
             </div>
           )}
 
-          {/* LIVELLO +2: MAPPA (Urbano3D - barra unificata stile Google Maps, edifici 3D, strade OSRM, POI) */}
+          {/* LIVELLO +2: MAPPA (Urbano3D - edifici 3D, strade OSRM, PIN, servizi territoriali) */}
           {hasMountedUrbano && (
             <div
               id="inverted-t-level-mappa"
@@ -1283,31 +1230,103 @@ export default function MapView3DContainer({
                   : 'absolute inset-0 z-0 invisible opacity-0 pointer-events-none flex flex-col'
               }
             >
+              {/* Barra superiore compatta in Urbano 3D con regioni/territori, 360°, ritorno Globo */}
+              <div className="absolute top-14 left-2.5 right-10 z-30 pointer-events-auto flex items-center gap-1.5 bg-black/85 backdrop-blur-md p-1 rounded-2xl border border-zinc-800 shadow-2xl">
+                {isFullscreenMap && (
+                  <button
+                    id="btn-exit-fullscreen"
+                    onClick={handleToggleFullscreen}
+                    className="px-2.5 py-1.5 rounded-xl bg-[#00ff66] text-black text-xs font-black flex items-center gap-1 shadow-lg shrink-0 cursor-pointer"
+                  >
+                    <Minimize2 className="w-3.5 h-3.5" />
+                    <span>Riduci</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => setVertical(0)}
+                  className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 hover:border-[#00ff66] text-white text-xs font-black flex items-center gap-1 shadow-lg shrink-0 cursor-pointer transition-all active:scale-95"
+                  title="Torna al Globo 3D (Livello 0)"
+                >
+                  <Globe2 className="w-3.5 h-3.5 text-[#00ff66]" />
+                  <span>Globo</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsStreetViewOpen(true)}
+                  className="px-2.5 py-1.5 rounded-xl bg-sky-950/90 hover:bg-sky-900 border border-sky-500/50 text-sky-300 text-xs font-black flex items-center gap-1 shadow-lg shrink-0 cursor-pointer transition-all active:scale-95"
+                  title="Apri Stradario 360° Panoramax dell'area"
+                >
+                  <Compass className="w-3.5 h-3.5 text-sky-400" />
+                  <span>360°</span>
+                </button>
+
+                <div className="h-5 w-[1px] bg-zinc-800 shrink-0" />
+
+                <div className="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                  <span className="text-[11px] font-black uppercase text-zinc-400 shrink-0 px-1">
+                    {selectedCountry && selectedCountry.name !== 'Italia' ? `Territorio: ${selectedCountry.name}` : 'Scegli Regione:'}
+                  </span>
+                  {selectedCountry && selectedCountry.name !== 'Italia'
+                    ? (selectedCountry.regions?.length
+                        ? selectedCountry.regions
+                        : isSafeCoordinates(selectedCountry.lat, selectedCountry.lng)
+                        ? [{ name: selectedCountry.capital || selectedCountry.name, lat: selectedCountry.lat, lng: selectedCountry.lng }]
+                        : []
+                      ).map((reg, idx) => (
+                        <button
+                          key={reg.name || idx}
+                          onClick={() => {
+                            if (isSafeCoordinates(reg.lat, reg.lng)) {
+                              setTargetCoords({ lat: reg.lat, lng: reg.lng });
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-zinc-900/90 hover:bg-[#00ff66] hover:text-black border border-zinc-700 hover:border-[#00ff66] text-xs font-bold text-zinc-200 shrink-0 transition-all cursor-pointer"
+                        >
+                          {reg.name}
+                        </button>
+                      ))
+                    : ITALIAN_REGIONS.map((reg) => (
+                        <button
+                          key={reg.id}
+                          onClick={() => {
+                            if (isSafeCoordinates(reg.lat, reg.lng)) {
+                              setTargetCoords({ lat: reg.lat, lng: reg.lng });
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-zinc-900/90 hover:bg-[#00ff66] hover:text-black border border-zinc-700 hover:border-[#00ff66] text-xs font-bold text-zinc-200 shrink-0 transition-all cursor-pointer"
+                        >
+                          {reg.name}
+                        </button>
+                      ))}
+                </div>
+              </div>
+
               <Urbano3D
-                centroLat={effectiveMapCoords?.lat ?? null}
-                centroLng={effectiveMapCoords?.lng ?? null}
-                lat={effectiveMapCoords?.lat ?? null}
-                lng={effectiveMapCoords?.lng ?? null}
+                centroLat={safeGeoContext.coords?.lat ?? null}
+                centroLng={safeGeoContext.coords?.lng ?? null}
+                lat={safeGeoContext.coords?.lat ?? null}
+                lng={safeGeoContext.coords?.lng ?? null}
                 onBazarSelect={handleBuildingSelect}
-                countryName={effectiveMapCountry?.name || safeGeoContext.label}
+                countryName={selectedCountry?.name || safeGeoContext.label}
                 isFullscreen={isFullscreenMap}
                 onToggleFullscreen={handleToggleFullscreen}
                 activeChannel={activeSatellite}
                 placeData={
-                  effectiveMapCountry && effectiveMapCoords
+                  selectedCountry && isSafeCoordinates(safeGeoContext.coords?.lat, safeGeoContext.coords?.lng)
                     ? {
-                        name: effectiveMapCountry.capital || effectiveMapCountry.name,
-                        displayName: effectiveMapCountry.capital
-                          ? `${effectiveMapCountry.capital}, ${effectiveMapCountry.name}`
-                          : effectiveMapCountry.name,
-                        countryName: effectiveMapCountry.name,
-                        countryCode: effectiveMapCountry.code || 'GLOBO',
-                        flag: effectiveMapCountry.flag || '🌍',
-                        language: effectiveMapCountry.language || { name: effectiveMapCountry.lang || 'Lingua Locale' },
-                        currency: effectiveMapCountry.currencyData || effectiveMapCountry.currency || { code: 'EUR', symbol: '€' },
-                        lat: effectiveMapCoords.lat,
-                        lng: effectiveMapCoords.lng,
-                        timezone: effectiveMapCountry.timezone || 'UTC',
+                        name: selectedCountry.capital || selectedCountry.name,
+                        displayName: selectedCountry.capital
+                          ? `${selectedCountry.capital}, ${selectedCountry.name}`
+                          : selectedCountry.name,
+                        countryName: selectedCountry.name,
+                        countryCode: selectedCountry.code || 'GLOBO',
+                        flag: selectedCountry.flag,
+                        language: selectedCountry.language || { name: selectedCountry.lang || 'Lingua Locale' },
+                        currency: selectedCountry.currencyData || { code: 'PI', symbol: 'π', name: 'Pi Coin' },
+                        lat: safeGeoContext.coords.lat,
+                        lng: safeGeoContext.coords.lng,
+                        timezone: selectedCountry.timezone,
                       }
                     : null
                 }
@@ -1315,10 +1334,6 @@ export default function MapView3DContainer({
                   const safe = extractSafeCoords(place);
                   if (safe) {
                     setTargetCoords(safe);
-                  }
-                  const resolved = resolveCountryData(place);
-                  if (resolved) {
-                    setSelectedCountry(resolved);
                   }
                 }}
                 filter={filter}
@@ -1334,89 +1349,43 @@ export default function MapView3DContainer({
                   setIsRadarModalOpen(true);
                 }}
                 onOpenWeather={() => setVertical(3)}
-                onSelectMerchant={(biz) => {
-                  setSelectedMerchantModal(biz);
-                  setHorizontal(1);
-                  toast.success(`🏪 Vetrina PIN: ${biz.name}`);
-                }}
+                externalPickupTarget={pickupRouteTarget}
               />
             </div>
           )}
 
-          {/* LIVELLO +3: METEO (Globo Meteo 3D sempre visibile: nuvole, mari, venti, piogge sul pianeta) */}
+          {/* LIVELLO +3: METEO (Radar live, temperature, previsioni 14gg, meteo marino e allerte sincronizzate) */}
           {isMeteoVisible && (
             <div
               id="inverted-t-level-meteo"
-              className="absolute inset-0 z-20 pointer-events-none flex flex-col justify-between"
+              className="absolute inset-0 z-20 pointer-events-none flex flex-col pt-14"
             >
-              <div className="shrink-0 px-3 pt-2.5 pb-1 flex flex-wrap items-center justify-between gap-2 pointer-events-auto z-30">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <div className="px-3 py-1.5 rounded-xl bg-black/85 backdrop-blur-md border border-sky-400/40 text-xs font-bold text-sky-200 flex items-center gap-2 shadow-lg">
-                    <CloudSun className="w-4 h-4 text-sky-400 shrink-0" />
-                    <span>Globo Meteo 3D · {safeWeatherPlace.displayName}</span>
-                  </div>
-
-                  <select
-                    aria-label="Paese per Globo Meteo"
-                    value={selectedCountry?.code || 'IT'}
-                    onChange={(e) => {
-                      const c = WORLD_COUNTRIES.find((item) => item.code === e.target.value);
-                      if (c) {
-                        setSelectedCountry(c);
-                        setTargetCoords({ lat: c.lat, lng: c.lng });
-                      }
-                    }}
-                    className="px-2.5 py-1.5 rounded-xl bg-black/85 backdrop-blur-md border border-sky-500/35 text-xs font-bold text-white cursor-pointer shadow-lg"
-                  >
-                    {WORLD_COUNTRIES.map((c) => (
-                      <option key={c.code} value={c.code} className="bg-zinc-950 text-white">
-                        {c.flag} {c.name}
-                      </option>
-                    ))}
-                  </select>
+              {/* Barra discreta per passare tra Pannello Meteo Live e Globo Nubi/Radar 3D */}
+              <div className="shrink-0 px-3 pt-1.5 pb-1 flex items-center justify-between gap-2 pointer-events-auto z-30">
+                <div className="px-3 py-1 rounded-full bg-black/85 backdrop-blur-md border border-sky-500/40 text-xs font-black text-sky-300 flex items-center gap-1.5 shadow-lg">
+                  <CloudSun className="w-3.5 h-3.5 text-sky-400" />
+                  <span>METEO &amp; RADAR · {safeWeatherPlace.displayName}</span>
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setWeatherEffectsEnabled((prev) => !prev)}
-                    className="px-2.5 py-1.5 rounded-xl bg-black/85 hover:bg-zinc-900 border border-sky-500/30 text-xs font-bold text-white flex items-center gap-1.5 shadow-lg cursor-pointer"
-                  >
-                    <span>Effetti Globo</span>
-                    {weatherEffectsEnabled ? (
-                      <span className="text-[#00ff66]">● ON</span>
-                    ) : (
-                      <span className="text-zinc-500">○ OFF</span>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    id="btn-meteo-toggle-globe-view"
-                    onClick={() => setMeteoWeatherOverlayOpen((prev) => !prev)}
-                    className="px-3 py-1.5 rounded-xl bg-black/85 hover:bg-zinc-900 backdrop-blur-md border border-sky-400/50 text-xs font-bold text-white flex items-center gap-1.5 shadow-lg cursor-pointer whitespace-nowrap"
-                  >
-                    <Layers className="w-3.5 h-3.5 text-sky-400" />
-                    <span>{meteoWeatherOverlayOpen ? 'Globo 3D' : 'Cartina Meteo'}</span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  id="btn-meteo-toggle-globe-view"
+                  onClick={() => setMeteoWeatherOverlayOpen((prev) => !prev)}
+                  className="px-3 py-1 rounded-full bg-black/85 hover:bg-zinc-900 backdrop-blur-md border border-sky-400/50 text-xs font-black text-white flex items-center gap-1.5 shadow-lg cursor-pointer"
+                >
+                  <Layers className="w-3.5 h-3.5 text-sky-400" />
+                  <span>{meteoWeatherOverlayOpen ? 'Mostra Globo Radar 3D' : 'Apri Pannello Meteo'}</span>
+                </button>
               </div>
 
-              {/* Scheda Meteo / Cartina: si apre solo su tocco dell'utente senza coprire il Globo 3D permanente */}
               {meteoWeatherOverlayOpen && (
-                <div className="pointer-events-auto p-3 max-w-2xl mx-auto w-full z-40 my-auto">
+                <div className="flex-1 min-h-0 pointer-events-auto overflow-hidden pb-12">
                   <LiveWeatherModal
                     isOpen={true}
-                    embedded={false}
-                    onClose={() => setMeteoWeatherOverlayOpen(false)}
-                    weatherEffectsEnabled={weatherEffectsEnabled}
-                    onToggleWeatherEffects={setWeatherEffectsEnabled}
-                    onOpenOnMap={() => {
-                      setMeteoWeatherOverlayOpen(false);
-                      setVertical(2);
-                    }}
+                    embedded={true}
+                    onClose={() => setVertical(0)}
                     place={safeWeatherPlace}
-                    country={selectedCountry || browserDetectedCountry}
+                    country={selectedCountry}
                     onOpenCountrySelector={onOpenCountrySelector}
                   />
                 </div>
@@ -1431,7 +1400,7 @@ export default function MapView3DContainer({
         {visitedPages.has(0) && (
           <div
             id="inverted-t-page-soccorso"
-            className={horizontalIndex === 0 ? 'absolute inset-0 z-10 overflow-hidden pb-24 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 0 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
           >
             <WorldEmergencyModal
               isOpen={true}
@@ -1448,7 +1417,7 @@ export default function MapView3DContainer({
         {visitedPages.has(1) && (
           <div
             id="inverted-t-page-vetrina-pin"
-            className={horizontalIndex === 1 ? 'absolute inset-0 z-10 overflow-hidden pb-24 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 1 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
           >
             <MerchantDetailModal
               isOpen={true}
@@ -1457,9 +1426,6 @@ export default function MapView3DContainer({
               businesses={sponsoredBusinesses}
               selectedBusiness={enrichedMerchantModal}
               onSelectBusiness={(biz) => setSelectedMerchantModal(biz)}
-              onSaveBusiness={handleAddSponsoredBusiness}
-              defaultCoords={safeGeoContext.coords}
-              defaultCity={selectedCountry?.name || savedUserCity || ''}
               onOpenVoiceChat={(biz) => handleOpenVoiceChatForStore(biz)}
               onFlyToBusiness={(biz) => {
                 const coords = extractSafeCoords(biz);
@@ -1485,7 +1451,7 @@ export default function MapView3DContainer({
         {visitedPages.has(2) && (
           <div
             id="inverted-t-page-pubblicita"
-            className={horizontalIndex === 2 ? 'absolute inset-0 z-10 overflow-hidden pb-24 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 2 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
           >
             <PubblicitaPage
               initialSubTab={pubblicitaSubTab}
@@ -1510,7 +1476,7 @@ export default function MapView3DContainer({
         {visitedPages.has(3) && (
           <div
             id="inverted-t-page-defiance"
-            className={horizontalIndex === 3 ? 'absolute inset-0 z-10 overflow-hidden pb-24 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 3 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
           >
             <DefiancePage
               initialSubTab={defianceSubTab}
@@ -1531,7 +1497,7 @@ export default function MapView3DContainer({
         {visitedPages.has(4) && (
           <div
             id="inverted-t-page-chat"
-            className={horizontalIndex === 4 ? 'absolute inset-0 z-10 overflow-hidden pb-24 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 4 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
           >
             <PiChatUnifiedHub
               isOpen={true}
@@ -1548,20 +1514,16 @@ export default function MapView3DContainer({
         )}
 
         {/* ================================================================
-            PAGINA 5: MARKETPLACE INTERNO
+            PAGINA 6: MARKETPLACE
            ================================================================ */}
-        {visitedPages.has(5) && (
+        {visitedPages.has(6) && (
           <div
             id="inverted-t-page-marketplace"
-            className={horizontalIndex === 5 ? 'absolute inset-0 z-10 overflow-hidden pb-24 bg-black' : 'hidden'}
+            className={horizontalIndex === 6 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-black' : 'hidden'}
           >
             <GlobalMarketplaceView
               embedded={true}
               initialSection={marketplaceInitialSection}
-              listings={filteredListings}
-              onTriggerHandshake={onTriggerHandshake}
-              onOpenSupplyCompare={() => setHorizontal(6)}
-              onOpenExternalMarket={() => setHorizontal(7)}
               onBack={() => setHorizontal(HOME_HORIZONTAL_INDEX)}
               currentUser={currentProfile}
               onAddWantListing={(listing) => {
@@ -1574,41 +1536,18 @@ export default function MapView3DContainer({
         )}
 
         {/* ================================================================
-            PAGINA 6 (POSIZIONE 7): SUPPLY COMPARE
-           ================================================================ */}
-        {visitedPages.has(6) && (
-          <div
-            id="inverted-t-page-supply-compare"
-            className={horizontalIndex === 6 ? 'absolute inset-0 z-10 overflow-hidden pb-24 bg-zinc-950' : 'hidden'}
-          >
-            <SupplyCompareHub
-              selectedCountryCode={selectedCountry?.code || externalCountryCode}
-              onOpenInternalMarketplace={() => setHorizontal(5)}
-              onOpenExternalMarketplace={() => setHorizontal(7)}
-              onOpenKmZero={() => setHorizontal(8)}
-              onOpenVetrinaPin={() => setHorizontal(1)}
-            />
-          </div>
-        )}
-
-        {/* ================================================================
             PAGINA 7: MARKET ESTERNI
            ================================================================ */}
         {visitedPages.has(7) && (
           <div
             id="inverted-t-page-market-esterni"
-            className={horizontalIndex === 7 ? 'absolute inset-0 z-10 overflow-hidden pb-24 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 7 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
           >
             <MarketEsterniPage
               externalSearchQuery={externalSearchQuery}
               onChangeSearchQuery={setExternalSearchQuery}
               externalCountryCode={externalCountryCode}
               onChangeCountryCode={setExternalCountryCode}
-              onOpenSupplyCompare={() => setHorizontal(6)}
-              onCreateWantFromExternal={(item) => {
-                if (onAddListing) onAddListing(item);
-                setHorizontal(5);
-              }}
             />
           </div>
         )}
@@ -1619,7 +1558,7 @@ export default function MapView3DContainer({
         {visitedPages.has(8) && (
           <div
             id="inverted-t-page-km0"
-            className={horizontalIndex === 8 ? 'absolute inset-0 z-10 overflow-hidden pb-24 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 8 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
           >
             <VetrinaKmZero
               isOpen={true}
@@ -1627,6 +1566,7 @@ export default function MapView3DContainer({
               onClose={() => setHorizontal(HOME_HORIZONTAL_INDEX)}
               currentUser={currentProfile}
               onTriggerHandshake={onTriggerHandshake}
+              onPickupRoute={handleKmZeroPickupRoute}
               onOpenChat={(merchantId) =>
                 handleOpenVoiceChatForStore({
                   name: `Produttore Km Zero (${merchantId})`,
@@ -1643,7 +1583,7 @@ export default function MapView3DContainer({
         {visitedPages.has(9) && (
           <div
             id="inverted-t-page-actionflow"
-            className={horizontalIndex === 9 ? 'absolute inset-0 z-10 overflow-hidden pb-24 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 9 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
           >
             <ActionFlowHubModal
               isOpen={true}
@@ -1659,7 +1599,7 @@ export default function MapView3DContainer({
         {visitedPages.has(10) && (
           <div
             id="inverted-t-page-profilo"
-            className={horizontalIndex === 10 ? 'absolute inset-0 z-10 overflow-hidden pb-24 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 10 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
           >
             <ProfileWalletModal
               isOpen={true}
@@ -1674,6 +1614,20 @@ export default function MapView3DContainer({
               }}
               onOpenPiHub={() => setIsPiHubOpen(true)}
               onOpenAuthorship={onOpenAuthorship}
+              onOpenBacheca={onOpenBacheca}
+              onToggleClassicMode={onToggleClassicMode}
+              onOpenCarpool={onOpenCarpool || (() => setIsCarpoolModalOpen(true))}
+              onOpenGuides={onOpenGuides}
+              onOpenMeetingPoints={onOpenMeetingPoints}
+              onOpenDriveBackup={onOpenDriveBackup}
+              onOpenSettings={onOpenSettings}
+              onOpenSearch={onOpenSearch}
+              onResetWorld={handleResetToWorld}
+              onToggleDiscreetMode={onToggleDiscreetMode}
+              onCycleProximity={onCycleProximity}
+              isDiscreetMode={isDiscreetMode}
+              isClassicMode={isClassicMode}
+              proximityLabel={proximityLabel}
               initialTab={profileInitialTab}
             />
           </div>
@@ -1691,6 +1645,28 @@ export default function MapView3DContainer({
       />
 
       {/* MODALI DI SERVIZIO PRESERVATE */}
+      {handshakeListing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
+          <div className="relative">
+            <button
+              onClick={() => setHandshakeListing(null)}
+              className="absolute -top-3 -right-3 z-10 p-2 rounded-full bg-[#070b19] hover:bg-slate-800 text-slate-200 border border-slate-700 shadow-xl cursor-pointer"
+            >
+              ✕
+            </button>
+            <StrettaDiMano
+              listing={handshakeListing}
+              currentProfile={currentProfile || { id: 'pioneer_001', trust_rating: 4.9 }}
+              onVerificationSuccess={() => {
+                toast.success('Stretta di mano registrata con successo!');
+                setHandshakeListing(null);
+              }}
+              onClose={() => setHandshakeListing(null)}
+            />
+          </div>
+        </div>
+      )}
+
       <PiNetworkHub
         isOpen={isPiHubOpen}
         onClose={() => setIsPiHubOpen(false)}
@@ -1710,6 +1686,11 @@ export default function MapView3DContainer({
         onClose={() => setIsRewardsHubOpen(false)}
       />
 
+      <GlobalCarpoolModal
+        isOpen={isCarpoolModalOpen}
+        onClose={() => setIsCarpoolModalOpen(false)}
+      />
+
       <ExternalPlaceDetailModal
         place={selectedExternalPlace}
         isOpen={Boolean(selectedExternalPlace)}
@@ -1725,27 +1706,6 @@ export default function MapView3DContainer({
           } else {
             toast.error(`Coordinate non disponibili per ${place?.name || 'questo luogo'}`);
           }
-        }}
-      />
-
-      <SpacecraftInspectorModal
-        isOpen={Boolean(scientificSatellite)}
-        selectedSatelliteId={scientificSatellite}
-        initialTab={inspectorTab}
-        onClose={() => setScientificSatellite(null)}
-        onLaunchChannel={(satId) => {
-          setScientificSatellite(null);
-          navigateByInvertedTRoute(SATELLITE_TO_CHANNEL[satId] || resolveSatelliteChannel(satId) || satId);
-        }}
-        onSelectSatellite={(satId) => {
-          setScientificSatellite(satId);
-          setFocusedSatelliteId(satId);
-        }}
-        onFocusSatelliteOnGlobe={(satId) => {
-          setHorizontal(HOME_HORIZONTAL_INDEX);
-          if (verticalLevel === 2) setVertical(0);
-          setFocusedSatelliteId(satId);
-          setFocusSatelliteTrigger((prev) => prev + 1);
         }}
       />
 

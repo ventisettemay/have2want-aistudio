@@ -19,7 +19,7 @@ export const CURRENT_PIONEER: PioneerUser = {
   piBalance: 124.5,
   reputation: 5.0,
   tradesCompleted: 38,
-  verifiedKYC: false,
+  verifiedKYC: true,
   city: "Torino / Global Hub",
   bio: "Fondatore di HAVE2WANT — Credo nell'economia del valore umano, nelle relazioni sincere e nella cooperazione circolare.",
 };

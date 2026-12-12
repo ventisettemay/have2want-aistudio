@@ -20,12 +20,7 @@ import {
   WORLD_COUNTRIES,
   searchAnyWorldPlace,
   findCountryByNameOrCode,
-  computeRealPiRate
 } from '@/lib/worldAtlas';
-import {
-  getCachedPiRealPrice,
-  PI_REAL_PRICE_EUR
-} from '@/lib/piRealPriceService';
 import {
   GLOBAL_HIERARCHY,
   getHierarchyForCountry
@@ -130,22 +125,22 @@ export default function WorldNavigatorModal({
 
   // Metropoli globali veloci (Europa, Africa, Americhe, Asia, Oceania)
   const metropoli = [
-    { name: 'Roma', country: 'Italia', countryCode: 'IT', flag: '🇮🇹', lat: 41.8902, lng: 12.4922, desc: 'Colosseo e Centro Storico', lang: 'Italiano', curr: 'EUR (€)', rateToEur: 1.0 },
-    { name: 'Milano', country: 'Italia', countryCode: 'IT', flag: '🇮🇹', lat: 45.4642, lng: 9.1900, desc: 'Duomo, Navigli e CityLife', lang: 'Italiano', curr: 'EUR (€)', rateToEur: 1.0 },
-    { name: 'Parigi', country: 'Francia', countryCode: 'FR', flag: '🇫🇷', lat: 48.8566, lng: 2.3522, desc: 'Tour Eiffel e Senna', lang: 'Français', curr: 'EUR (€)', rateToEur: 1.0 },
-    { name: 'Londra', country: 'Regno Unito', countryCode: 'GB', flag: '🇬🇧', lat: 51.5074, lng: -0.1278, desc: 'Big Ben e Westminster', lang: 'English', curr: 'GBP (£)', rateToEur: 0.85 },
-    { name: 'New York', country: 'Stati Uniti', countryCode: 'US', flag: '🇺🇸', lat: 40.7128, lng: -74.0060, desc: 'Manhattan e Broadway', lang: 'English', curr: 'USD ($)', rateToEur: 1.09 },
-    { name: 'Tokyo', country: 'Giappone', countryCode: 'JP', flag: '🇯🇵', lat: 35.6762, lng: 139.6503, desc: 'Shibuya e Shinjuku', lang: '日本語', curr: 'JPY (¥)', rateToEur: 162.0 },
-    { name: 'Dubai', country: 'Emirati Arabi Uniti', countryCode: 'AE', flag: '🇦🇪', lat: 25.2048, lng: 55.2708, desc: 'Burj Khalifa e Downtown', lang: 'العربية', curr: 'AED (د.إ)', rateToEur: 4.0 },
-    { name: 'Il Cairo', country: 'Egitto', countryCode: 'EG', flag: '🇪🇬', lat: 30.0444, lng: 31.2357, desc: 'Zamalek, Nilo e Giza', lang: 'العربية', curr: 'EGP (£)', rateToEur: 53.0 },
-    { name: 'Lagos', country: 'Nigeria', countryCode: 'NG', flag: '🇳🇬', lat: 6.5244, lng: 3.3792, desc: 'Victoria Island e Lekki', lang: 'English', curr: 'NGN (₦)', rateToEur: 1720.0 },
-    { name: 'Nairobi', country: 'Kenya', countryCode: 'KE', flag: '🇰🇪', lat: -1.2921, lng: 36.8219, desc: 'Westlands e Hub Tech', lang: 'Swahili / English', curr: 'KES (KSh)', rateToEur: 140.0 },
-    { name: 'Città del Capo', country: 'Sudafrica', countryCode: 'ZA', flag: '🇿🇦', lat: -33.9249, lng: 18.4241, desc: 'Table Mountain e Waterfront', lang: 'English / Zulu', curr: 'ZAR (R)', rateToEur: 19.6 },
-    { name: 'San Paolo', country: 'Brasile', countryCode: 'BR', flag: '🇧🇷', lat: -23.5505, lng: -46.6333, desc: 'Avenida Paulista e Pinheiros', lang: 'Português', curr: 'BRL (R$)', rateToEur: 5.95 },
-    { name: 'Buenos Aires', country: 'Argentina', countryCode: 'AR', flag: '🇦🇷', lat: -34.6037, lng: -58.3816, desc: 'Palermo e Puerto Madero', lang: 'Español', curr: 'ARS ($)', rateToEur: 1080.0 },
-    { name: 'Seul', country: 'Corea del Sud', countryCode: 'KR', flag: '🇰🇷', lat: 37.5665, lng: 126.9780, desc: 'Gangnam e Myeongdong', lang: '한국어', curr: 'KRW (₩)', rateToEur: 1490.0 },
-    { name: 'Singapore', country: 'Singapore', countryCode: 'SG', flag: '🇸🇬', lat: 1.3521, lng: 103.8198, desc: 'Marina Bay e Orchard Road', lang: 'English / 中文', curr: 'SGD (S$)', rateToEur: 1.45 },
-    { name: 'Sydney', country: 'Australia', countryCode: 'AU', flag: '🇦🇺', lat: -33.8688, lng: 151.2093, desc: 'Opera House e Harbour', lang: 'English', curr: 'AUD (A$)', rateToEur: 1.65 },
+    { name: 'Roma', country: 'Italia', countryCode: 'IT', flag: '🇮🇹', lat: 41.8902, lng: 12.4922, desc: 'Colosseo e Centro Storico', lang: 'Italiano', curr: 'Pi Coin (π)' },
+    { name: 'Milano', country: 'Italia', countryCode: 'IT', flag: '🇮🇹', lat: 45.4642, lng: 9.1900, desc: 'Duomo, Navigli e CityLife', lang: 'Italiano', curr: 'Pi Coin (π)' },
+    { name: 'Parigi', country: 'Francia', countryCode: 'FR', flag: '🇫🇷', lat: 48.8566, lng: 2.3522, desc: 'Tour Eiffel e Senna', lang: 'Français', curr: 'Pi Coin (π)' },
+    { name: 'Londra', country: 'Regno Unito', countryCode: 'GB', flag: '🇬🇧', lat: 51.5074, lng: -0.1278, desc: 'Big Ben e Westminster', lang: 'English', curr: 'Pi Coin (π)' },
+    { name: 'New York', country: 'Stati Uniti', countryCode: 'US', flag: '🇺🇸', lat: 40.7128, lng: -74.0060, desc: 'Manhattan e Broadway', lang: 'English', curr: 'Pi Coin (π)' },
+    { name: 'Tokyo', country: 'Giappone', countryCode: 'JP', flag: '🇯🇵', lat: 35.6762, lng: 139.6503, desc: 'Shibuya e Shinjuku', lang: '日本語', curr: 'Pi Coin (π)' },
+    { name: 'Dubai', country: 'Emirati Arabi Uniti', countryCode: 'AE', flag: '🇦🇪', lat: 25.2048, lng: 55.2708, desc: 'Burj Khalifa e Downtown', lang: 'العربية', curr: 'Pi Coin (π)' },
+    { name: 'Il Cairo', country: 'Egitto', countryCode: 'EG', flag: '🇪🇬', lat: 30.0444, lng: 31.2357, desc: 'Zamalek, Nilo e Giza', lang: 'العربية', curr: 'Pi Coin (π)' },
+    { name: 'Lagos', country: 'Nigeria', countryCode: 'NG', flag: '🇳🇬', lat: 6.5244, lng: 3.3792, desc: 'Victoria Island e Lekki', lang: 'English', curr: 'Pi Coin (π)' },
+    { name: 'Nairobi', country: 'Kenya', countryCode: 'KE', flag: '🇰🇪', lat: -1.2921, lng: 36.8219, desc: 'Westlands e Hub Tech', lang: 'Swahili / English', curr: 'Pi Coin (π)' },
+    { name: 'Città del Capo', country: 'Sudafrica', countryCode: 'ZA', flag: '🇿🇦', lat: -33.9249, lng: 18.4241, desc: 'Table Mountain e Waterfront', lang: 'English / Zulu', curr: 'Pi Coin (π)' },
+    { name: 'San Paolo', country: 'Brasile', countryCode: 'BR', flag: '🇧🇷', lat: -23.5505, lng: -46.6333, desc: 'Avenida Paulista e Pinheiros', lang: 'Português', curr: 'Pi Coin (π)' },
+    { name: 'Buenos Aires', country: 'Argentina', countryCode: 'AR', flag: '🇦🇷', lat: -34.6037, lng: -58.3816, desc: 'Palermo e Puerto Madero', lang: 'Español', curr: 'Pi Coin (π)' },
+    { name: 'Seul', country: 'Corea del Sud', countryCode: 'KR', flag: '🇰🇷', lat: 37.5665, lng: 126.9780, desc: 'Gangnam e Myeongdong', lang: '한국어', curr: 'Pi Coin (π)' },
+    { name: 'Singapore', country: 'Singapore', countryCode: 'SG', flag: '🇸🇬', lat: 1.3521, lng: 103.8198, desc: 'Marina Bay e Orchard Road', lang: 'English / 中文', curr: 'Pi Coin (π)' },
+    { name: 'Sydney', country: 'Australia', countryCode: 'AU', flag: '🇦🇺', lat: -33.8688, lng: 151.2093, desc: 'Opera House e Harbour', lang: 'English', curr: 'Pi Coin (π)' },
   ];
 
   const handleSelectPlace = (place) => {
@@ -165,7 +160,7 @@ export default function WorldNavigatorModal({
     });
     onClose();
     toast.success(`🚀 Volo 3D su ${place.name} (${place.countryName || place.country || ''})!`, {
-      description: `Lingua: ${place.language?.name || 'Locale'} • Valuta: ${place.currency?.code || 'EUR'} (${place.currency?.symbol || '€'})`,
+      description: `Lingua: ${place.language?.name || 'Locale'} • Valuta: Pi Coin (π)`,
     });
   };
 
@@ -180,13 +175,13 @@ export default function WorldNavigatorModal({
       stateOrRegion: country.capital,
       flag: country.flag,
       language: country.language,
-      currency: country.currency,
+      currency: { code: 'PI', symbol: 'π', name: 'Pi Coin' },
       timezone: country.timezone,
       greeting: country.language.greeting,
     });
     onClose();
     toast.success(`🚀 Volo 3D su ${country.name} (Capitale: ${country.capital})!`, {
-      description: `Lingua: ${country.language.name} • Valuta: ${country.currency.code} (${country.currency.symbol})`,
+      description: `Lingua: ${country.language.name} • Valuta: Pi Coin (π)`,
     });
   };
 
@@ -358,8 +353,8 @@ export default function WorldNavigatorModal({
                     <p className="text-[11px] text-slate-400">Ogni annuncio e chat è accessibile in ogni lingua con traduzione simultanea integrata.</p>
                   </div>
                   <div className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800">
-                    <div className="font-bold text-emerald-300 mb-1">🪙 Valute Locali & Pi Network</div>
-                    <p className="text-[11px] text-slate-400">Visualizzazione prezzi in EUR, USD, GBP, JPY e pagamenti globali istantanei in Pi Network (π).</p>
+                    <div className="font-bold text-emerald-300 mb-1">🪙 Valuta Unica Pi Coin (π)</div>
+                    <p className="text-[11px] text-slate-400">Listini territoriali e pagamenti non-custodial esclusivamente in Pi Network (π).</p>
                   </div>
                   <div className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800">
                     <div className="font-bold text-amber-300 mb-1">🤝 Baratto & Scambio Globale</div>
@@ -379,7 +374,7 @@ export default function WorldNavigatorModal({
                       flag: '🌍',
                       isWorldBoard: true,
                       language: { name: 'Multilingua (AI)', code: 'multi', greeting: 'Benvenuto nella Bacheca Mondiale!' },
-                      currency: { name: 'Pi Network & Valute Globali', code: 'π / Global', symbol: 'π' },
+                      currency: { name: 'Pi Coin', code: 'PI', symbol: 'π' },
                       timezone: 'UTC (Fuso Orario Globale)',
                     });
                   }}
@@ -397,10 +392,10 @@ export default function WorldNavigatorModal({
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {[
-                    { name: 'Bacheca Europa', flag: '🇪🇺', desc: 'Italia, Francia, Germania, Spagna e 30+ paesi', lat: 48.5, lng: 10.0, lang: 'Europeo (Multilingua)', curr: 'EUR (€)' },
-                    { name: 'Bacheca Americhe', flag: '🌎', desc: 'USA, Canada, America Latina', lat: 37.0, lng: -95.0, lang: 'English / Español', curr: 'USD ($)' },
-                    { name: 'Bacheca Asia & Pacifico', flag: '🌏', desc: 'Giappone, Corea, Singapore, Australia', lat: 34.0, lng: 110.0, lang: 'Multilingua Asia', curr: 'JPY / AUD / π' },
-                    { name: 'Bacheca Africa & Medio Oriente', flag: '🌍', desc: 'Emirati, Marocco, Egitto, Sudafrica', lat: 10.0, lng: 25.0, lang: 'العربية / English', curr: 'AED / π' },
+                    { name: 'Bacheca Europa', flag: '🇪🇺', desc: 'Italia, Francia, Germania, Spagna e 30+ paesi', lat: 48.5, lng: 10.0, lang: 'Europeo (Multilingua)', curr: 'Pi Coin (π)' },
+                    { name: 'Bacheca Americhe', flag: '🌎', desc: 'USA, Canada, America Latina', lat: 37.0, lng: -95.0, lang: 'English / Español', curr: 'Pi Coin (π)' },
+                    { name: 'Bacheca Asia & Pacifico', flag: '🌏', desc: 'Giappone, Corea, Singapore, Australia', lat: 34.0, lng: 110.0, lang: 'Multilingua Asia', curr: 'Pi Coin (π)' },
+                    { name: 'Bacheca Africa & Medio Oriente', flag: '🌍', desc: 'Emirati, Marocco, Egitto, Sudafrica', lat: 10.0, lng: 25.0, lang: 'العربية / English', curr: 'Pi Coin (π)' },
                   ].map((macro) => (
                     <div
                       key={macro.name}
@@ -806,10 +801,7 @@ export default function WorldNavigatorModal({
           {/* TAB 4: METROPOLI GLOBALI */}
           {activeTab === 'METROPOLI' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {metropoli.map((metro) => {
-                const livePiEur = getCachedPiRealPrice()?.priceEur || PI_REAL_PRICE_EUR;
-                const dynamicPiRate = Number((computeRealPiRate(metro.rateToEur) * (livePiEur / PI_REAL_PRICE_EUR)).toFixed(4));
-                return (
+              {metropoli.map((metro) => (
                 <div
                   key={metro.name}
                   onClick={() =>
@@ -822,7 +814,7 @@ export default function WorldNavigatorModal({
                       flag: metro.flag,
                       displayName: `${metro.flag} ${metro.name} (${metro.country})`,
                       language: { name: metro.lang, code: 'und', greeting: `Benvenuto a ${metro.name}!` },
-                      currency: { code: metro.curr.split(' ')[0], symbol: metro.curr.split('(')[1]?.replace(')', '') || '€', rateToEur: metro.rateToEur, piRate: dynamicPiRate },
+                      currency: { code: 'PI', symbol: 'π', name: 'Pi Coin', piRate: 1.0 },
                     })
                   }
                   className="p-3 rounded-2xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 hover:border-emerald-500/60 cursor-pointer transition-all flex items-center justify-between group"
@@ -846,8 +838,7 @@ export default function WorldNavigatorModal({
                     <ArrowRight className="w-3.5 h-3.5" />
                   </div>
                 </div>
-                );
-              })}
+              ))}
             </div>
           )}
         </div>

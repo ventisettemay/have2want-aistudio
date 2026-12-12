@@ -65,17 +65,27 @@ export function ClassicEssentialView({
     <div className="w-full h-full overflow-y-auto bg-slate-950 text-slate-100 p-4 pt-28 sm:pt-32 pb-24 font-sans">
       <div className="max-w-5xl mx-auto flex flex-col gap-6">
 
-        {/* HEADER MODALITÀ CLASSICA */}
+        {/* HEADER MODALITÀ CLASSICA: PULITO ED EDGE-TO-EDGE */}
         <div className="pb-4 border-b border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-            Annunci &amp; Servizi · Vista 2D
-          </h1>
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2.5 py-0.5 rounded-lg text-xs font-black bg-amber-400 text-slate-950 uppercase tracking-wider">
+                👓 VISTA CLASSICA
+              </span>
+              <span className="text-xs font-bold text-slate-400">
+                Alta Leggibilità · 2D Essenziale
+              </span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+              Annunci &amp; Servizi Territoriali
+            </h1>
+          </div>
 
           <button
             onClick={onBackTo3D}
             className="w-full sm:w-auto px-5 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-black text-base flex items-center justify-center gap-2 cursor-pointer shadow-lg active:scale-95 transition-all shrink-0"
           >
-            <span>Torna al Globo 3D</span>
+            <span>🌐 Torna alla Vista 3D</span>
           </button>
         </div>
 

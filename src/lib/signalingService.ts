@@ -3,7 +3,6 @@
  * Riutilizza gli endpoint backend esistenti (/api/calls, /api/calls/:callId/signal).
  */
 import { buildApiUrl } from './apiConfig';
-import { getCurrentPiAccessToken, getH2WAuthHeaders } from './piSdkService';
 import { getDynamicIceServers } from './turnService';
 
 export type SignalType = 'offer' | 'answer' | 'ice-candidate';
@@ -68,13 +67,12 @@ export async function createCall(
   calleeUid: string,
   listingId?: string
 ): Promise<CreateCallResponse> {
-  const headers = await getH2WAuthHeaders(
-    { 'Content-Type': 'application/json' },
-    piAccessToken || undefined
-  );
   const res = await fetch(buildApiUrl('/api/calls'), {
     method: 'POST',
-    headers,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${piAccessToken}`,
+    },
     body: JSON.stringify({ calleeUid, listingId }),
   });
 
@@ -94,13 +92,12 @@ export async function sendSignal(
   type: 'offer' | 'answer' | 'ice-candidate',
   payload: any
 ): Promise<SignalResponse> {
-  const headers = await getH2WAuthHeaders(
-    { 'Content-Type': 'application/json' },
-    piAccessToken || undefined
-  );
   const res = await fetch(buildApiUrl(`/api/calls/${encodeURIComponent(callId)}/signal`), {
     method: 'POST',
-    headers,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${piAccessToken}`,
+    },
     body: JSON.stringify({ type, payload }),
   });
 
@@ -118,10 +115,11 @@ export async function getSignals(
   piAccessToken: string,
   callId: string
 ): Promise<GetSignalsResponse> {
-  const headers = await getH2WAuthHeaders({}, piAccessToken || undefined);
   const res = await fetch(buildApiUrl(`/api/calls/${encodeURIComponent(callId)}/signaling`), {
     method: 'GET',
-    headers,
+    headers: {
+      Authorization: `Bearer ${piAccessToken}`,
+    },
   });
 
   const data = await res.json().catch(() => ({}));
@@ -140,13 +138,12 @@ export async function updateCallStatus(
   status: 'ringing' | 'connected' | 'ended' | 'rejected' | 'missed',
   durationSec?: number
 ): Promise<CallStatusResponse> {
-  const headers = await getH2WAuthHeaders(
-    { 'Content-Type': 'application/json' },
-    piAccessToken || undefined
-  );
   const res = await fetch(buildApiUrl(`/api/calls/${encodeURIComponent(callId)}`), {
     method: 'PATCH',
-    headers,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${piAccessToken}`,
+    },
     body: JSON.stringify({ status, durationSec }),
   });
 
@@ -158,39 +155,28 @@ export async function updateCallStatus(
 }
 
 /**
- * Helper unificato per ottenere il token Pi corrente (sessionStorage / Pi SDK).
+ * Helper per ottenere il token Pi dal contesto corrente.
+ * Priorità: 1) localStorage (persistito), 2) h2wContext (se disponibile).
  */
 export function getPiAccessToken(): string | null {
-  const current = getCurrentPiAccessToken();
-  if (current) return current;
-  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return null;
+  if (typeof window === 'undefined') return null;
   return localStorage.getItem('pi_access_token') || null;
 }
 
 /**
- * Salva il token Pi in sessionStorage (allineato a piSdkService).
+ * Imposta il token Pi nel localStorage.
  */
 export function setPiAccessToken(token: string): void {
-  if (typeof window !== 'undefined' && typeof sessionStorage !== 'undefined') {
-    sessionStorage.setItem('have2want_pi_access_token', token);
+  if (typeof window !== 'undefined') {
+    localStorage.setItem('pi_access_token', token);
   }
 }
 
 /**
- * Rimuove i token Pi salvati in sessionStorage e localStorage legacy.
+ * Rimuove il token Pi dal localStorage.
  */
 export function clearPiAccessToken(): void {
   if (typeof window !== 'undefined') {
-    try {
-      if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.removeItem('have2want_pi_access_token');
-      }
-      if (typeof localStorage !== 'undefined') {
-        localStorage.removeItem('pi_access_token');
-      }
-    } catch {
-      // ignore
-    }
+    localStorage.removeItem('pi_access_token');
   }
 }
-

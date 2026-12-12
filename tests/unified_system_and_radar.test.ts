@@ -4,7 +4,7 @@ import {
   savePioneerRewardsState,
   addMerchantPiCredit,
   spendMerchantPiBalance,
-  adjustCommunityPoints,
+  creditPiReward,
 } from '../src/lib/communityRewardsService';
 import { processChatInteractionBilling } from '../src/lib/geoPrivacy';
 import { resolvePiSandboxMode, initPiSdk } from '../src/lib/piSdkService';
@@ -15,45 +15,38 @@ import {
 } from '../src/lib/rainViewerGlobeLayer';
 import { classifyMerchantPin } from '../src/lib/merchantPinClassifier';
 
-describe('Sistema Unificato Saldi, Sandbox Pi, Radar RainViewer & Pin Esercenti', () => {
-  it('Sincronizza in modo sincrono addebiti esercente (fix deductMerchantSubscription) e Quota X 0.25 π (250 punti)', async () => {
+describe('Sistema Unificato Saldi Pi Coin, Sandbox Pi, Radar RainViewer & Pin Esercenti', () => {
+  it('Sincronizza in modo sincrono addebiti esercente e Quota X 0.25 π in Pi Coin', async () => {
     const state = getPioneerRewardsState();
-    state.pointsBalance = 400;
+    state.piBalance = 0.4;
     state.merchantPiBalance = 0;
     savePioneerRewardsState(state);
 
-    // Ricarica saldo esercente
     const updatedMerchant = addMerchantPiCredit(50);
     expect(updatedMerchant).toBe(50);
 
-    // Addebito valido sincrono
     const ok = spendMerchantPiBalance(20, 'Test Abbonamento Giornaliero');
     expect(ok.success).toBe(true);
     expect(ok.newMerchantBalance).toBe(30);
 
-    // Addebito eccessivo respinto in modo sincrono
     const fail = spendMerchantPiBalance(100, 'Test Abbonamento Mensile');
     expect(fail.success).toBe(false);
     expect(fail.newMerchantBalance).toBe(30);
 
-    // Billing chat unificato Quota X ufficiale (250 punti = 0.25 π)
     const chatRes = await processChatInteractionBilling('user_pioneer_001');
     expect(chatRes.success).toBe(true);
-    expect(chatRes.pointsRemaining).toBe(150);
+    expect(chatRes.newBalance).toBeCloseTo(0.15, 5);
 
-    // Secondo tentativo con soli 150 punti (< 250) deve essere respinto
     const chatFail = await processChatInteractionBilling('user_pioneer_001');
     expect(chatFail.success).toBe(false);
-    expect(chatFail.pointsRemaining).toBe(150);
+    expect(chatFail.piRemaining).toBeCloseTo(0.15, 5);
 
-    // Ripristina punti tramite adjustCommunityPoints
-    const adj = adjustCommunityPoints(50, 'Bonus test');
+    const adj = creditPiReward('REAL_LISTING_BASIC', 'Bonus test Pi');
     expect(adj.success).toBe(true);
-    expect(adj.newBalance).toBe(200);
+    expect(adj.newBalancePi).toBeCloseTo(0.21, 5);
   });
 
   it('Rimuove il blocco sandbox: true fisso e risolve sandbox dinamicamente', () => {
-    // Di default senza flag espliciti deve essere false (Mainnet-ready)
     expect(resolvePiSandboxMode()).toBe(false);
     expect(resolvePiSandboxMode(true)).toBe(true);
     expect(resolvePiSandboxMode(false)).toBe(false);
@@ -75,12 +68,10 @@ describe('Sistema Unificato Saldi, Sandbox Pi, Radar RainViewer & Pin Esercenti'
   });
 
   it('Proietta correttamente coordinate lat/lng su griglia Web Mercator per RainViewer', async () => {
-    // Equatore & Meridiano di Greenwich -> al centro della griglia zoom 2 (4x4 -> x=2, y=2)
     const center = latLngToMercatorTileFrac(0, 0, 2);
     expect(center.x).toBeCloseTo(2, 4);
     expect(center.y).toBeCloseTo(2, 4);
 
-    // Equirettangolare metà altezza corrisponde a lat 0 -> mercY = 2
     const midY = equirectangularYToMercatorY(256, 512, 2);
     expect(midY).toBeCloseTo(2, 4);
 

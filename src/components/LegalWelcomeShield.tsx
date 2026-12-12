@@ -40,7 +40,6 @@ import {
   checkIsPiBrowser
 } from "../lib/piSdkService";
 import { useAuth } from "../lib/AuthContext";
-import { getSessionPioneerUsername, shouldRememberPreferences } from "../lib/privacyConsent";
 import { toast } from "sonner";
 
 interface LegalWelcomeShieldProps {
@@ -78,9 +77,9 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
 
   useEffect(() => {
     setIsPiBrowser(checkIsPiBrowser());
-    const storedPioneer = getSessionPioneerUsername();
+    const storedPioneer = localStorage.getItem('have2want_pioneer_user');
     if (storedPioneer) {
-      setPiAuthUser({ uid: 'pioneer_session', username: storedPioneer });
+      setPiAuthUser({ uid: 'pioneer_saved', username: storedPioneer });
     }
   }, []);
 
@@ -97,14 +96,12 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
       setActiveTab("legal_compliance");
       return;
     }
-    if (shouldRememberPreferences()) {
-      try {
-        localStorage.setItem("have2want_legal_accepted", "true");
-        localStorage.setItem("have2want_legal_timestamp", new Date().toISOString());
-        localStorage.setItem("have2want_legal_country", selectedCountryCode);
-      } catch (e) {
-        // safe fallback
-      }
+    try {
+      localStorage.setItem("have2want_legal_accepted", "true");
+      localStorage.setItem("have2want_legal_timestamp", new Date().toISOString());
+      localStorage.setItem("have2want_legal_country", selectedCountryCode);
+    } catch (e) {
+      // safe fallback
     }
     const agreement: LegalShieldAgreement = {
       accepted: true,
@@ -137,13 +134,11 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
     setCheckPrivacy(true);
     setCheckAdCommercial(true);
     setCheckP2PHealth(true);
-    if (shouldRememberPreferences()) {
-      try {
-        localStorage.setItem("have2want_legal_accepted", "true");
-        localStorage.setItem("have2want_legal_timestamp", new Date().toISOString());
-        localStorage.setItem("have2want_legal_country", selectedCountryCode);
-      } catch (e) {}
-    }
+    try {
+      localStorage.setItem("have2want_legal_accepted", "true");
+      localStorage.setItem("have2want_legal_timestamp", new Date().toISOString());
+      localStorage.setItem("have2want_legal_country", selectedCountryCode);
+    } catch (e) {}
     const agreement: LegalShieldAgreement = {
       accepted: true,
       acceptedAt: new Date().toISOString(),

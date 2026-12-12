@@ -13,23 +13,17 @@ import { DriveExporter } from '@/components/DriveExporter';
 import { LegalWelcomeShield } from '@/components/LegalWelcomeShield';
 import { AuthorshipCertificateModal } from '@/components/AuthorshipCertificateModal';
 import { PiVerificationModal } from '@/components/PiVerificationModal';
+import WorldEmergencyModal from '@/components/have2want/WorldEmergencyModal';
 import GlobalCarpoolModal from '@/components/have2want/GlobalCarpoolModal';
 import AppTutorModal from '@/components/have2want/AppTutorModal';
 import InterruttoriRapidiModal from '@/components/have2want/InterruttoriRapidiModal';
+import AutoTutorPill from '@/components/have2want/AutoTutorPill';
+import ProfileWalletModal from '@/components/have2want/ProfileWalletModal';
 import {
   HOME_HORIZONTAL_INDEX,
-  HORIZONTAL_PAGES,
-  getHorizontalPageOrNull,
-  getVerticalLevelDef,
-  normalizeHorizontalPosition,
+  clampHorizontalIndex,
   clampVerticalLevel,
 } from '@/lib/invertedTNavigation';
-import {
-  getSessionUserCity,
-  setSessionUserCity,
-  shouldRememberPreferences,
-  subscribePrivacyConsent,
-} from '@/lib/privacyConsent';
 import { DedicatedCategoryPage } from '@/components/DedicatedCategoryPage';
 import { CountrySelectorModal } from '@/components/CountrySelectorModal';
 import { COUNTRIES, getCountryForListing } from '@/data/countries';
@@ -49,6 +43,7 @@ import {
 } from '@/lib/geoPrivacy';
 import { INITIAL_LISTINGS, SALVAVATUTTO_GUIDES } from '@/data';
 import { REAL_CATEGORIES_MATRIX } from '@/categories';
+import { getMarketplaces } from '@/lib/externalMarketplaces';
 import {
   subscribeToCloudListings,
   publishListingToCloud,
@@ -66,69 +61,80 @@ export {
   isWithinProximityPreference,
   filterVisibleListings,
 };
+import { listMarketplaceOrders } from '@/lib/marketplaceOrdersService';
 import {
   Globe,
-  LayoutGrid,
   Plus,
   Sparkles,
-  ShieldCheck,
   CloudUpload,
-  Scale,
   X,
-  Lock,
-  Eye,
-  Compass,
   MapPin,
-  SlidersHorizontal,
-  ChevronDown,
-  Award,
-  Search,
-  Car,
   Wrench,
-  Zap,
-  GraduationCap,
-  PhoneCall,
-  Store,
-  Megaphone,
-  Activity,
-  MessageCircle,
-  ShoppingBag,
   ExternalLink,
-  Leaf,
-  User,
-  CloudSun,
-  Map as MapIcon,
+  ChevronDown,
 } from 'lucide-react';
 
 // Le funzioni geoPrivacy e Visibility Manager sono centralizzate e re-esportate da @/lib/geoPrivacy.
 
-const MASTER_SPEC_DOCUMENT = `# HAVE2WANT PLUS — MANIFESTO & SPECIFICHE TECNICHE COMPLETE
-Denominazione Ufficiale: HAVE2WANT PLUS
-Ideatore e Paternità: brandoriginalword@gmail.com
-Slogan Identitario: "Molto di più di una bacheca: L'Ecosistema P2P Territoriale & Pi Network"
-Flusso Fondamentale: WHAT YOU HAVE → WHAT YOU WANT
+function buildUserAgreementsBackupMarkdown({ listings = [], user }) {
+  const nowIso = new Date().toISOString();
+  let handshakes = [];
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem('h2w_digital_handshakes');
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) handshakes = parsed;
+    }
+  } catch {
+    handshakes = [];
+  }
+  const orders = listMarketplaceOrders();
 
-## IL MANIFESTO: PERCHÉ PLUS? (I 5 PILASTRI FONDAMENTALI)
-1. NON UNA BACHECA, MA IL TUO TERRITORIO 3D
-   Non una lista fredda di annunci: vedi il tuo quartiere, la tua città e il mondo in 3D con ciò che accade realmente intorno a te (Globo astronomico, Urbano 3D, botteghe locali).
+  const handshakeSection =
+    handshakes.length > 0
+      ? handshakes
+          .map(
+            (h, idx) =>
+              `${idx + 1}. **${h.listingTitle || h.title || 'Accordo P2P'}** (${h.intent || 'SCAMBIO'}) · Stato: \`${h.status || 'attivo'}\` · Importo: **${h.piAmount ?? 0} π** · Codice: \`${h.handshakeCode || h.id || '-'}\``
+          )
+          .join('\n')
+      : '_Nessuna Stretta di Mano digitale registrata localmente al momento._';
 
-2. RECIPROCITÀ UMANA INTEGRALE (Cosa Ho ➔ Cosa Cerco)
-   Non solo compravendita: scambio diretto di beni inutilizzati, attrezzi, libri, competenze artigiane, passaggi in auto (carpooling) e tempo condiviso.
+  const listingSection =
+    listings.length > 0
+      ? listings
+          .slice(0, 40)
+          .map(
+            (l, idx) =>
+              `${idx + 1}. **${l.title || 'Annuncio'}** · [${l.intent || l.action_type || 'SCAMBIO'}] · **${l.piPrice ?? l.price ?? 0} π** · Scadenza: ${l.expiryDays || 30}gg · Codici: ${[l.sku ? `SKU:${l.sku}` : '', l.ean ? `EAN:${l.ean}` : '', l.partNumber ? `P/N:${l.partNumber}` : ''].filter(Boolean).join(' ') || 'N/D'}`
+          )
+          .join('\n')
+      : '_Nessun annuncio pubblicato in questa sessione._';
 
-3. ZERO BANCHE & ECONOMIA PI NETWORK (π)
-   Libertà totale da commissioni parassitarie e costi di transazione tradizionali: scambi P2P diretti a costo zero o valorizzati tramite la criptovaluta sociale Pi Network.
+  const ordersSection =
+    orders.length > 0
+      ? orders
+          .map(
+            (o, idx) =>
+              `${idx + 1}. Ordine \`${o.id}\` · **${o.itemTitle || 'Articolo'}** · **${o.totalPi ?? 0} π** · Stato: \`${o.status || 'in_corso'}\` · QR: \`${o.qrPickupCode || '-'}\``
+          )
+          .join('\n')
+      : '_Nessun ordine marketplace registrato localmente al momento._';
 
-4. ARCHIVIO SALVAVATUTTO & MEMORIA COLLETTIVA
-   Rigenerare anziché gettare. Guide pratiche comunitarie di autoproduzione, riparazione, ecologia applicata e conservazione dei saperi artigiani locali.
+  return `# HAVE2WANT PLUS — BACKUP ACCORDI, ANNUNCI & ORDINI (PI COIN π)
+Esportato il: ${nowIso}
+Account: ${user?.name || 'Utente Have2Want'} (${user?.username || '@utente_locale'})
 
-5. SICUREZZA REALE & GEOPRIVACY ASSOLUTA
-   Nessun indirizzo privato esposto (sfocatura centroide protetta ~2.5km). Punti d'incontro pubblici certificati, firma della Stretta di Mano e codice PIN a 4 cifre per la massima serenità.
+## 1. Strette di Mano & Accordi P2P (${handshakes.length})
+${handshakeSection}
 
----
-Specifiche Moduli di Sicurezza e Privacy:
-- geoPrivacy: Posizionamento su centroide comunale (~2.5km) in Modalità Discreta.
-- Visibility Manager: Filtro moderazione integrato + preferenze di vicinanza (Near You / Community / Everywhere).
-- Stretta di Mano: Accordo sicuro e riservato con protocollo crittografico, PIN e conferma dal vivo.`;
+## 2. Annunci Pubblicati & Scadenze (${listings.length})
+${listingSection}
+
+## 3. Ordini Marketplace & Ritiro Km 0 (${orders.length})
+${ordersSection}
+`;
+}
 
 /* =========================================================================
    COMPONENTE PRINCIPALE DI APPLICAZIONE (HAVE2WANT PLUS)
@@ -172,10 +178,9 @@ function Have2WantPlusMain() {
   const [listings, setListings] = useState(INITIAL_LISTINGS);
   const [guides, setGuides] = useState(() => {
     try {
-      const savedMap =
-        shouldRememberPreferences() && typeof localStorage !== 'undefined'
-          ? JSON.parse(localStorage.getItem('h2w_salvavatutto_upvotes_v1') || '{}')
-          : {};
+      const savedMap = typeof localStorage !== 'undefined'
+        ? JSON.parse(localStorage.getItem('h2w_salvavatutto_upvotes_v1') || '{}')
+        : {};
       return SALVAVATUTTO_GUIDES.map((g) =>
         typeof savedMap[g.id] === 'number' && savedMap[g.id] > (g.upvotes || 0)
           ? { ...g, upvotes: savedMap[g.id] }
@@ -245,28 +250,30 @@ function Have2WantPlusMain() {
   const [showGuides, setShowGuides] = useState(false);
   const [showDriveExport, setShowDriveExport] = useState(false);
   const [showLegalShield, setShowLegalShield] = useState(false);
-  const [savedUserCity, setSavedUserCity] = useState(() => getSessionUserCity());
-
-  useEffect(() => {
-    return subscribePrivacyConsent(() => {
-      setSavedUserCity(getSessionUserCity());
-    });
-  }, []);
+  const [showProfileWalletModal, setShowProfileWalletModal] = useState(false);
+  const [profileModalInitialTab, setProfileModalInitialTab] = useState('PROFILO');
+  const [savedUserCity, setSavedUserCity] = useState(() => {
+    try {
+      return localStorage.getItem('have2want_user_city') || '';
+    } catch {
+      return '';
+    }
+  });
   const [showAuthorshipModal, setShowAuthorshipModal] = useState(false);
+  const [showEmergencyModal, setShowEmergencyModal] = useState(false);
   const [showCarpoolModal, setShowCarpoolModal] = useState(false);
   const [activeSatelliteChannel, setActiveSatelliteChannel] = useState(null);
   const [focusedSatelliteId, setFocusedSatelliteId] = useState(null);
   const [focusSatelliteTrigger, setFocusSatelliteTrigger] = useState(0);
   const [showPiVerification, setShowPiVerification] = useState(false);
 
-  // HAVE2WANT PLUS — Stato navigazione T rovesciata (Opzione 1: HOME=null centrale verticale, 11 pagine laterali 0..10 mod 11)
+  // HAVE2WANT PLUS — Stato navigazione T rovesciata (11 pagine orizzontali con HOME=5, 4 livelli verticali 0..3)
   const [horizontalIndex, setHorizontalIndex] = useState(HOME_HORIZONTAL_INDEX);
   const [verticalLevel, setVerticalLevel] = useState(0);
   const [showSearchBarPanel, setShowSearchBarPanel] = useState(false);
-  const [showToolsMenu, setShowToolsMenu] = useState(false);
 
   const handleHorizontalIndexChange = (nextIdx) => {
-    setHorizontalIndex(normalizeHorizontalPosition(nextIdx));
+    setHorizontalIndex(clampHorizontalIndex(nextIdx));
   };
 
   const handleVerticalLevelChange = (nextLvl) => {
@@ -280,7 +287,7 @@ function Have2WantPlusMain() {
     piBalance: typeof user?.credit_balance === 'number' ? user.credit_balance : 12.5,
     reputation: typeof user?.trust_rating === 'number' ? user.trust_rating : 4.9,
     city: user?.city || "Territorio Globale",
-    verifiedKYC: Boolean(user?.verified_pioneer),
+    verifiedKYC: true,
   };
 
   // Gestione toggle filtri ed esigenze utente (VENDO, SCAMBIO, CERCO, TRASFERTE, SERVIZI, LIBRI)
@@ -508,10 +515,6 @@ function Have2WantPlusMain() {
     ensureGlobeMountedForAction();
     setOpenPiHubCount((prev) => prev + 1);
   };
-  const handleOpenShopsVetrina = () => {
-    ensureGlobeMountedForAction();
-    setHorizontalIndex(1);
-  };
   const handleOpenAdModal = () => {
     ensureGlobeMountedForAction();
     setHorizontalIndex(2);
@@ -538,7 +541,12 @@ function Have2WantPlusMain() {
   };
   const handleSaveUserCity = (cityName) => {
     setSavedUserCity(cityName);
-    setSessionUserCity(cityName);
+    try {
+      if (cityName) localStorage.setItem('have2want_user_city', cityName);
+      else localStorage.removeItem('have2want_user_city');
+    } catch {
+      // ignore storage errors
+    }
     if (updateUser) {
       updateUser({ city: cityName || 'Territorio Globale' });
     }
@@ -586,6 +594,8 @@ function Have2WantPlusMain() {
   const hasActiveModal = Boolean(
     showCreateModal ||
     showCarpoolModal ||
+    showEmergencyModal ||
+    showProfileWalletModal ||
     showAIAssistant ||
     showMeetingPoints ||
     showGuides ||
@@ -595,181 +605,74 @@ function Have2WantPlusMain() {
     showCountrySelector ||
     showInterruttoriModal ||
     showTutorModal ||
-    showToolsMenu ||
     selectedHandshakeListing
   );
 
   return (
     <div className="w-full h-full max-h-[100dvh] relative overflow-hidden bg-black text-white select-none flex flex-col font-sans">
       {/* =================================================================
-          SEZIONE SUPERIORE: SOLO HOME MOSTRA LOGO · ALTRE VISTE SOLO SIMBOLO + NOME
+          SEZIONE SUPERIORE: MINI-BARRA FLOATING TRASPARENTE (LOGO • PAESE • + PUBBLICA)
           ================================================================= */}
-      {(() => {
-        const isHomeRootView =
-          viewMode === 'GLOBO' && horizontalIndex === HOME_HORIZONTAL_INDEX && verticalLevel === 0;
-        const activePage = getHorizontalPageOrNull(horizontalIndex);
-        const activeVert = getVerticalLevelDef(verticalLevel);
-
-        const renderSectionBadge = () => {
-          if (viewMode === 'BACHECA') {
-            return {
-              icon: <LayoutGrid className="w-4 h-4 text-[#00ff66] shrink-0" />,
-              label: 'Bacheca 2D',
-            };
-          }
-          if (activePage) {
-            const pageIcons = {
-              soccorso: <PhoneCall className="w-4 h-4 text-red-400 shrink-0" />,
-              vetrina_pin: <Store className="w-4 h-4 text-violet-400 shrink-0" />,
-              pubblicita: <Megaphone className="w-4 h-4 text-amber-400 shrink-0" />,
-              defiance: <Activity className="w-4 h-4 text-pink-400 shrink-0" />,
-              chat: <MessageCircle className="w-4 h-4 text-cyan-400 shrink-0" />,
-              marketplace: <ShoppingBag className="w-4 h-4 text-emerald-400 shrink-0" />,
-              supply_compare: <Scale className="w-4 h-4 text-teal-400 shrink-0" />,
-              market_esterni: <ExternalLink className="w-4 h-4 text-orange-400 shrink-0" />,
-              km0: <Leaf className="w-4 h-4 text-green-400 shrink-0" />,
-              actionflow: <Zap className="w-4 h-4 text-lime-400 shrink-0" />,
-              profilo: <User className="w-4 h-4 text-purple-400 shrink-0" />,
-            };
-            return {
-              icon: pageIcons[activePage.id] || <Compass className="w-4 h-4 text-[#00ff66] shrink-0" />,
-              label: activePage.label,
-            };
-          }
-          if (verticalLevel === 1) {
-            return {
-              icon: <Compass className="w-4 h-4 text-sky-400 shrink-0" />,
-              label: activeVert.label,
-            };
-          }
-          if (verticalLevel === 2) {
-            return {
-              icon: <MapIcon className="w-4 h-4 text-amber-400 shrink-0" />,
-              label: activeVert.label,
-            };
-          }
-          return {
-            icon: <CloudSun className="w-4 h-4 text-sky-400 shrink-0" />,
-            label: activeVert.label,
-          };
-        };
-
-        const sectionBadge = renderSectionBadge();
-
-        return (
-          <header
-            id="main-app-header"
-            className="relative shrink-0 w-full z-40 flex flex-col bg-black border-b border-zinc-900 pointer-events-auto"
+      <header
+        id="main-app-header"
+        className="fixed top-0 left-0 right-0 z-40 flex flex-col bg-transparent pointer-events-none"
+      >
+        <div className="flex items-center justify-between gap-2 px-3 py-2">
+          {/* Logo: riporta sempre al centro HOME (indice 5, livello 0 Globo 3D) */}
+          <button
+            type="button"
+            id="btn-brand-home"
+            onClick={() => {
+              ensureGlobeMountedForAction();
+              setHorizontalIndex(HOME_HORIZONTAL_INDEX);
+              setVerticalLevel(0);
+              setViewMode('GLOBO');
+            }}
+            className="pointer-events-auto flex items-center gap-2 min-w-0 cursor-pointer group text-left px-2 py-1 rounded-xl bg-black/55 backdrop-blur-md"
+            title="Torna al centro HOME · Globo 3D"
           >
-            <div className="flex items-center justify-between gap-1.5 px-3 py-2 min-w-0">
-              {isHomeRootView ? (
-                <>
-                  {/* Logo HAVE2WANT PLUS mostrato SOLO nella HOME (Globo 3D) */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      ensureGlobeMountedForAction();
-                      setHorizontalIndex(HOME_HORIZONTAL_INDEX);
-                      setVerticalLevel(0);
-                      setViewMode('GLOBO');
-                    }}
-                    className="flex items-center gap-1.5 sm:gap-2 min-w-0 cursor-pointer group text-left"
-                    title="Centro Globo 3D"
-                  >
-                    <div className="p-1.5 rounded-xl bg-zinc-900 group-hover:bg-zinc-800 flex items-center justify-center shrink-0 border border-zinc-800 transition-colors">
-                      <Globe className="w-4 h-4 text-[#00ff66] stroke-[2.5]" />
-                    </div>
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-xs sm:text-sm font-black tracking-wide text-white group-hover:text-[#00ff66] transition-colors truncate">
-                        HAVE2WANT <span className="text-[#00ff66]">PLUS</span>
-                      </span>
-                    </div>
-                  </button>
+            <Globe className="w-4 h-4 text-[#00ff66] stroke-[2.5] shrink-0" />
+            <span className="text-xs sm:text-sm font-black tracking-wider text-white group-hover:text-[#00ff66] transition-colors whitespace-nowrap">
+              HAVE2WANT <span className="text-[#00ff66]">PLUS</span>
+            </span>
+          </button>
 
-                  {/* Controlli essenziali HOME (zero menu hamburger, zero popup Modalità Classica) */}
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      id="btn-open-country-selector"
-                      onClick={() => setShowCountrySelector(true)}
-                      className={`px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] font-black uppercase flex items-center gap-1 cursor-pointer transition-colors border ${
-                        selectedCountry
-                          ? 'bg-emerald-950/90 text-emerald-300 border-[#00ff66]/70'
-                          : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-zinc-800'
-                      }`}
-                      title="Scegli Stato / Territorio"
-                    >
-                      <span>{selectedCountry ? selectedCountry.flag : '🌍'}</span>
-                      <span className="hidden sm:inline font-mono">
-                        {selectedCountry ? (selectedCountry.code || selectedCountry.name).toString().toUpperCase().slice(0, 8) : 'STATO'}
-                      </span>
-                      <ChevronDown className="w-3 h-3 text-[#00ff66]" />
-                    </button>
+          {/* Controlli Essenziali a Destra: Solo Paese + Pubblica */}
+          <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              id="btn-open-country-selector"
+              onClick={() => setShowCountrySelector(true)}
+              className={`min-h-[44px] px-2.5 py-1.5 rounded-xl text-[11px] font-black uppercase flex items-center gap-1 cursor-pointer transition-colors backdrop-blur-md ${
+                selectedCountry
+                  ? 'bg-emerald-950/85 text-emerald-300'
+                  : 'bg-black/60 hover:bg-black/80 text-zinc-100'
+              }`}
+              title="Scegli Stato / Territorio"
+            >
+              <span>{selectedCountry ? selectedCountry.flag : '🌍'}</span>
+              <span className="hidden sm:inline font-mono">
+                {selectedCountry ? (selectedCountry.code || selectedCountry.name).toString().toUpperCase().slice(0, 8) : 'PAESE'}
+              </span>
+              <ChevronDown className="w-3 h-3 text-[#00ff66]" />
+            </button>
 
-                    <button
-                      type="button"
-                      id="btn-toggle-search-panel"
-                      onClick={() => setShowSearchBarPanel((prev) => !prev)}
-                      className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors border ${
-                        showSearchBarPanel || searchQuery.trim() || selectedCategory !== 'ALL' || activeFilter
-                          ? 'bg-emerald-950/80 text-[#00ff66] border-[#00ff66]/60'
-                          : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-zinc-800'
-                      }`}
-                      title="Cerca annunci, categorie e marketplace"
-                    >
-                      <Search className="w-3.5 h-3.5" />
-                      <span className="hidden md:inline">Cerca</span>
-                    </button>
+            <button
+              type="button"
+              id="btn-create-listing"
+              onClick={() => setShowCreateModal(true)}
+              className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-black bg-[#00ff66] hover:bg-[#00e65c] text-black flex items-center gap-1 cursor-pointer transition-colors active:scale-95 shadow-lg"
+              title="Pubblica un nuovo annuncio (Privato · Commerciante · Creator)"
+            >
+              <Plus className="w-4 h-4 stroke-[3]" />
+              <span>+ Pubblica</span>
+            </button>
+          </div>
+        </div>
 
-                    <button
-                      type="button"
-                      id="btn-nav-bacheca"
-                      onClick={() => setViewMode('BACHECA')}
-                      className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl text-[11px] font-bold bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 flex items-center gap-1 cursor-pointer transition-colors"
-                      title="Bacheca Annunci 2D"
-                    >
-                      <LayoutGrid className="w-3.5 h-3.5 text-[#00ff66]" />
-                      <span className="hidden sm:inline">2D</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      id="btn-create-listing"
-                      onClick={() => setShowCreateModal(true)}
-                      className="px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black bg-[#00ff66] hover:bg-[#00e65c] text-black flex items-center gap-1 cursor-pointer transition-colors active:scale-95 shadow-sm"
-                      title="Crea e Pubblica con AI"
-                    >
-                      <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3]" />
-                      <span>Pubblica</span>
-                    </button>
-                  </div>
-                </>
-              ) : (
-                /* TUTTE LE ALTRE VISTE E PAGINE: SOLO SIMBOLO SPECIFICO + NOME PAGINA (ZERO LOGO, ZERO HAMBURGER) */
-                <button
-                  type="button"
-                  onClick={() => {
-                    ensureGlobeMountedForAction();
-                    setHorizontalIndex(HOME_HORIZONTAL_INDEX);
-                    setVerticalLevel(0);
-                    setViewMode('GLOBO');
-                  }}
-                  className="flex items-center gap-2 min-w-0 cursor-pointer text-left group"
-                  title={sectionBadge.label}
-                >
-                  <div className="p-1.5 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
-                    {sectionBadge.icon}
-                  </div>
-                  <span className="text-sm font-black tracking-wide text-white truncate">
-                    {sectionBadge.label}
-                  </span>
-                </button>
-              )}
-            </div>
-
-        {/* PANNELLO RICERCA & CATEGORIE ESPANDIBILE ON-DEMAND */}
+        {/* PANNELLO RICERCA & CATEGORIE ESPANDIBILE ON-DEMAND (Aperto dal Profilo -> Strumenti) */}
         {showSearchBarPanel && (
-          <div className="px-3 pb-2.5 pt-1.5 border-t border-zinc-900 bg-zinc-950/95 flex flex-wrap items-center gap-2">
+          <div className="pointer-events-auto px-3 pb-2.5 pt-1.5 border-b border-zinc-900 bg-zinc-950/95 flex flex-wrap items-center gap-2">
             <div className="relative">
               <button
                 type="button"
@@ -832,14 +735,13 @@ function Have2WantPlusMain() {
             </div>
 
             <div className="relative flex-1 min-w-[180px]">
-              <Search className="w-3.5 h-3.5 text-[#00ff66] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 id="input-user-need-search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cerca (bici, libro, servizio...)"
-                className="w-full h-8 pl-8 pr-7 rounded-xl text-xs font-medium bg-zinc-900 text-white placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#00ff66] border border-zinc-700"
+                className="w-full h-8 pl-3 pr-7 rounded-xl text-xs font-medium bg-zinc-900 text-white placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#00ff66] border border-zinc-700"
               />
               {searchQuery && (
                 <button
@@ -869,8 +771,6 @@ function Have2WantPlusMain() {
           </div>
         )}
       </header>
-        );
-      })()}
 
 
       {/* =================================================================
@@ -878,13 +778,13 @@ function Have2WantPlusMain() {
           Compare quando l'utente cerca nella barra o seleziona una categoria
           ================================================================= */}
       {(searchQuery.trim() || selectedCategory !== 'ALL' || activeFilter) && (
-        <div className="bg-zinc-950/95 border-b-2 border-emerald-500/40 px-3 sm:px-6 py-3 z-30 shrink-0 backdrop-blur-md shadow-2xl">
+        <div className="pt-14 bg-zinc-950/95 border-b-2 border-emerald-500/40 px-3 sm:px-6 pb-3 z-30 shrink-0 backdrop-blur-md shadow-2xl">
           <div className="max-w-5xl mx-auto space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#00ff66] shrink-0" />
+                <span className="w-2.5 h-2.5 rounded-full bg-[#00ff66] animate-ping" />
                 <span className="text-xs sm:text-sm font-black text-white">
-                  Risultati:{' '}
+                  Risultati per:{' '}
                   <span className="text-[#00ff66]">
                     {searchQuery ? `"${searchQuery}"` : ''}
                     {searchQuery && selectedCategory !== 'ALL' ? ' in ' : ''}
@@ -930,6 +830,7 @@ function Have2WantPlusMain() {
                 onClick={() => {
                   setActiveFilter('VENDO');
                   setViewMode('BACHECA');
+                  toast.success(`🟢 Entro in VENDO: ${vendoCount} annunci trovati`);
                 }}
                 className={`p-3 rounded-2xl text-left transition-all cursor-pointer border-2 flex items-center justify-between group ${
                   activeFilter === 'VENDO'
@@ -944,14 +845,14 @@ function Have2WantPlusMain() {
                       VENDO
                     </span>
                   </div>
-                  <p className="text-xs text-zinc-400">Offerte attive</p>
+                  <p className="text-[11px] text-zinc-400">Chi offre questo bene</p>
                 </div>
                 <div className="text-right">
                   <span className="text-base font-mono font-black text-[#00ff66] block">
                     {vendoCount}
                   </span>
-                  <span className="text-xs font-bold text-zinc-300 group-hover:underline">
-                    Apri →
+                  <span className="text-[10px] font-bold text-zinc-300 group-hover:underline">
+                    Vedi →
                   </span>
                 </div>
               </button>
@@ -962,6 +863,7 @@ function Have2WantPlusMain() {
                 onClick={() => {
                   setActiveFilter('SCAMBIO');
                   setViewMode('BACHECA');
+                  toast.success(`🟡 Entro in SCAMBIO: ${scambioCount} annunci trovati`);
                 }}
                 className={`p-3 rounded-2xl text-left transition-all cursor-pointer border-2 flex items-center justify-between group ${
                   activeFilter === 'SCAMBIO' || activeFilter === 'BARATTO'
@@ -976,14 +878,14 @@ function Have2WantPlusMain() {
                       SCAMBIO
                     </span>
                   </div>
-                  <p className="text-xs text-zinc-400">Baratto diretto</p>
+                  <p className="text-[11px] text-zinc-400">Chi vuole scambiare</p>
                 </div>
                 <div className="text-right">
                   <span className="text-base font-mono font-black text-amber-400 block">
                     {scambioCount}
                   </span>
-                  <span className="text-xs font-bold text-zinc-300 group-hover:underline">
-                    Apri →
+                  <span className="text-[10px] font-bold text-zinc-300 group-hover:underline">
+                    Vedi →
                   </span>
                 </div>
               </button>
@@ -994,6 +896,7 @@ function Have2WantPlusMain() {
                 onClick={() => {
                   setActiveFilter('CERCO');
                   setViewMode('BACHECA');
+                  toast.success(`🔵 Entro in CERCO: ${cercoCount} annunci trovati`);
                 }}
                 className={`p-3 rounded-2xl text-left transition-all cursor-pointer border-2 flex items-center justify-between group ${
                   activeFilter === 'CERCO'
@@ -1008,60 +911,55 @@ function Have2WantPlusMain() {
                       CERCO
                     </span>
                   </div>
-                  <p className="text-xs text-zinc-400">Richieste utenti</p>
+                  <p className="text-[11px] text-zinc-400">Chi lo sta cercando</p>
                 </div>
                 <div className="text-right">
                   <span className="text-base font-mono font-black text-blue-400 block">
                     {cercoCount}
                   </span>
-                  <span className="text-xs font-bold text-zinc-300 group-hover:underline">
-                    Apri →
+                  <span className="text-[10px] font-bold text-zinc-300 group-hover:underline">
+                    Vedi →
                   </span>
                 </div>
               </button>
             </div>
 
-            {/* 🔗 COLLEGAMENTO DIRETTO SETTORI MERCATO H2W */}
+            {/* 🌍 MARKETPLACE MONDIALI COLLEGATI (EBAY & LEADER GLOBALI) */}
             {searchQuery.trim() && (
               <div className="pt-2.5 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 animate-in fade-in duration-200">
                 <div className="flex items-center gap-1.5 text-xs text-zinc-300 font-bold">
                   <span className="text-base">🌐</span>
-                  <span>Cerca <strong>"{searchQuery}"</strong> nei settori dedicati:</span>
+                  <span>Cerca <strong>"{searchQuery}"</strong> sui Marketplace del Mondo:</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
                       ensureGlobeMountedForAction();
-                      setHorizontalIndex(5);
+                      setHorizontalIndex(6);
                     }}
                     className="px-2.5 py-1 rounded-lg bg-emerald-950 hover:bg-emerald-900 text-[#00ff66] border border-emerald-500/50 text-[11px] font-black flex items-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer"
                   >
                     <span>📦</span>
-                    <span>Marketplace Interno</span>
+                    <span>Catalogo Fisico &amp; Wallet Pi (π)</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      ensureGlobeMountedForAction();
-                      setHorizontalIndex(6);
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-teal-950 hover:bg-teal-900 text-teal-300 border border-teal-500/50 text-[11px] font-black flex items-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer"
-                  >
-                    <span>⚖️</span>
-                    <span>Supply Compare</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      ensureGlobeMountedForAction();
-                      setHorizontalIndex(7);
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-orange-950 hover:bg-orange-900 text-orange-300 border border-orange-500/50 text-[11px] font-black flex items-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer"
-                  >
-                    <span>🛒</span>
-                    <span>Market Esterni</span>
-                  </button>
+                  {getMarketplaces(selectedCountry?.id || 'GLOBAL').slice(0, 6).map((mp) => {
+                    const searchUrl = mp.url.replace('{query}', encodeURIComponent(searchQuery.trim()));
+                    return (
+                      <a
+                        key={mp.id}
+                        href={searchUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 hover:text-white border border-zinc-700 hover:border-[#00ff66] text-[11px] font-black flex items-center gap-1.5 transition-all shadow-sm active:scale-95"
+                        title={`Apri ricerca in tempo reale su ${mp.name}`}
+                      >
+                        <span>{mp.flag || '🌐'}</span>
+                        <span>{mp.name}</span>
+                        <ExternalLink className="w-3 h-3 text-[#00ff66]" />
+                      </a>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1072,7 +970,7 @@ function Have2WantPlusMain() {
       {/* =================================================================
           AREA CENTRALE: MAPPA & STATO VUOTO (O VISTA CLASSICA ACCESSIBILE)
           ================================================================= */}
-      <main className="w-full flex-1 min-h-0 relative overflow-hidden flex flex-col">
+      <main className="w-full flex-1 min-h-0 relative overflow-hidden">
         {isClassicMode ? (
           <ClassicEssentialView
             listings={listings}
@@ -1080,11 +978,7 @@ function Have2WantPlusMain() {
             onSelectListing={(item) => handleTriggerHandshake(item)}
             onTriggerHandshake={(item) => handleTriggerHandshake(item)}
             onBackTo3D={() => setIsClassicMode(false)}
-            onOpenEmergency={() => {
-              setIsClassicMode(false);
-              setViewMode('GLOBO');
-              setHorizontalIndex(0);
-            }}
+            onOpenEmergency={() => setShowEmergencyModal(true)}
             onOpenCarpool={() => setShowCarpoolModal(true)}
             onOpenMemory={() => setShowGuides(true)}
             onOpenLegalShield={() => setShowLegalShield(true)}
@@ -1130,9 +1024,6 @@ function Have2WantPlusMain() {
                   setViewMode('GLOBO');
                   setHorizontalIndex(HOME_HORIZONTAL_INDEX);
                   setVerticalLevel(0);
-                } else if (tab === 'market_esterni') {
-                  ensureGlobeMountedForAction();
-                  setHorizontalIndex(7);
                 } else if (tab === 'salvavatutto') setShowGuides(true);
               }}
               onReportAbuse={async (payload) => {
@@ -1159,7 +1050,7 @@ function Have2WantPlusMain() {
             />
           </div>
         ) : (
-          <div className="w-full flex-1 h-full min-h-0 relative flex flex-col">
+          <div className="w-full h-full relative">
             <MapView3DContainer
               listings={listings}
               currentProfile={user}
@@ -1206,10 +1097,63 @@ function Have2WantPlusMain() {
               verticalLevel={verticalLevel}
               onVerticalLevelChange={handleVerticalLevelChange}
               isClassicMode={isClassicMode}
+              onOpenBacheca={() => setViewMode('BACHECA')}
+              onToggleClassicMode={() => {
+                setIsClassicMode((prev) => {
+                  const nextMode = !prev;
+                  toast.info(nextMode ? '👓 Modalità Classica Attiva: testi grandi e layout essenziale' : '🌐 Modalità 3D Immersiva Attiva');
+                  return nextMode;
+                });
+              }}
+              onOpenCarpool={() => setShowCarpoolModal(true)}
+              onOpenGuides={() => setShowGuides(true)}
+              onOpenMeetingPoints={() => setShowMeetingPoints(true)}
+              onOpenDriveBackup={() => setShowDriveExport(true)}
+              onOpenSettings={() => setShowInterruttoriModal(true)}
+              onOpenSearch={() => setShowSearchBarPanel((prev) => !prev)}
+              onCycleProximity={() => {
+                const next =
+                  proximityPreference === 'EVERYWHERE'
+                    ? 'COMMUNITY'
+                    : proximityPreference === 'COMMUNITY'
+                    ? 'NEAR_YOU'
+                    : 'EVERYWHERE';
+                setProximityPreference(next);
+                toast.info(
+                  next === 'NEAR_YOU'
+                    ? '📍 Vicinanza: Near You (entro 25 km)'
+                    : next === 'COMMUNITY'
+                    ? '🏘️ Vicinanza: Community (entro 80 km)'
+                    : '🌍 Vicinanza: Everywhere (Mondo)'
+                );
+              }}
+              proximityLabel={
+                proximityPreference === 'NEAR_YOU'
+                  ? '≤25km'
+                  : proximityPreference === 'COMMUNITY'
+                  ? '≤80km'
+                  : 'Mondo'
+              }
             />
           </div>
         )}
       </main>
+
+      {/* 💡 TUTOR AUTOMATICO: Attivo nelle viste testuali e bacheca, nascosto sul Globo 3D */}
+      {!(viewMode === 'GLOBO' && horizontalIndex === HOME_HORIZONTAL_INDEX && verticalLevel <= 1) && (
+        <AutoTutorPill
+          currentView={viewMode}
+          isClassicMode={isClassicMode}
+          isDiscreetMode={isDiscreetMode}
+          activeFilter={activeFilter}
+          selectedCountry={selectedCountry}
+          hasActiveModal={hasActiveModal}
+          isEnabled={isAutoTutorActive}
+          onToggleEnabled={() => setIsAutoTutorActive((prev) => !prev)}
+          onOpenInterruttori={() => setShowInterruttoriModal(true)}
+          onOpenTutor={() => setShowTutorModal(true)}
+        />
+      )}
 
       {/* =================================================================
           3. LOGICA "STRETTA DI MANO" (Transaction Flow Modal)
@@ -1254,6 +1198,19 @@ function Have2WantPlusMain() {
         currentUser={pioneerUser}
         defaultIntent={activeFilter === 'VENDO' ? 'VENDO' : activeFilter === 'CERCO' ? 'ACQUISTO_CERCO' : 'BARATTO_SCAMBIO'}
         defaultCategory={activeFilter === 'LIBRI' ? 'libri_scuola_cultura' : 'casa_fai_da_te'}
+        userListings={listings}
+        onOpenDefianceCreator={() => {
+          setShowCreateModal(false);
+          ensureGlobeMountedForAction();
+          setHorizontalIndex(3);
+          setVerticalLevel(0);
+        }}
+        onShopRegistered={() => {
+          setShowCreateModal(false);
+          ensureGlobeMountedForAction();
+          setHorizontalIndex(1);
+          setVerticalLevel(0);
+        }}
       />
 
       {/* ASSISTENTE AI DISCRETO */}
@@ -1410,13 +1367,24 @@ function Have2WantPlusMain() {
             </div>
             <div className="flex-1 overflow-y-auto pt-3">
               <DriveExporter
-                documentTitle="HAVE2WANT_SPECIFICHE_TECNICHE"
-                markdownContent={MASTER_SPEC_DOCUMENT}
+                documentTitle={`HAVE2WANT_BACKUP_ACCORDI_${new Date().toISOString().slice(0, 10)}`}
+                markdownContent={buildUserAgreementsBackupMarkdown({ listings, user: pioneerUser })}
               />
             </div>
           </div>
         </div>
       )}
+
+      {/* PROFILO UTENTE CON WALLET INTERNO & PI SDK ADS */}
+      <ProfileWalletModal
+        isOpen={showProfileWalletModal}
+        onClose={() => setShowProfileWalletModal(false)}
+        savedCity={savedUserCity}
+        onSaveCity={handleSaveUserCity}
+        onOpenPiVerification={() => setShowPiVerification(true)}
+        onOpenZoneListings={handleOpenZoneListings}
+        initialTab={profileModalInitialTab}
+      />
 
       {/* LEGAL SHIELD */}
       {showLegalShield && (
@@ -1433,6 +1401,13 @@ function Have2WantPlusMain() {
       <PiVerificationModal
         isOpen={showPiVerification}
         onClose={() => setShowPiVerification(false)}
+      />
+
+      {/* MODALI EMERGENZE, TRASFERTE E MEMORIA STORICA (Trigger da Vista Classica) */}
+      <WorldEmergencyModal
+        isOpen={showEmergencyModal}
+        onClose={() => setShowEmergencyModal(false)}
+        defaultCountryCode={selectedCountry?.code || selectedCountry?.id || 'GLOBAL'}
       />
 
       <GlobalCarpoolModal
@@ -1484,6 +1459,7 @@ function Have2WantPlusMain() {
         isClassicMode={isClassicMode}
         onToggleClassicMode={() => {
           setIsClassicMode((prev) => !prev);
+          toast.info(!isClassicMode ? "👓 Modalità Classica Attiva" : "🌐 Modalità 3D Attiva");
         }}
         isDiscreetMode={isDiscreetMode}
         onToggleDiscreetMode={handleToggleDiscreetMode}
@@ -1495,7 +1471,7 @@ function Have2WantPlusMain() {
         onOpenCreateModal={() => setShowCreateModal(true)}
         onOpenVoiceChat={handleOpenVoiceChat}
         onOpenCarpool={() => setShowCarpoolModal(true)}
-        onOpenShops={handleOpenShopsVetrina}
+        onOpenShops={handleOpenAdModal}
         onOpenTutor={() => setShowTutorModal(true)}
         onOpenLegalShield={() => setShowLegalShield(true)}
         onOpenSafePoints={() => setShowMeetingPoints(true)}

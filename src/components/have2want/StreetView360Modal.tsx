@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { isValidCoord } from '@/lib/worldAtlas';
-import { hasLocationSearchConsent, updatePrivacyConsentState } from '@/lib/privacyConsent';
 
 interface StreetView360ModalProps {
   isOpen?: boolean;
@@ -52,7 +51,6 @@ export function StreetView360Modal({
   const [loadingPhotos, setLoadingPhotos] = useState<boolean>(true);
   const [gpsRoute, setGpsRoute] = useState<any>(null);
   const [loadingRoute, setLoadingRoute] = useState(false);
-  const [showGpsConsentPrompt, setShowGpsConsentPrompt] = useState(false);
 
   const mapillaryToken =
     typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_MAPILLARY_ACCESS_TOKEN
@@ -179,8 +177,8 @@ export function StreetView360Modal({
     };
   }, [isOpen, hasValidCoords, lat, lng, streetName]);
 
-  // 3. Percorso OSRM reale solo su posizione GPS effettiva del dispositivo e consenso esplicito
-  const executeGpsRouteCalculation = () => {
+  // 3. Percorso OSRM reale solo su posizione GPS effettiva del dispositivo
+  const handleCalculateFromDeviceGps = () => {
     if (!hasValidCoords || !navigator.geolocation) {
       toast.error('Geolocalizzazione GPS non disponibile su questo dispositivo');
       return;
@@ -216,19 +214,6 @@ export function StreetView360Modal({
       },
       { enableHighAccuracy: true, timeout: 6000 }
     );
-  };
-
-  const handleCalculateFromDeviceGps = () => {
-    if (!hasValidCoords || !navigator.geolocation) {
-      toast.error('Geolocalizzazione GPS non disponibile su questo dispositivo');
-      return;
-    }
-    if (!hasLocationSearchConsent()) {
-      setShowGpsConsentPrompt(true);
-      toast.info('Consenso posizione richiesto prima di leggere il GPS.');
-      return;
-    }
-    executeGpsRouteCalculation();
   };
 
   if (!isOpen) return null;
@@ -336,38 +321,6 @@ export function StreetView360Modal({
             </button>
           </div>
         </div>
-
-        {showGpsConsentPrompt && (
-          <div className="absolute top-20 left-3 right-3 sm:left-auto sm:right-3 sm:max-w-md z-40 bg-zinc-950/95 border border-sky-500/50 rounded-2xl p-4 shadow-2xl space-y-3">
-            <div className="text-xs font-black text-sky-300 flex items-center gap-2">
-              <MapPin className="w-4 h-4 shrink-0" />
-              <span>Consenso GPS richiesto per il percorso pedonale</span>
-            </div>
-            <p className="text-[11px] text-zinc-300 leading-relaxed">
-              Per calcolare la tratta reale dalla tua posizione attuale il consenso posizione deve essere autorizzato esplicitamente. Puoi revocarlo in qualsiasi momento in Profilo &amp; Privacy.
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowGpsConsentPrompt(false)}
-                className="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 text-xs font-bold cursor-pointer"
-              >
-                Annulla
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  updatePrivacyConsentState({ locationSearchConsent: true });
-                  setShowGpsConsentPrompt(false);
-                  executeGpsRouteCalculation();
-                }}
-                className="px-3 py-1.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black text-xs font-black cursor-pointer"
-              >
-                Consenti GPS e calcola percorso
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Body */}
         {!hasValidCoords ? (

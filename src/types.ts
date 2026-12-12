@@ -101,7 +101,7 @@ export interface UserTrustRating {
     2: number;
     1: number;
   };
-  financialLockValidated: boolean; // True solo se Quota X ufficiale di interazione (0.25 Pi = 250 punti) è stata convalidata
+  financialLockValidated: boolean; // True solo se Quota X ufficiale di interazione (0.25 π) è stata convalidata
   antiSelfSponsorshipShieldActive: boolean; // Blocco IP/Fingerprint hardware per impedire recensioni duplicate
 }
 
@@ -113,7 +113,7 @@ export interface DiscreetAIReviewFeedback {
   targetId: string;
   targetName: string;
   stars: number; // 1 to 5
-  interactionQuotaPiPaid: number; // Quota X ufficiale: 0.25 Pi (250 punti)
+  interactionQuotaPiPaid: number; // Quota X ufficiale: 0.25 π
   isAIGeneratedCivilText: boolean; // True per valutazioni 1-3 stelle
   selectedIssues: string[]; // Micro-questionario deterministico
   civilReviewText: string; // Testo oggettivo, formale e civile generato dall'IA Discreta
@@ -207,8 +207,12 @@ export interface HaveWantListing {
   sourceMarketplace?: string;
   city?: string;
   images?: string[];
-  ownerUid?: string;
-  piAuthenticated?: boolean;
+  sku?: string;
+  ean?: string;
+  partNumber?: string;
+  expiryDays?: 15 | 30;
+  expiresAt?: string;
+  creationRole?: 'privato' | 'commerciante' | 'creator';
 }
 
 // Tokenomics & Ad-Reward State for P2P Board Monetization
@@ -217,7 +221,7 @@ export interface AdRewardTokenomicsState {
   adStreamEnabled?: boolean;
   userAdCreditBalancePi: number; // Accumulated Pi Coin credits from ad rewards or community sponsorships
   appCreditsPi?: number;
-  fixedInteractionFeePi: number; // Quota X ufficiale: 0.25 Pi (250 punti) per chat / P2P connection
+  fixedInteractionFeePi: number; // Quota X ufficiale: 0.25 π per chat / P2P connection
   totalInteractionsExecuted: number;
   savedPiViaAds: number;
   totalAdsWatched?: number;
@@ -443,12 +447,13 @@ export interface DigitalHandshakeSession {
   ratingUnlocked: boolean;
 }
 
-// Listing 30-Day Persistence & Auto-Renewal Lifecycle
+// Listing 15/30-Day Persistence & Auto-Renewal Lifecycle
 export interface ListingLifecycleRecord {
   listingId: string;
   publishedAt: string; // ISO date
-  expiresAt: string; // ISO date (+30 days)
-  autoRenewEnabled: boolean; // ON: auto-renews by deducting Pi/ad-credit; OFF: deactivates from 3D map
+  expiresAt: string; // ISO date (+15 or +30 days)
+  expiryDays?: 15 | 30;
+  autoRenewEnabled: boolean; // ON: auto-renews in Pi; OFF: deactivates from 3D map
   notificationSent5DaysBefore: boolean;
   daysRemaining: number;
   status: "attivo" | "in_scadenza" | "scaduto_disattivato" | "rinnovato";
@@ -549,8 +554,6 @@ export interface BannedAccountRecord {
 // Order & Logistics Types (Separated Pricing Model)
 export interface Order {
   id: string;
-  buyerUid?: string;
-  sellerUid?: string;
   buyerUsername: string;
   sellerUsername: string;
   itemTitle: string;

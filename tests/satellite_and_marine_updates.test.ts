@@ -122,13 +122,22 @@ describe('Satellite Light Modes, Scale 0.50 & Specs – 11 Satelliti Definitivi'
     expect(appSrc).not.toContain('CONFIRMED_SATELLITES.map');
     expect(appSrc).toContain('horizontalIndex');
     expect(appSrc).toContain('verticalLevel');
+    expect(appSrc).toContain('btn-brand-home');
+    expect(appSrc).toContain('btn-open-country-selector');
+    expect(appSrc).toContain('btn-create-listing');
     expect(appSrc).not.toContain('btn-app-tools-menu');
-    expect(appSrc).toContain('btn-toggle-search-panel');
-    expect(appSrc).toContain('btn-search-zone-listings');
+    expect(appSrc).not.toContain('btn-toggle-search-panel');
+    expect(appSrc).not.toContain('RotatingCategoryBar');
     expect(appSrc).not.toContain('id="btn-header-tutor"');
     expect(appSrc).not.toContain('OrbitalSatellitesHub');
     expect(appSrc).not.toContain('AdRewardHub');
     expect(globoSrc).not.toContain('btn-globe-satellites-fleet');
+    expect(globoSrc).not.toContain('<SpacecraftInspectorModal');
+    const containerSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/have2want/MapView3DContainer.jsx'),
+      'utf8'
+    );
+    expect(containerSrc).not.toContain('SpacecraftInspectorModal');
 
     const urbanoSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/have2want/Urbano3D.jsx'),

@@ -2,10 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { COUNTRIES, getCountryForListing } from '@/data/countries';
-import { ITALIAN_REGIONS } from '@/data/regions';
+import { ITALIAN_REGIONS, SPONSORED_BUSINESSES } from '@/data/regions';
 import { WORLD_COUNTRIES, findNearestCountry, findCountryByNameOrCode, isValidCoord } from '@/lib/worldAtlas';
 import { createPoliticalGlobeTexture } from '@/lib/politicalGlobeTexture';
 import { classifyMerchantPin } from '@/lib/merchantPinClassifier';
+import { ACTIVE_CHAT_USERS } from '@/data/chatUsers';
 import { Globe, RefreshCw, Compass, ZoomIn, ZoomOut, Eye, Sparkles, MapPin, ArrowRight, Layers, Plus, Minus, Disc, X, Maximize2, Minimize2, CloudRain, CloudSun, Satellite, AlertTriangle, Radio, SlidersHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -20,13 +21,6 @@ import {
   formatCoordLat,
   formatCoordLng,
 } from '@/lib/satelliteTrackingService';
-import { computeGlobeCameraPose } from '@/lib/globeFraming';
-import { isGlobePresenceVisible, subscribePrivacyConsent } from '@/lib/privacyConsent';
-import {
-  isApprovedGlobeListingPin,
-  isApprovedGlobeMerchantPin,
-  isApprovedGlobeChatUserPin,
-} from '@/lib/globePinFilter';
 
 // Database unificato ad altissima copertura per il raycasting su qualsiasi territorio del pianeta
 const ALL_COUNTRIES_DATA = (() => {
@@ -43,7 +37,7 @@ const ALL_COUNTRIES_DATA = (() => {
       flag: wc.flag,
       lat: wc.lat,
       lng: wc.lng,
-      currency: `${wc.currency?.code || 'EUR'} (${wc.currency?.symbol || '€'})`,
+      currency: `${wc.currency?.code || 'PI'} (${wc.currency?.symbol || 'π'})`,
       currencyData: wc.currency,
       lang: wc.language?.name || 'Locale',
       language: wc.language,
@@ -185,12 +179,11 @@ export default function Globo3D({
   onSelectSatellite = null,
   focusedSatelliteId = null,
   focusSatelliteTrigger = 0,
-  sponsoredBusinesses = [],
+  sponsoredBusinesses = SPONSORED_BUSINESSES,
   onSelectSponsor = null,
   activeChannel = null,
-  activeChatUsers = [],
+  activeChatUsers = ACTIVE_CHAT_USERS,
   onSelectChatUser = null,
-  onWeatherPlaceTap = null,
   isPaused = false,
 }) {
   const containerRef = useRef(null);
@@ -201,8 +194,6 @@ export default function Globo3D({
   onSelectSponsorRef.current = onSelectSponsor;
   const onSelectChatUserRef = useRef(onSelectChatUser);
   onSelectChatUserRef.current = onSelectChatUser;
-  const onWeatherPlaceTapRef = useRef(onWeatherPlaceTap);
-  onWeatherPlaceTapRef.current = onWeatherPlaceTap;
   const activeChannelRef = useRef(activeChannel);
   activeChannelRef.current = activeChannel;
   const sponsoredBusinessesRef = useRef(sponsoredBusinesses);
@@ -236,7 +227,6 @@ export default function Globo3D({
     setActiveZone(zone);
   };
   const [isZoomingIn, setIsZoomingIn] = useState(false);
-  const [webglUnavailable, setWebglUnavailable] = useState(false);
 
   // Callback refs to always access latest callbacks inside Three.js loop without re-running useEffect
   const listingsRef = useRef(listings);
@@ -297,6 +287,7 @@ export default function Globo3D({
   const globeListingEntriesRef = useRef([]);
   const globeMerchantGroupsRef = useRef([]);
   const globeChatGroupsRef = useRef([]);
+  const nationalMarkersGroupRef = useRef(null);
 
   // Helper per creare badge compatto per la bandiera e il nome nazione (con indicatore annunci presenti)
   const createCountrySprite = (country, isSelected, listingsCount = 0) => {
@@ -647,37 +638,21 @@ export default function Globo3D({
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x000000);
 
-    // 2. TELECAMERA ORBITALE (Calcolo geometrico adattivo: su mobile portrait il globo rientra interamente nella cornice)
+    // 2. TELECAMERA ORBITALE (Inquadratura completa Globo + Satelliti su mobile e desktop)
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 2000);
-    const initialPose = computeGlobeCameraPose(width, height, 45, 60);
-    const defaultCameraPos = new THREE.Vector3(initialPose.x, initialPose.y, initialPose.z);
-    const defaultCameraTarget = new THREE.Vector3(
-      initialPose.targetX,
-      initialPose.targetY,
-      initialPose.targetZ
-    );
+    const isMobileViewport = (typeof window !== 'undefined' && window.innerWidth < 768) || width < 768;
+    const isInitialPortrait = width < height;
+    const initialMobileRatio = isMobileViewport
+      ? Math.max(1.48, (height / Math.max(width, 1)) * 0.76)
+      : isInitialPortrait
+      ? Math.max(1.2, (height / Math.max(width, 1)) * 0.62)
+      : 1.0;
+    const defaultCameraPos = new THREE.Vector3(0, 14, 155 * initialMobileRatio);
+    const defaultCameraTarget = new THREE.Vector3(0, -2, 0);
     camera.position.copy(defaultCameraPos);
 
-    // 3. RENDERER WEBGL (con fallback automatico per browser/VM senza accelerazione GPU)
-    let renderer = null;
-    const rendererConfigs = [
-      { antialias: true, alpha: true, powerPreference: 'high-performance' },
-      { antialias: true, alpha: true },
-      { antialias: false, alpha: true },
-    ];
-    for (const cfg of rendererConfigs) {
-      try {
-        renderer = new THREE.WebGLRenderer(cfg);
-        break;
-      } catch {
-        renderer = null;
-      }
-    }
-    if (!renderer) {
-      setWebglUnavailable(true);
-      return;
-    }
-    setWebglUnavailable(false);
+    // 3. RENDERER WEBGL
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -703,18 +678,16 @@ export default function Globo3D({
     controls.dampingFactor = 0.05; // Frena dolcemente, previene scivolamenti o oscillazioni eccessive
     controls.rotateSpeed = 0.35; // Risposta controllata, fluida e precisa senza scatti repentini
     controls.minDistance = 82; // Mantiene sempre la Terra nitida evitando texture sfocate su zoom ravvicinato
-    controls.maxDistance = initialPose.maxDistance; // Vista panoramica macro adattata al viewport (portrait & desktop)
+    controls.maxDistance = 360; // Vista panoramica macro con orbite satelliti su mobile portrait
     controls.zoomSpeed = 1.25; // Zoom touch/pinch e rotella reattivo ed immediato
     controls.enablePan = false;
     controls.update();
 
     let isUserInteracting = false;
-    let hasUserMovedCamera = false;
     let interactionTimeout = null;
 
     controls.addEventListener('start', () => {
       isUserInteracting = true;
-      hasUserMovedCamera = true;
       if (interactionTimeout) clearTimeout(interactionTimeout);
     });
 
@@ -726,16 +699,16 @@ export default function Globo3D({
       }, 3500);
     });
 
-    // 5. ILLUMINAZIONE CALIBRATA, LUMINOSA E AD ALTO CONTRASTO (Chiara, visibile, zero buio)
-    const sunLight = new THREE.DirectionalLight(0xffffff, 1.55); // Luce solare nitida
+    // 5. ILLUMINAZIONE CALIBRATA E RIPOSANTE (Zero abbagliamento agli occhi, contrasto naturale)
+    const sunLight = new THREE.DirectionalLight(0xffffff, 1.25); // Luce solare bilanciata
     sunLight.position.set(130, 80, 130);
     scene.add(sunLight);
 
-    const cyanRimLight = new THREE.DirectionalLight(0x7dd3fc, 0.55); // Luce d'atmosfera azzurra
+    const cyanRimLight = new THREE.DirectionalLight(0x7dd3fc, 0.4); // Luce d'atmosfera morbida
     cyanRimLight.position.set(-130, -30, -100);
     scene.add(cyanRimLight);
 
-    const spaceAmbient = new THREE.AmbientLight(0xffffff, 1.15); // Luce ambiente chiara e diffusa
+    const spaceAmbient = new THREE.AmbientLight(0xffffff, 0.75); // Luce ambiente uniforme e riposante
     scene.add(spaceAmbient);
 
     // 6. CAMPO STELLARE CON PARTICELLE BLU E VERDI
@@ -905,11 +878,11 @@ export default function Globo3D({
           float twilight = clamp(1.0 - abs(sunDot) / 0.22, 0.0, 1.0);
           vec3 sunsetGlow = vec3(1.0, 0.56, 0.22) * pow(twilight, 3.0) * 0.18;
 
-          // Fondo oceanico notturno chiaro e visibile con riflessi marini
-          vec3 deepNight = dayColor * vec3(0.52, 0.64, 0.86) + vec3(0.06, 0.10, 0.18) + marineSwellColor * 0.45;
+          // Fondo oceanico notturno naturale ad alto contrasto + creste marine deboli
+          vec3 deepNight = dayColor * vec3(0.38, 0.50, 0.74) + vec3(0.02, 0.05, 0.11) + marineSwellColor * 0.45;
 
-          // Superficie diurna nitida, brillante e contrastata
-          vec3 sunlitDay = dayColor * (1.28 + 0.35 * max(sunDot, 0.0)) + oceanFresnelScatter + marineSwellColor;
+          // Superficie diurna fotorealistica con moto ondoso oceanico visibile
+          vec3 sunlitDay = dayColor * (1.03 + 0.30 * max(sunDot, 0.0)) + oceanFresnelScatter + marineSwellColor;
 
           vec3 finalColor = mix(deepNight + cityLights, sunlitDay + specularColor + sunsetGlow, dayFactor);
 
@@ -1192,10 +1165,8 @@ export default function Globo3D({
     const globoPoliticoGeo = new THREE.SphereGeometry(raggioGlobo + 0.02, 64, 64);
     const globoPoliticoMat = new THREE.MeshStandardMaterial({
       map: politicalTexture,
-      roughness: 0.55,
-      metalness: 0.05,
-      emissive: new THREE.Color(0x1a3d66),
-      emissiveIntensity: 0.22,
+      roughness: 0.92,
+      metalness: 0.0,
       transparent: true,
       opacity: initialGeo ? 1.0 : 0.0,
       depthWrite: true,
@@ -1319,6 +1290,7 @@ export default function Globo3D({
     // 11. GRUPPO PUNTI GEOGRAFICI & ANNUNCI (PRECISIONE MILLIMETRICA SUL GLOBO)
     // Punti fissati rigidamente alle coordinate reali: Spagna in Spagna, Cina in Cina, Italia in Italia.
     const nationalMarkersGroup = new THREE.Group();
+    nationalMarkersGroupRef.current = nationalMarkersGroup;
     globeGroup.add(nationalMarkersGroup);
 
     const clickableNodes = [];
@@ -1514,9 +1486,8 @@ export default function Globo3D({
       }
     }, 1000);
 
-    // A) BANDIERE E INDICATORI DEI PAESI (Solo paesi con PIN interni/approvati attivi o paese selezionato)
-    const rawSourceListings = (allListings && allListings.length > 0) ? allListings : (listings || []);
-    const sourceListings = rawSourceListings.filter(isApprovedGlobeListingPin);
+    // A) BANDIERE E INDICATORI DEI PAESI (Sempre visibili sul globo per capire dove si trovano gli annunci)
+    const sourceListings = (allListings && allListings.length > 0) ? allListings : (listings || []);
     const countryListingsMap = new Map();
     sourceListings.forEach((item) => {
       const c = getCountryForListing(item, COUNTRIES);
@@ -1533,12 +1504,14 @@ export default function Globo3D({
       const countryItems = countryListingsMap.get(country.id) || [];
       const listingsCount = countryItems.length;
 
-      const isSelected = selectedCountryId === country.id;
-      // Mostra sul Globo esclusivamente i paesi con PIN interni/approvati o selezione attiva
-      if (listingsCount === 0 && !isSelected) return;
+      // Mostriamo la bandiera se ci sono annunci nel paese, oppure per i paesi pioniere principali
+      const isKeyHub = ['it', 'fr', 'es', 'de', 'gb', 'ch', 'us', 'jp', 'eg', 'za', 'ng', 'ke', 'ma', 'gh', 'ci', 'sn', 'dz', 'tn', 'cg', 'cd'].includes(country.id);
+      if (listingsCount === 0 && !isKeyHub) return;
 
       const pos = convertiCoordinate(country.lat, country.lng, raggioGlobo);
       const normal = pos.clone().normalize();
+
+      const isSelected = selectedCountryId === country.id;
       // Bianco e Verde Neon ad alto contrasto (#00ff66 quando selezionato)
       const pinColor = isSelected ? 0x00ff66 : 0xffffff;
 
@@ -1591,11 +1564,10 @@ export default function Globo3D({
       }
     });
 
-    // B) MARKER PUNTUALI PER GLI ANNUNCI (solo utenti autenticati Pi SDK / approvati H2W)
-    const activeListingsList = ((allListings && allListings.length > 0)
+    // B) MARKER PUNTUALI PER GLI ANNUNCI (con tracciamento per filtro dinamico)
+    const activeListingsList = (allListings && allListings.length > 0)
       ? allListings
-      : (listings && Array.isArray(listings) ? listings : [])
-    ).filter(isApprovedGlobeListingPin);
+      : (listings && Array.isArray(listings) ? listings : []);
     globeListingEntriesRef.current = [];
     globeMerchantGroupsRef.current = [];
     globeChatGroupsRef.current = [];
@@ -1671,8 +1643,11 @@ export default function Globo3D({
       });
     });
 
-    // C) SISTEMA PIN COMMERCIANTI & PUBBLICITÀ (solo paganti/sponsor approvati in H2W)
-    const currentBizList = (sponsoredBusinessesRef.current || []).filter(isApprovedGlobeMerchantPin);
+    // C) SISTEMA PIN COMMERCIANTI & PUBBLICITÀ (STANDARD UFFICIALE A 3 CATEGORIE)
+    // 1. VIOLA E ORO LAMPEGGIANTE: Attività che accettano e utilizzano Pi
+    // 2. ORO PURO: Attività che pubblicizzano il proprio esercizio
+    // 3. DOPPIO ANELLO: Attività che utilizzano Pi E pubblicizzano
+    const currentBizList = sponsoredBusinessesRef.current || SPONSORED_BUSINESSES;
     currentBizList.forEach((biz) => {
       if (!isValidCoord(biz.lat, biz.lng)) return;
       const pinVisual = classifyMerchantPin(biz);
@@ -1793,8 +1768,8 @@ export default function Globo3D({
       }
     });
 
-    // D) CANALE CHAT: UTENTI ATTIVI PIONEER CON SIMBOLI 👨 E 👩 (solo utenti interni autenticati)
-    const chatUsersList = (activeChatUsersRef.current || []).filter(isApprovedGlobeChatUserPin);
+    // D) CANALE CHAT: UTENTI ATTIVI PIONEER CON SIMBOLI 👨 E 👩
+    const chatUsersList = activeChatUsersRef.current || ACTIVE_CHAT_USERS;
     chatUsersList.forEach((user) => {
       if (!isValidCoord(user.lat, user.lng)) return;
 
@@ -1834,12 +1809,10 @@ export default function Globo3D({
       pulsingRings.push({ ring: userRing, baseScale: 1.0 });
       createdResources.push({ geo: userRingGeo, mat: userRingMat });
 
-      // Badge con simbolo 👨 Uomo o 👩 Donna - nascosto finché la presenza non è autorizzata dall'utente
+      // Badge con simbolo 👨 Uomo o 👩 Donna - nascosto nella vista neutra per tenere il globo pulito
       const { sprite, texture, material } = createChatUserSprite(user);
-      const presenceAllowed = isGlobePresenceVisible();
-      chatGroup.visible = presenceAllowed;
-      sprite.visible = presenceAllowed && activeChannelRef.current === 'CHAT';
       sprite.position.copy(pos.clone().add(normal.clone().multiplyScalar(stemHeight + 1.6)));
+      sprite.visible = activeChannelRef.current === 'CHAT';
       chatGroup.add(sprite);
       clickableNodes.push(sprite);
       createdResources.push({ texture, mat: material });
@@ -2039,8 +2012,8 @@ export default function Globo3D({
       setIsZoomingIn(false);
 
       flyTo(defaultCameraPos, defaultCameraTarget, 950, () => {
-        // Garantisce che il gruppo marker torni visibile in macro view
-        nationalMarkersGroup.visible = true;
+        // Ripristina i PIN solo se nessun canale satellitare è attivo
+        nationalMarkersGroup.visible = !activeChannelRef.current;
         setIsMacroZoom(true);
         isMacroRef.current = true;
         if (onZoomModeChange) onZoomModeChange('MACRO');
@@ -2111,7 +2084,12 @@ export default function Globo3D({
       const dir = satWorldPos.clone().normalize();
       const camPos = satWorldPos.clone().add(dir.clone().multiplyScalar(28)).add(new THREE.Vector3(0, 8, 12));
 
-      flyTo(camPos, satWorldPos, 420, () => {
+      // Al tap diretto (<10px): nascondi i PIN, avvia fly-to e apri subito la sezione collegata
+      if (launchChannelOnArrive) {
+        nationalMarkersGroup.visible = false;
+      }
+
+      flyTo(camPos, satWorldPos, 380, () => {
         if (telemetry.status === 'live') {
           toast.info(`🛰️ ${sat.codeName} • ${formatCoordLat(telemetry.lat)}, ${formatCoordLng(telemetry.lng)}`, {
             description: `Quota reale ${telemetry.altitudeKm?.toFixed(1)} km • ${telemetry.source}`,
@@ -2123,10 +2101,11 @@ export default function Globo3D({
             duration: 3000,
           });
         }
-        if (launchChannelOnArrive && onOpenSatelliteRef.current) {
-          onOpenSatelliteRef.current(sat.id || sat.type);
-        }
       });
+
+      if (launchChannelOnArrive && onOpenSatelliteRef.current) {
+        onOpenSatelliteRef.current(sat.id || sat.type);
+      }
     };
     flyToSatelliteRef.current = flyToSatellite;
 
@@ -2195,7 +2174,7 @@ export default function Globo3D({
 
     const handlePointerMove = (clientX, clientY) => {
       const moveDist = Math.hypot(clientX - pointerDownX, clientY - pointerDownY);
-      if (moveDist > 14) {
+      if (moveDist >= 10) {
         isDragging = true;
       }
     };
@@ -2210,9 +2189,8 @@ export default function Globo3D({
       const elapsed = performance.now() - pointerDownTime;
       const moveDist = Math.hypot(clientX - pointerDownX, clientY - pointerDownY);
 
-      // FILTRO ANTI-TOCCHI ACCIDENTALI:
-      // Tolleranza naturale per smartphone e dita: fino a 700ms e 14px di spostamento
-      if (isDragging || elapsed > 700 || moveDist > 14) return;
+      // FILTRO ANTI-TOCCHI ACCIDENTALI: soglia rigorosa < 10px sul tap
+      if (isDragging || elapsed > 700 || moveDist >= 10) return;
 
       // Riconoscimento Double-Tap / Doppio tocco rapido per ingrandire
       const now = performance.now();
@@ -2336,29 +2314,16 @@ export default function Globo3D({
           // Se è un badge meteo live sul globo
           if (markerObj.userData && markerObj.userData.isWeatherMarker && markerObj.userData.weather) {
             const snap = markerObj.userData.weather;
-            const nearest = findNearestCountry(snap.lat, snap.lng);
-            const weatherTarget = {
-              id: nearest?.code?.toLowerCase() || 'weather_spot',
-              code: nearest?.code || 'WX',
-              name: snap.name,
-              countryName: nearest?.name || snap.name,
-              capital: snap.name,
-              flag: snap.icon || nearest?.flag || '🌦️',
+            toast.info(`${snap.icon} ${snap.name}: ${snap.shortLabel} (${snap.temp}°C)`, {
+              description: 'Condizioni meteo reali rilevate in diretta da Open-Meteo',
+            });
+            flyToCountry({
               lat: snap.lat,
               lng: snap.lng,
-              timezone: nearest?.timezone || 'UTC',
+              name: snap.name,
+              flag: snap.icon,
               description: `Meteo Live: ${snap.shortLabel} • ${snap.temp}°C`,
-            };
-            positionZoneReticle(weatherTarget);
-            setActiveZoneSynced(weatherTarget);
-            flyToCountry(weatherTarget, null, false);
-            if (activeChannelRef.current === 'WEATHER' && onWeatherPlaceTapRef.current) {
-              onWeatherPlaceTapRef.current(weatherTarget);
-            } else {
-              toast.info(`${snap.icon} ${snap.name}: ${snap.shortLabel} (${snap.temp}°C)`, {
-                description: 'Condizioni meteo reali rilevate in diretta da Open-Meteo',
-              });
-            }
+            }, null, false);
             return;
           }
 
@@ -2402,7 +2367,7 @@ export default function Globo3D({
           }
         }
 
-        if (nearestListing && minListingDist < 7.5 && activeChannelRef.current !== 'WEATHER') {
+        if (nearestListing && minListingDist < 7.5) {
           if (onSelectListingRef.current) {
             onSelectListingRef.current(nearestListing);
           }
@@ -2423,16 +2388,15 @@ export default function Globo3D({
         const lngClicked = ((Math.atan2(normLocal.z, -normLocal.x) * (180 / Math.PI)) - 180 + 540) % 360 - 180;
 
         const nearest = findNearestCountry(latClicked, lngClicked);
-        const isWeatherSurfaceTap = activeChannelRef.current === 'WEATHER';
         const resolvedCountry = nearest ? {
           id: nearest.code.toLowerCase(),
           code: nearest.code,
           name: nearest.name,
           countryName: nearest.name,
-          capital: isWeatherSurfaceTap ? `${nearest.name} (${latClicked.toFixed(1)}°, ${lngClicked.toFixed(1)}°)` : nearest.capital,
+          capital: nearest.capital,
           flag: nearest.flag,
-          lat: isWeatherSurfaceTap ? latClicked : nearest.lat,
-          lng: isWeatherSurfaceTap ? lngClicked : nearest.lng,
+          lat: nearest.lat,
+          lng: nearest.lng,
           currency: `${nearest.currency?.code || 'EUR'} (${nearest.currency?.symbol || '€'})`,
           currencyData: nearest.currency,
           lang: nearest.language?.name || 'Locale',
@@ -2443,19 +2407,9 @@ export default function Globo3D({
         } : {
           lat: latClicked,
           lng: lngClicked,
-          name: isWeatherSurfaceTap ? `Punto ${latClicked.toFixed(1)}°, ${lngClicked.toFixed(1)}°` : 'Territorio',
-          flag: '🌍',
+          name: "Territorio",
+          flag: "🌍",
         };
-
-        if (isWeatherSurfaceTap) {
-          positionZoneReticle(resolvedCountry);
-          setActiveZoneSynced(resolvedCountry);
-          flyToCountry(resolvedCountry, null, false);
-          if (onWeatherPlaceTapRef.current) {
-            onWeatherPlaceTapRef.current(resolvedCountry);
-          }
-          return;
-        }
 
         if (togglePoliticalRevealRef.current) {
           togglePoliticalRevealRef.current(true);
@@ -2491,67 +2445,6 @@ export default function Globo3D({
       }
     };
 
-    let preDragCameraPos = null;
-    let preDragCameraTarget = null;
-    let preDragGlobeRotY = globeGroup.rotation.y;
-    let swipeRotateLocked = false;
-
-    const testPointHitsEarth = (clientX, clientY) => {
-      if (!renderer?.domElement || !camera || !globoMesh) return true;
-      const rect = renderer.domElement.getBoundingClientRect();
-      if (!rect.width || !rect.height) return true;
-      mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-      mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(mouse, camera);
-      const targets = globoPoliticoMesh ? [globoMesh, globoPoliticoMesh] : [globoMesh];
-      return raycaster.intersectObjects(targets, false).length > 0;
-    };
-
-    const restorePreDragCamera = () => {
-      if (!preDragCameraPos || !preDragCameraTarget || !controls || !camera) return;
-      const prevDamping = controls.enableDamping;
-      controls.enableDamping = false;
-      camera.position.copy(preDragCameraPos);
-      controls.target.copy(preDragCameraTarget);
-      globeGroup.rotation.y = preDragGlobeRotY;
-      controls.update();
-      controls.enableDamping = prevDamping;
-      isUserInteracting = false;
-      if (interactionTimeout) {
-        clearTimeout(interactionTimeout);
-        interactionTimeout = null;
-      }
-    };
-
-    const onPointerDownCapture = (e) => {
-      if (e.isPrimary === false) {
-        if (swipeRotateLocked) {
-          controls.enableRotate = true;
-          swipeRotateLocked = false;
-        }
-        return;
-      }
-      preDragCameraPos = camera.position.clone();
-      preDragCameraTarget = controls.target.clone();
-      preDragGlobeRotY = globeGroup.rotation.y;
-      const hitEarth = testPointHitsEarth(e.clientX, e.clientY);
-      container.dataset.globeHitEarth = hitEarth ? '1' : '0';
-      if (e.pointerType === 'touch' && !hitEarth) {
-        controls.enableRotate = false;
-        swipeRotateLocked = true;
-      } else if (swipeRotateLocked) {
-        controls.enableRotate = true;
-        swipeRotateLocked = false;
-      }
-    };
-
-    const onPointerReleaseUnlock = () => {
-      if (swipeRotateLocked) {
-        controls.enableRotate = true;
-        swipeRotateLocked = false;
-      }
-    };
-
     const onMouseDown = (e) => handlePointerDown(e.clientX, e.clientY);
     const onMouseMove = (e) => handlePointerMove(e.clientX, e.clientY);
     const onMouseUp = (e) => handlePointerUp(e.clientX, e.clientY);
@@ -2559,42 +2452,19 @@ export default function Globo3D({
     const onTouchStart = (e) => {
       if (e.touches.length > 1) {
         isMultiTouchActive = true;
-        if (swipeRotateLocked) {
-          controls.enableRotate = true;
-          swipeRotateLocked = false;
-        }
       } else if (e.touches.length === 1) {
         isMultiTouchActive = false;
-        if (!preDragCameraPos) {
-          preDragCameraPos = camera.position.clone();
-          preDragCameraTarget = controls.target.clone();
-          preDragGlobeRotY = globeGroup.rotation.y;
-        }
-        const hitEarth = testPointHitsEarth(e.touches[0].clientX, e.touches[0].clientY);
-        container.dataset.globeHitEarth = hitEarth ? '1' : '0';
-        if (!hitEarth) {
-          controls.enableRotate = false;
-          swipeRotateLocked = true;
-        }
         handlePointerDown(e.touches[0].clientX, e.touches[0].clientY);
       }
     };
     const onTouchMove = (e) => {
       if (e.touches.length > 1) {
         isMultiTouchActive = true;
-        if (swipeRotateLocked) {
-          controls.enableRotate = true;
-          swipeRotateLocked = false;
-        }
       } else if (e.touches.length === 1 && !isMultiTouchActive) {
         handlePointerMove(e.touches[0].clientX, e.touches[0].clientY);
       }
     };
     const onTouchEnd = (e) => {
-      if (e.touches.length === 0 && swipeRotateLocked) {
-        controls.enableRotate = true;
-        swipeRotateLocked = false;
-      }
       if (isMultiTouchActive || e.touches.length > 0) {
         multiTouchEndTime = performance.now();
         if (e.touches.length === 0) {
@@ -2608,18 +2478,8 @@ export default function Globo3D({
         handlePointerUp(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
       }
     };
-    const onTouchCancel = () => {
-      if (swipeRotateLocked) {
-        controls.enableRotate = true;
-        swipeRotateLocked = false;
-      }
-    };
 
     const domEl = renderer.domElement;
-    domEl.addEventListener('pointerdown', onPointerDownCapture, { capture: true });
-    window.addEventListener('pointerup', onPointerReleaseUnlock);
-    window.addEventListener('pointercancel', onPointerReleaseUnlock);
-    window.addEventListener('h2w-restore-globe-camera', restorePreDragCamera);
     domEl.addEventListener('mousedown', onMouseDown);
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);
@@ -2627,7 +2487,6 @@ export default function Globo3D({
     domEl.addEventListener('touchstart', onTouchStart, { passive: true });
     domEl.addEventListener('touchmove', onTouchMove, { passive: true });
     domEl.addEventListener('touchend', onTouchEnd, { passive: true });
-    domEl.addEventListener('touchcancel', onTouchCancel, { passive: true });
 
     // 14. ANIMATION LOOP & ROTAZIONE FLUIDA
     let animationId = 0;
@@ -2647,8 +2506,8 @@ export default function Globo3D({
       const currentCameraDist = camera.position.distanceTo(controls.target);
       const isMacro = currentCameraDist > MACRO_ZOOM_THRESHOLD;
 
-      // I MARKER E LE REGIONI RESTANO SEMPRE VISIBILI: MAI NASCONDERLI QUANDO SI INGRANDISCE!
-      nationalMarkersGroup.visible = true;
+      // Nascondi i PIN quando un canale satellitare è attivo
+      nationalMarkersGroup.visible = !activeChannelRef.current;
 
       if (isMacro !== isMacroRef.current) {
         isMacroRef.current = isMacro;
@@ -2981,12 +2840,23 @@ export default function Globo3D({
       renderer.setSize(width, height);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
-      // Aggiorna la vista globale proporzionale su orientamento o ridimensionamento
-      const nextPose = computeGlobeCameraPose(width, height, 45, 60);
-      defaultCameraPos.set(nextPose.x, nextPose.y, nextPose.z);
-      defaultCameraTarget.set(nextPose.targetX, nextPose.targetY, nextPose.targetZ);
-      controls.maxDistance = nextPose.maxDistance;
-      if (!hasUserMovedCamera && !isFlying) {
+      // Aggiorna la vista globale proporzionale su smartphone (<768px), orientamento o ridimensionamento
+      const isMobile = (typeof window !== 'undefined' && window.innerWidth < 768) || width < 768;
+      const port = width < height;
+      const ratio = isMobile
+        ? Math.max(1.48, (height / Math.max(width, 1)) * 0.76)
+        : port
+        ? Math.max(1.2, (height / Math.max(width, 1)) * 0.62)
+        : 1.0;
+      defaultCameraPos.set(0, 14, 155 * ratio);
+      defaultCameraTarget.set(0, -2, 0);
+      if (
+        !isUserInteracting &&
+        !isFlying &&
+        !activeZoneRef.current &&
+        !selectedCountryIdRef.current &&
+        !selectedSatelliteIdRef.current
+      ) {
         camera.position.copy(defaultCameraPos);
         controls.target.copy(defaultCameraTarget);
         controls.update();
@@ -3017,16 +2887,11 @@ export default function Globo3D({
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
-      window.removeEventListener('pointerup', onPointerReleaseUnlock);
-      window.removeEventListener('pointercancel', onPointerReleaseUnlock);
-      window.removeEventListener('h2w-restore-globe-camera', restorePreDragCamera);
 
-      domEl.removeEventListener('pointerdown', onPointerDownCapture, { capture: true });
       domEl.removeEventListener('mousedown', onMouseDown);
       domEl.removeEventListener('touchstart', onTouchStart);
       domEl.removeEventListener('touchmove', onTouchMove);
       domEl.removeEventListener('touchend', onTouchEnd);
-      domEl.removeEventListener('touchcancel', onTouchCancel);
       domEl.removeEventListener('webglcontextlost', onWebGlContextLost, false);
       domEl.removeEventListener('webglcontextrestored', onWebGlContextRestored, false);
 
@@ -3065,10 +2930,12 @@ export default function Globo3D({
       if (container && domEl && container.contains(domEl)) {
         container.removeChild(domEl);
       }
+      nationalMarkersGroupRef.current = null;
     };
   }, []); // Dipendenze vuote: la scena Three.js e OrbitControls restano stabili senza MAI resettare la vista durante lo zoom
 
   // Sincronizzazione reattiva dei marker e dei cartellini flottanti sul globo 3D
+  // I PIN di nationalMarkersGroup (paesi, annunci, esercenti e utenti) restano SEMPRE visibili anche con satellite attivo.
   useEffect(() => {
     const allowedIds = new Set((listings || []).map((item) => item.id));
     const isChatOnly = activeChannel === 'CHAT';
@@ -3076,41 +2943,30 @@ export default function Globo3D({
       activeChannel === 'PUBLISH_STORE' ||
       activeChannel === 'CREATOR_ADS' ||
       activeChannel === 'BUSINESS_ADS';
-    const hasChannelFilter = Boolean(activeChannel);
+
+    if (nationalMarkersGroupRef.current) {
+      nationalMarkersGroupRef.current.visible = !activeChannel;
+    }
 
     globeListingEntriesRef.current.forEach(({ id, group, sprite }) => {
       if (!group) return;
-      if (isChatOnly || isBusinessOnly) {
-        group.visible = false;
-      } else if (hasChannelFilter) {
-        group.visible = allowedIds.has(id);
-        if (sprite) sprite.visible = true;
-      } else {
-        group.visible = true;
-        if (sprite) sprite.visible = allowedIds.size <= 6;
+      group.visible = allowedIds.has(id);
+      if (sprite) {
+        sprite.visible = Boolean(activeChannel) || allowedIds.size <= 6;
       }
     });
 
     globeMerchantGroupsRef.current.forEach(({ group, sprite }) => {
       if (!group) return;
-      group.visible = !hasChannelFilter || isBusinessOnly;
+      group.visible = true;
       if (sprite) sprite.visible = isBusinessOnly;
     });
 
-    const applyPresencePrivacy = () => {
-      const presenceAllowed = isGlobePresenceVisible();
-      globeChatGroupsRef.current.forEach(({ group, sprite }) => {
-        if (!group) return;
-        group.visible = presenceAllowed && (!hasChannelFilter || isChatOnly);
-        if (sprite) sprite.visible = presenceAllowed && isChatOnly;
-      });
-    };
-
-    applyPresencePrivacy();
-    const unsubPrivacy = subscribePrivacyConsent(() => {
-      applyPresencePrivacy();
+    globeChatGroupsRef.current.forEach(({ group, sprite }) => {
+      if (!group) return;
+      group.visible = true;
+      if (sprite) sprite.visible = isChatOnly;
     });
-    return () => unsubPrivacy();
   }, [listings, activeChannel]);
 
   // Ascolta trigger esterno di reset al Mondo
@@ -3130,15 +2986,12 @@ export default function Globo3D({
     }
   }, [focusItalyTrigger]);
 
-  // Sincronizza la modalità Geopolitica / Fotografica e garantisce layer meteo vivo in WEATHER
+  // Sincronizza la modalità Geopolitica / Fotografica con il selettore esterno
   useEffect(() => {
     if (togglePoliticalRevealRef.current) {
       togglePoliticalRevealRef.current(isGeoMode);
     }
-    if (!isGeoMode && activeChannel === 'WEATHER' && toggleWeatherRef.current) {
-      toggleWeatherRef.current(true);
-    }
-  }, [isGeoMode, activeChannel]);
+  }, [isGeoMode]);
 
   // Riprende istantaneamente il loop Three.js quando il Globo torna visibile nella T rovesciata
   useEffect(() => {
@@ -3192,18 +3045,11 @@ export default function Globo3D({
           touchAction: 'none',
         }}
       />
-      {webglUnavailable && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center bg-zinc-950/90">
-          <Globe className="w-12 h-12 text-[#00ff66] mb-3" />
-          <p className="text-sm font-bold text-white mb-1">Globo 3D non disponibile su questo dispositivo</p>
-          <p className="text-xs text-zinc-400">Usa la Vista Classica 2D o il menu in alto per navigare nei settori.</p>
-        </div>
-      )}
 
 
 
-      {/* DOCK VERTICALE ESSENZIALE (IN ALTO A DESTRA, NERO/BIANCO/NEON SENZA CORNICI APPESANTITE) */}
-      <div className="absolute top-4 right-3 sm:right-4 z-20 pointer-events-auto flex flex-col items-center gap-1.5 bg-black/90 p-1.5 rounded-xl border border-zinc-900 shadow-xl">
+      {/* DOCK VERTICALE ESSENZIALE (SOTTO LA MINI-BARRA TRASPARENTE, NERO/BIANCO/NEON) */}
+      <div className="absolute top-14 right-3 sm:right-4 z-20 pointer-events-auto flex flex-col items-center gap-1.5 bg-black/90 p-1.5 rounded-xl border border-zinc-900 shadow-xl">
         {/* Toggle Espandi Schermo Intero / Allarga Cartina */}
         {onToggleFullscreen && (
           <button
@@ -3500,16 +3346,6 @@ export default function Globo3D({
                     <span>Centra</span>
                   </button>
                 )}
-                {onInspectSatelliteRef.current && (
-                  <button
-                    type="button"
-                    onClick={() => onInspectSatelliteRef.current(satCfg.id)}
-                    className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-bold text-zinc-200 flex items-center gap-1 cursor-pointer"
-                  >
-                    <Satellite className="w-3.5 h-3.5 text-sky-400" />
-                    <span>Ispezione & Flotta</span>
-                  </button>
-                )}
                 {onOpenSatelliteRef.current && (
                   <button
                     type="button"
@@ -3527,9 +3363,9 @@ export default function Globo3D({
         );
       })()}
 
-      {/* Scheda Territoriale Fluttuante con Ingresso Diretto (Spostata in alto per liberare totalmente il fondo) */}
+      {/* Scheda Territoriale Fluttuante con Ingresso Diretto (Spostata sotto la mini-barra superiore) */}
       {activeZone && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 pointer-events-auto animate-in fade-in slide-in-from-top-3 duration-300">
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 pointer-events-auto animate-in fade-in slide-in-from-top-3 duration-300">
           <div className="px-4 py-2.5 rounded-xl bg-black border border-zinc-800 shadow-2xl flex flex-col sm:flex-row items-center gap-3 text-white">
             <div className="flex items-center gap-2.5">
               <span className="text-xl">{activeZone.flag || '🌍'}</span>

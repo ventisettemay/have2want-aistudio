@@ -16,8 +16,6 @@ import { HaveWantListing, SalvavatuttoGuide } from "../types";
 import { classifyIntent, calculateProximity, ProcessedProduct } from "../lib/testnetEngine";
 import { buildApiUrl } from "../lib/apiConfig";
 import { isValidCoord } from "../lib/worldAtlas";
-import { hasLocationSearchConsent, updatePrivacyConsentState } from "../lib/privacyConsent";
-import { toast } from "sonner";
 
 interface DiscreetAIAssistantProps {
   listings: HaveWantListing[];
@@ -79,7 +77,7 @@ export const DiscreetAIAssistant: React.FC<DiscreetAIAssistantProps> = ({
 
   // Nessuna coordinata hardcoded predefinita: null finché il GPS non risponde
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [gpsStatus, setGpsStatus] = useState<"waiting" | "gps_active" | "gps_unavailable">("gps_unavailable");
+  const [gpsStatus, setGpsStatus] = useState<"waiting" | "gps_active" | "gps_unavailable">("waiting");
 
   const [isListening, setIsListening] = useState(false);
   const [sttSupported, setSttSupported] = useState(true);
@@ -103,39 +101,26 @@ export const DiscreetAIAssistant: React.FC<DiscreetAIAssistantProps> = ({
     e.target.value = "";
   };
 
-  // Privacy-by-Design: nessun rilevamento GPS automatico all'apertura.
-  // Il GPS viene richiesto solo su azione esplicita dell'utente.
-  const handleRequestExplicitGps = () => {
-    if (userCoords) {
-      updatePrivacyConsentState({ locationSearchConsent: false });
-      setUserCoords(null);
-      setGpsStatus("gps_unavailable");
-      toast.info("Posizione GPS disattivata per la ricerca.");
-      return;
-    }
+  useEffect(() => {
     if (typeof navigator !== "undefined" && navigator.geolocation) {
-      setGpsStatus("waiting");
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          updatePrivacyConsentState({ locationSearchConsent: true });
           setUserCoords({
             lat: Number(pos.coords.latitude.toFixed(4)),
             lng: Number(pos.coords.longitude.toFixed(4)),
           });
           setGpsStatus("gps_active");
-          toast.success("Posizione attivata solo per questa ricerca.");
         },
         () => {
           setUserCoords(null);
           setGpsStatus("gps_unavailable");
-          toast.error("GPS non disponibile o permesso negato.");
         },
         { timeout: 5000 }
       );
     } else {
       setGpsStatus("gps_unavailable");
     }
-  };
+  }, []);
 
   useEffect(() => {
     const SpeechRecognition =
@@ -160,7 +145,7 @@ export const DiscreetAIAssistant: React.FC<DiscreetAIAssistantProps> = ({
 
       if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = setTimeout(() => {
-        if (hasLocationSearchConsent() && navigator.geolocation) {
+        if (navigator.geolocation) {
           navigator.geolocation.getCurrentPosition(
             (position) => {
               const coords = { lat: position.coords.latitude, lng: position.coords.longitude };
@@ -427,18 +412,10 @@ export const DiscreetAIAssistant: React.FC<DiscreetAIAssistantProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleRequestExplicitGps}
-          className={`flex items-center gap-1.5 text-[11px] px-3 py-1.5 rounded-lg border shrink-0 cursor-pointer transition-colors ${
-            userCoords
-              ? "bg-cyan-500/15 text-cyan-300 border-cyan-500/40 hover:bg-cyan-500/25"
-              : "bg-slate-900 text-slate-300 border-slate-800 hover:border-cyan-500/40"
-          }`}
-        >
+        <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-slate-300 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800 shrink-0">
           <Navigation className="w-3.5 h-3.5 text-cyan-400" />
-          <span>{userCoords ? "GPS Attivo (Revoca)" : "Usa GPS (Opzionale)"}</span>
-        </button>
+          <span>{userCoords ? "Haversine Attivo" : "Solo Testo"}</span>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-xs">

@@ -16,7 +16,6 @@ const STORAGE_ORDER_WALLET_KEY = 'h2w_marketplace_noncustodial_wallet_v1';
 export interface CreateMarketplaceOrderInput {
   buyerUsername: string;
   sellerUsername: string;
-  sellerUid?: string;
   itemTitle: string;
   itemPricePi: number;
   isKmZeroPickup: boolean;
@@ -32,7 +31,6 @@ export interface MarketplaceOrderInput {
   listingTitle: string;
   sellerName: string;
   sellerUsername: string;
-  sellerUid?: string;
   pricePi: number;
   buyerUsername: string;
   recipientUsername?: string;
@@ -154,7 +152,6 @@ export function createMarketplaceOrder(
     id,
     buyerUsername: input.buyerUsername,
     sellerUsername: input.sellerUsername,
-    ...(input.sellerUid ? { sellerUid: input.sellerUid } : {}),
     itemTitle: input.itemTitle,
     itemPricePi,
     shippingFeePi,
