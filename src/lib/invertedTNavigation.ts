@@ -76,18 +76,30 @@ export function clampHorizontalIndex(index: number): number {
   return Math.max(0, Math.min(HORIZONTAL_PAGES.length - 1, Math.round(index)));
 }
 
+export function wrapHorizontalIndex(index: number): number {
+  if (!Number.isFinite(index)) return HOME_HORIZONTAL_INDEX;
+  const total = HORIZONTAL_PAGES.length;
+  return ((Math.round(index) % total) + total) % total;
+}
+
 export function clampVerticalLevel(level: number): VerticalGlobeLevel {
   if (!Number.isFinite(level)) return 0;
   const clamped = Math.max(0, Math.min(3, Math.round(level)));
   return clamped as VerticalGlobeLevel;
 }
 
+export function wrapVerticalLevel(level: number): VerticalGlobeLevel {
+  if (!Number.isFinite(level)) return 0;
+  const total = VERTICAL_GLOBE_LEVELS.length;
+  return (((Math.round(level) % total) + total) % total) as VerticalGlobeLevel;
+}
+
 export function getHorizontalPage(index: number): HorizontalPageDef {
-  return HORIZONTAL_PAGES[clampHorizontalIndex(index)] || HORIZONTAL_PAGES[HOME_HORIZONTAL_INDEX];
+  return HORIZONTAL_PAGES[wrapHorizontalIndex(index)] || HORIZONTAL_PAGES[HOME_HORIZONTAL_INDEX];
 }
 
 export function getVerticalLevelDef(level: VerticalGlobeLevel): VerticalLevelDef {
-  return VERTICAL_GLOBE_LEVELS[clampVerticalLevel(level)] || VERTICAL_GLOBE_LEVELS[0];
+  return VERTICAL_GLOBE_LEVELS[wrapVerticalLevel(level)] || VERTICAL_GLOBE_LEVELS[0];
 }
 
 export function resolveSatelliteToInvertedT(rawIdOrChannel: string | null | undefined): InvertedTRouteTarget {

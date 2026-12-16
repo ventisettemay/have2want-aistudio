@@ -8,7 +8,7 @@ import {
 import { executePiSdkPayment } from '@/lib/piSdkService';
 import { spendMerchantPiBalance } from '@/lib/communityRewardsService';
 import { publishShopToCloud } from '@/lib/firestoreService';
-import { findCountryByNameOrCode, isValidCoord } from '@/lib/worldAtlas';
+import { findCountryByNameOrCode, isValidCoord, searchAnyWorldPlace } from '@/lib/worldAtlas';
 
 export interface RegisterShopModalProps {
   isOpen: boolean;
@@ -31,12 +31,12 @@ export const RegisterShopModal: React.FC<RegisterShopModalProps> = ({
   onClose,
   onShopRegistered,
   defaultCity = '',
-  defaultCountryCode = 'IT',
+  defaultCountryCode = 'GLOBAL',
 }) => {
   const [shopName, setShopName] = useState('');
   const [category, setCategory] = useState('bottega_artigiana');
   const [city, setCity] = useState(defaultCity);
-  const [countryCode, setCountryCode] = useState(defaultCountryCode || 'IT');
+  const [countryCode, setCountryCode] = useState(defaultCountryCode || 'GLOBAL');
   const [description, setDescription] = useState('');
   const [address, setAddress] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'PI_SDK' | 'PI_WALLET_NONCUSTODIAL'>('PI_SDK');
@@ -55,12 +55,38 @@ export const RegisterShopModal: React.FC<RegisterShopModalProps> = ({
       return;
     }
 
-    const matchedCountry = findCountryByNameOrCode(countryCode) || findCountryByNameOrCode(city);
-    const lat = matchedCountry && isValidCoord(matchedCountry.lat, matchedCountry.lng) ? matchedCountry.lat : 41.9028;
-    const lng = matchedCountry && isValidCoord(matchedCountry.lat, matchedCountry.lng) ? matchedCountry.lng : 12.4964;
-
     setIsSubmitting(true);
     try {
+      let resolvedLat: number | undefined;
+      let resolvedLng: number | undefined;
+      let resolvedCountryCode = countryCode.toUpperCase();
+
+      const matchedCountry =
+        findCountryByNameOrCode(city.trim()) ||
+        (resolvedCountryCode !== 'GLOBAL' ? findCountryByNameOrCode(resolvedCountryCode) : null);
+
+      if (matchedCountry && isValidCoord(matchedCountry.lat, matchedCountry.lng)) {
+        resolvedLat = matchedCountry.lat;
+        resolvedLng = matchedCountry.lng;
+        if (resolvedCountryCode === 'GLOBAL' && matchedCountry.code) {
+          resolvedCountryCode = matchedCountry.code;
+        }
+      } else {
+        try {
+          const worldHits = await searchAnyWorldPlace(city.trim());
+          const hit = worldHits.find((h) => isValidCoord(h.lat, h.lng));
+          if (hit) {
+            resolvedLat = hit.lat;
+            resolvedLng = hit.lng;
+            if (resolvedCountryCode === 'GLOBAL' && hit.countryCode) {
+              resolvedCountryCode = hit.countryCode.toUpperCase();
+            }
+          }
+        } catch {
+          // Nessun fallback forzato su Roma se offline
+        }
+      }
+
       let txId = '';
       if (paymentMethod === 'PI_SDK') {
         const payRes = await executePiSdkPayment({
@@ -92,10 +118,11 @@ export const RegisterShopModal: React.FC<RegisterShopModalProps> = ({
         category,
         description: description.trim() || 'Attività commerciale locale abilitata ai pagamenti in Pi Coin (π).',
         city: city.trim(),
-        countryCode: countryCode.toUpperCase(),
+        countryCode: resolvedCountryCode,
         realAddress: address.trim(),
-        lat,
-        lng,
+        ...(typeof resolvedLat === 'number' && typeof resolvedLng === 'number'
+          ? { lat: resolvedLat, lng: resolvedLng }
+          : {}),
         acceptsPi: true,
         acceptsBarter: true,
         isKYCVerified: true,

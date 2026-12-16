@@ -37,6 +37,8 @@ if (typeof (global.window as any).addEventListener === 'undefined') {
 
 (global as any).localStorage = mockLocalStorage;
 (global.window as any).localStorage = mockLocalStorage;
+(global as any).sessionStorage = mockLocalStorage;
+(global.window as any).sessionStorage = mockLocalStorage;
 
 if (typeof global.navigator === 'undefined') {
   (global as any).navigator = {

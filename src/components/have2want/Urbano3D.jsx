@@ -581,7 +581,7 @@ export default function Urbano3D({
 
   // Normalizza esclusivamente gli annunci reali dotati di coordinate geografiche valide
   const annunci = useMemo(() => {
-    if (!hasValidCoords || !Array.isArray(filteredListings) || filteredListings.length === 0) {
+    if (!Array.isArray(filteredListings) || filteredListings.length === 0) {
       return [];
     }
 
@@ -615,23 +615,27 @@ export default function Urbano3D({
           raw: item,
         };
       });
-  }, [filteredListings, hasValidCoords, selectedCity]);
+  }, [filteredListings, selectedCity]);
 
-  // Se la prop selectedListing cambia dall'esterno, centra la mappa
+  // Se la prop selectedListing cambia dall'esterno, centra la mappa sulle sue coordinate reali
   useEffect(() => {
-    if (selectedListing && hasValidCoords && mapRef.current) {
-      mapRef.current.flyTo({
-        center: [effectiveLng, effectiveLat],
-        zoom: 17,
-        pitch: 65,
-        duration: 1000,
-      });
-    }
+    if (!selectedListing || !mapRef.current) return;
+    const listingLat = typeof selectedListing.lat === 'number' ? selectedListing.lat : Number(selectedListing.lat);
+    const listingLng = typeof selectedListing.lng === 'number' ? selectedListing.lng : Number(selectedListing.lng);
+    const hasListingCoords = isValidCoord(listingLat, listingLng);
+    if (!hasListingCoords && !hasValidCoords) return;
+
+    mapRef.current.flyTo({
+      center: [hasListingCoords ? listingLng : effectiveLng, hasListingCoords ? listingLat : effectiveLat],
+      zoom: 17,
+      pitch: 65,
+      duration: 1000,
+    });
   }, [selectedListing, hasValidCoords, effectiveLat, effectiveLng]);
 
   // Inizializzazione Mappa WebGL 3D ad alta definizione (Google Earth 3D, Google Maps 3D e Stradale HD)
   useEffect(() => {
-    if (!mapContainerRef.current || !hasValidCoords) return;
+    if (!mapContainerRef.current) return;
 
     // Tile Raster Satellitari HD (Esri World Imagery con maxzoom 16 per evitare tile "Map data not yet available")
     const esriSatelliteTiles = [
@@ -655,16 +659,12 @@ export default function Urbano3D({
       'https://c.tile.openstreetmap.org/{z}/{x}/{y}.png',
     ];
 
-    // Tile Notturne Globali CARTO Dark Matter (Notturno HD pulito con copertura mondiale)
+    // Tile Notturne Globali Dark Canvas Esri (Notturno HD pulito con copertura mondiale, 100% free senza API key)
     const esriDarkTiles = [
-      'https://a.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}.png',
-      'https://b.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}.png',
-      'https://c.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}.png',
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
     ];
     const esriDarkLabelsTiles = [
-      'https://a.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}.png',
-      'https://b.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}.png',
-      'https://c.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}.png',
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
     ];
 
     const isSatellite = mapStyleMode === 'satellite';
@@ -722,8 +722,8 @@ export default function Urbano3D({
             type: 'raster',
             tiles: esriDarkTiles,
             tileSize: 256,
-            maxzoom: 19,
-            attribution: '© OpenStreetMap contributors © CARTO',
+            maxzoom: 16,
+            attribution: '© Esri, OpenStreetMap contributors',
           },
           'night-labels': {
             type: 'raster',
@@ -761,14 +761,6 @@ export default function Urbano3D({
             paint: { 'raster-opacity': 0.75 },
           },
           ...osmBuildingLayers,
-          {
-            id: 'places-overlay-layer',
-            type: 'raster',
-            source: 'places-overlay',
-            minzoom: 2,
-            maxzoom: 20,
-            paint: { 'raster-opacity': 0.95 },
-          },
         ]
       : isVector3D
       ? [
@@ -790,14 +782,6 @@ export default function Urbano3D({
             maxzoom: 20,
           },
           ...osmBuildingLayers,
-          {
-            id: 'night-labels-layer',
-            type: 'raster',
-            source: 'night-labels',
-            minzoom: 1,
-            maxzoom: 20,
-            paint: { 'raster-opacity': 0.95 },
-          },
         ];
 
     mapStyle = {
@@ -806,13 +790,16 @@ export default function Urbano3D({
       layers: layersConfig,
     };
 
+    const initialZoom = hasValidCoords ? (placeData?.defaultZoom ?? 15.5) : 2.2;
+    const initialPitch = hasValidCoords ? (initialZoom >= 12 ? 60 : 25) : 0;
     const map = new maplibregl.Map({
       container: mapContainerRef.current,
+      attributionControl: false,
       style: mapStyle,
-      center: [effectiveLng, effectiveLat],
-      zoom: 16.5, // Vista a livello strada: edifici 3D immediatamente visibili con strade e piazze
-      pitch: 60,  // Prospettiva 3D inclinata a 60°
-      bearing: 15,
+      center: hasValidCoords ? [effectiveLng, effectiveLat] : [10, 24],
+      zoom: initialZoom,
+      pitch: initialPitch,
+      bearing: hasValidCoords ? 15 : 0,
       minPitch: 0,
       maxPitch: 85,
       dragRotate: true,
@@ -965,7 +952,7 @@ export default function Urbano3D({
       map.remove();
       mapRef.current = null;
     };
-  }, [mapStyleMode, hasValidCoords]);
+  }, [mapStyleMode]);
 
   // Gestione dinamica visibilità Palazzi OSM + Modelli GLB 3D
   useEffect(() => {
@@ -1048,20 +1035,21 @@ export default function Urbano3D({
   // Aggiorna posizione quando cambiano le coordinate del centro
   useEffect(() => {
     if (mapRef.current && hasValidCoords) {
+      const targetZoom = placeData?.defaultZoom ?? 15.5;
       mapRef.current.flyTo({
         center: [effectiveLng, effectiveLat],
-        zoom: 16.5, // Quota urbana 3D: edifici volumetrici e strade dettagliate
-        pitch: 60,  // Prospettiva 3D volumetrica a 60°
-        bearing: 15,
+        zoom: targetZoom,
+        pitch: targetZoom >= 12 ? 60 : 25,
+        bearing: targetZoom >= 12 ? 15 : 0,
         duration: 1200,
         essential: true,
       });
     }
-  }, [hasValidCoords, effectiveLat, effectiveLng]);
+  }, [hasValidCoords, effectiveLat, effectiveLng, placeData?.defaultZoom]);
 
   // Renderizza i Marker interattivi sulla mappa
   useEffect(() => {
-    if (!mapRef.current || !hasValidCoords) return;
+    if (!mapRef.current) return;
     const map = mapRef.current;
 
     // Pulisci vecchi marker
@@ -1337,7 +1325,7 @@ export default function Urbano3D({
   // 1B. RENDER SEMPRE VISIBILE DI TUTTI I COMMERCIANTI (INITIAL_PI_MERCHANTS + Firestore)
   // Rimangono visibili sia a mappa ferma che durante la navigazione a piedi/in auto e SOPRA il percorso
   useEffect(() => {
-    if (!mapRef.current || !hasValidCoords) return;
+    if (!mapRef.current) return;
     const map = mapRef.current;
 
     merchantMarkersRef.current.forEach((m) => m.remove());
@@ -2514,40 +2502,6 @@ export default function Urbano3D({
           cityName={selectedCity}
           onFallbackToOpenData={() => setUseGooglePhotorealistic(false)}
         />
-      )}
-
-      {!hasValidCoords && (
-        <div className="absolute inset-0 z-20 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-zinc-950 border border-zinc-800 rounded-3xl p-6 text-center shadow-2xl space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 text-[#00ff66] flex items-center justify-center mx-auto">
-              <Globe className="w-6 h-6" />
-            </div>
-            <div>
-              <h3 className="text-base font-black text-white">Seleziona un Territorio o una Città</h3>
-              <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
-                Nessuna coordinata territoriale preselezionata. Scegli un Paese o una città dal navigatore globale oppure torna al Globo 3D.
-              </p>
-            </div>
-            <div className="flex items-center justify-center gap-2.5 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setShowWorldModal(true)}
-                className="px-4 py-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black text-xs font-black cursor-pointer transition-colors"
-              >
-                🌍 Scegli Paese / Città
-              </button>
-              {onBackToGlobe && (
-                <button
-                  type="button"
-                  onClick={onBackToGlobe}
-                  className="px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white border border-zinc-700 text-xs font-bold cursor-pointer transition-colors"
-                >
-                  ← Torna al Globo 3D
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
       )}
 
       {/* 1b. LAYER PARTICELLE METEO REALI TRASPARENTI (Pioggia fine, neve o nubi leggere senza oscurare la visuale 3D) */}

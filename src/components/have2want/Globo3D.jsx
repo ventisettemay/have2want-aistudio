@@ -651,10 +651,22 @@ export default function Globo3D({
     const defaultCameraTarget = new THREE.Vector3(0, -2, 0);
     camera.position.copy(defaultCameraPos);
 
-    // 3. RENDERER WEBGL
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    // 3. RENDERER WEBGL (con fallback sicuro anti-schermo nero)
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    } catch {
+      try {
+        renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: 'default' });
+      } catch (err) {
+        console.error('WebGLRenderer unavailable for Globo3D:', err);
+        return () => {
+          isAlive = false;
+        };
+      }
+    }
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.32;
     renderer.domElement.style.touchAction = 'none';
@@ -1330,10 +1342,10 @@ export default function Globo3D({
     };
 
     const activeSatellites = [];
-    const satellitesData = INITIAL_SATELLITES_CATALOG.map((sat) => ({
+    const satellitesData = INITIAL_SATELLITES_CATALOG.map((sat, satIdx) => ({
       ...sat,
       orbitRadius: raggioGlobo * sat.orbitMultiplier,
-      angle: sat.startAngle || 0,
+      angle: typeof sat.startAngle === 'number' ? sat.startAngle : satIdx * ((Math.PI * 2) / INITIAL_SATELLITES_CATALOG.length),
     }));
 
     const rebuildSatelliteOrbitGeometry = (satEntry, nowDate) => {
@@ -1363,10 +1375,12 @@ export default function Globo3D({
       const orbitMat = new THREE.LineBasicMaterial({
         color: new THREE.Color(sat.color),
         transparent: true,
-        opacity: 0.04,
+        opacity: 0.55,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
       });
       const orbitLine = new THREE.LineLoop(orbitGeo, orbitMat);
-      orbitLine.visible = false;
+      orbitLine.visible = true;
       globeGroup.add(orbitLine);
       createdResources.push({ mat: orbitMat });
 
@@ -1404,14 +1418,14 @@ export default function Globo3D({
         sharedAerospaceMaterials,
         textureLoader
       );
-      craftGroup.visible = false;
+      craftGroup.visible = true;
       globeGroup.add(craftGroup);
 
       clickables.forEach((mesh) => {
         clickableNodes.push(mesh);
       });
 
-      activeSatellites.push({
+      const satEntry = {
         ...sat,
         craftGroup,
         orbitLine,
@@ -1424,7 +1438,13 @@ export default function Globo3D({
         lightMode,
         orbitMode: 'none',
         lastOrbitSyncMs: 0,
-      });
+      };
+
+      // Costruisce subito la geometria circolare dell'orbita per renderla visibile istantaneamente
+      ensureCircularRelayOrbitGeometry(satEntry);
+      satEntry.craftGroup.position.copy(computeRelayOrbitPos(satEntry, satEntry.angle || 0));
+
+      activeSatellites.push(satEntry);
     });
 
     const syncSatellitesRealState = () => {
@@ -1464,7 +1484,7 @@ export default function Globo3D({
         sat.craftGroup.visible = true;
         sat.orbitLine.visible = true;
         const isSelected = selectedSatelliteIdRef.current === sat.id;
-        sat.orbitLine.material.opacity = isSelected ? 0.72 : 0.22;
+        sat.orbitLine.material.opacity = isSelected ? 0.95 : 0.52;
       });
     };
 
@@ -2683,7 +2703,7 @@ export default function Globo3D({
         sat.craftGroup.visible = true;
         if (sat.orbitLine) {
           sat.orbitLine.visible = true;
-          sat.orbitLine.material.opacity = selectedSatelliteIdRef.current === sat.id ? 0.65 : 0.04;
+          sat.orbitLine.material.opacity = selectedSatelliteIdRef.current === sat.id ? 0.95 : 0.52;
           if (isLive && nowDate.getTime() - (sat.lastOrbitSyncMs || 0) > 60000) {
             rebuildSatelliteOrbitGeometry(sat, nowDate);
           } else if (!isLive) {

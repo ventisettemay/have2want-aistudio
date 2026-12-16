@@ -19,6 +19,7 @@ import { toast } from 'sonner';
 import { classifyMerchantPin, MerchantPinCategory } from '@/lib/merchantPinClassifier';
 import { executePiSdkPayment } from '@/lib/piSdkService';
 import VideoBannerAndPin from './VideoBannerAndPin';
+import PageHeader from './PageHeader';
 
 export interface MerchantBusinessItem {
   id: string;
@@ -363,26 +364,11 @@ export default function MerchantDetailModal({
             : 'relative w-full max-w-3xl bg-zinc-950 border border-amber-500/40 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] text-white'
         }
       >
-        {/* Header Canale Commercianti & Convenzioni */}
-        <div className="px-6 py-4 bg-gradient-to-r from-amber-500/15 via-purple-900/20 to-black border-b border-zinc-800 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-400/50 flex items-center justify-center text-amber-300">
-              <Store className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-                <span>Vetrina Commercianti & Convenzioni Pi</span>
-                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold border border-amber-500/40">
-                  INTELSAT-40E
-                </span>
-              </h2>
-              <p className="text-xs text-zinc-400">
-                Pin distinti: 🪙 Viola/Oro (Accetta Pi) • 📢 Oro Puro (Pubblicità) • 👑 Doppio Anello (Pi + Promo)
-              </p>
-            </div>
-          </div>
+        {/* Header essenziale PageHeader */}
+        <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-3">
+          <PageHeader icon={<Store className="w-5 h-5" />} title="Vetrina Commercianti & Convenzioni Pi" className="p-0" />
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {onOpenPromoteModal && (
               <button
                 onClick={() => {
@@ -398,7 +384,7 @@ export default function MerchantDetailModal({
             {!embedded && onClose && (
               <button
                 onClick={onClose}
-                className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-700 cursor-pointer"
+                className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

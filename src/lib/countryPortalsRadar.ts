@@ -198,14 +198,13 @@ export const GLOBAL_PORTALS_RADAR: Record<string, CountryRadarInfo> = {
  * Ottiene le informazioni del radar dei portali per un codice nazione (es. IT, CN, IN, US, ecc.)
  */
 export function getCountryRadar(countryCode?: string): CountryRadarInfo {
-  if (!countryCode) return GLOBAL_PORTALS_RADAR['IT'];
-  const code = countryCode.toUpperCase();
-  if (GLOBAL_PORTALS_RADAR[code]) {
+  const code = (countryCode || 'GLOBAL').toUpperCase();
+  if (code !== 'GLOBAL' && code !== 'ALL' && GLOBAL_PORTALS_RADAR[code]) {
     return GLOBAL_PORTALS_RADAR[code];
   }
   // Fallback generico internazionale
   return {
-    code,
+    code: code === 'ALL' ? 'GLOBAL' : code,
     countryName: 'Mondo / Internazionale',
     nativeName: 'Global',
     flag: '🌐',

@@ -416,12 +416,12 @@ export function StreetView360Modal({
               <AlertCircle className="w-12 h-12 text-amber-400 mx-auto" />
               <h3 className="text-base font-black text-white">
                 {activeProvider === 'MAPILLARY' && !mapillaryToken
-                  ? 'Chiave Mapillary non configurata'
+                  ? 'Foto stradali Mapillary non disponibili'
                   : `Nessuna immagine reale disponibile su ${activeProvider === 'PANORAMAX' ? 'Panoramax' : 'Mapillary'}`}
               </h3>
               <p className="text-xs text-zinc-400 leading-relaxed">
                 {activeProvider === 'MAPILLARY' && !mapillaryToken
-                  ? 'Per consultare le immagini Mapillary Graph API v4 è necessario configurare la variabile VITE_MAPILLARY_ACCESS_TOKEN. Nessuna immagine simulata verrà generata.'
+                  ? 'Visualizzazione fotografica stradale. Seleziona Panoramax per foto libere e aperte sul territorio.'
                   : `Non sono state trovate fotografie panoramiche reali registrate attorno a ${(lat as number).toFixed(4)}, ${(lng as number).toFixed(4)} (${resolvedRoad}).`}
               </p>
               <div className="flex items-center justify-center gap-2 flex-wrap pt-1">

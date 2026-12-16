@@ -13,7 +13,7 @@ export default function AdPublishModal({
   isOpen = false,
   onClose = () => {},
   onPublishAd = () => {},
-  defaultCountryCode = 'IT',
+  defaultCountryCode = 'GLOBAL',
   defaultCity = '',
 }) {
   const [title, setTitle] = useState('');
@@ -21,7 +21,7 @@ export default function AdPublishModal({
   const [adType, setAdType] = useState('LOCAL_PIN_PULSE');
   const [durationTier, setDurationTier] = useState('WEEKLY');
   const [mediaUrl, setMediaUrl] = useState('');
-  const [countryCode, setCountryCode] = useState(defaultCountryCode || 'IT');
+  const [countryCode, setCountryCode] = useState(defaultCountryCode || 'GLOBAL');
   const [paymentMethod, setPaymentMethod] = useState('PI_SDK');
   const [isPublishing, setIsPublishing] = useState(false);
 

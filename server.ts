@@ -3,7 +3,7 @@ import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
-import { GoogleGenAI, Type } from '@google/genai';
+import { runAiAssist } from './server/aiAssist';
 import {
   hasFirebaseServiceAccount,
   mintFirebaseCustomToken,
@@ -629,6 +629,123 @@ async function startServer() {
       return res.status(200).send(Buffer.from(arrayBuf));
     } catch {
       return res.status(502).end();
+    }
+  });
+
+  // Rilevamento Paese/Località da IP utente (/api/geo/ip) - Senza fallback arbitrari
+  const ipGeoCache = new Map<string, { data: any; timestamp: number }>();
+  const isPrivateOrLoopbackIp = (rawIp: string): boolean => {
+    const ip = rawIp.replace(/^::ffff:/i, '').trim();
+    if (!ip || ip === '::1' || ip === '127.0.0.1' || ip === 'localhost') return true;
+    if (ip.startsWith('10.') || ip.startsWith('192.168.') || ip.startsWith('169.254.')) return true;
+    if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(ip)) return true;
+    if (ip.toLowerCase().startsWith('fc') || ip.toLowerCase().startsWith('fd') || ip.toLowerCase().startsWith('fe80:')) return true;
+    return false;
+  };
+  const isSafePublicIpLiteral = (rawIp: string): boolean => {
+    const ip = rawIp.replace(/^::ffff:/i, '').trim();
+    if (isPrivateOrLoopbackIp(ip)) return false;
+    return /^[0-9a-fA-F.:]{3,45}$/.test(ip);
+  };
+
+  app.get('/api/geo/ip', async (req, res) => {
+    try {
+      const cfCountryHeader = typeof req.headers['cf-ipcountry'] === 'string'
+        ? req.headers['cf-ipcountry'].trim().toUpperCase()
+        : '';
+      const validCfCountry = /^[A-Z]{2}$/.test(cfCountryHeader) && cfCountryHeader !== 'XX' && cfCountryHeader !== 'T1'
+        ? cfCountryHeader
+        : '';
+
+      const xff = typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim()
+        : '';
+      const xReal = typeof req.headers['x-real-ip'] === 'string' ? req.headers['x-real-ip'].trim() : '';
+      const rawClientIp = xff || xReal || req.ip || req.socket?.remoteAddress || '';
+      const publicIp = isSafePublicIpLiteral(rawClientIp) ? rawClientIp.replace(/^::ffff:/i, '').trim() : '';
+
+      const cacheKey = `${publicIp || 'self'}_${validCfCountry || 'none'}`;
+      const cached = ipGeoCache.get(cacheKey);
+      const now = Date.now();
+      if (cached && now - cached.timestamp < 10 * 60 * 1000) {
+        return res.status(200).json(cached.data);
+      }
+
+      const lookupUrl = publicIp
+        ? `https://ipwho.is/${encodeURIComponent(publicIp)}`
+        : 'https://ipwho.is/';
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3000);
+      let geoPayload: any = null;
+      try {
+        const upstream = await fetch(lookupUrl, {
+          signal: controller.signal,
+          headers: { Accept: 'application/json' },
+        });
+        if (upstream.ok) {
+          const json = await upstream.json();
+          if (json && json.success !== false && typeof json.country_code === 'string') {
+            geoPayload = {
+              detected: true,
+              countryCode: json.country_code.toUpperCase(),
+              countryName: json.country || json.country_code.toUpperCase(),
+              region: json.region || '',
+              city: json.city || '',
+              lat: typeof json.latitude === 'number' && !Number.isNaN(json.latitude) ? json.latitude : null,
+              lng: typeof json.longitude === 'number' && !Number.isNaN(json.longitude) ? json.longitude : null,
+              timezone: json.timezone?.id || 'UTC',
+              source: publicIp ? 'ipwho.is_client_ip' : 'ipwho.is_edge',
+            };
+          }
+        }
+      } catch {
+        // fallback below if Cloudflare header is present
+      } finally {
+        clearTimeout(timeout);
+      }
+
+      if (!geoPayload && validCfCountry) {
+        geoPayload = {
+          detected: true,
+          countryCode: validCfCountry,
+          countryName: validCfCountry,
+          region: '',
+          city: '',
+          lat: null,
+          lng: null,
+          timezone: 'UTC',
+          source: 'cf_ipcountry_header',
+        };
+      }
+
+      const result = geoPayload || {
+        detected: false,
+        countryCode: null,
+        countryName: null,
+        region: '',
+        city: '',
+        lat: null,
+        lng: null,
+        timezone: 'UTC',
+        source: 'unavailable',
+      };
+
+      ipGeoCache.set(cacheKey, { data: result, timestamp: now });
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      return res.status(200).json(result);
+    } catch {
+      return res.status(200).json({
+        detected: false,
+        countryCode: null,
+        countryName: null,
+        region: '',
+        city: '',
+        lat: null,
+        lng: null,
+        timezone: 'UTC',
+        source: 'error',
+      });
     }
   });
 
@@ -3637,18 +3754,17 @@ async function startServer() {
     }
   );
 
-  // Unified AI Google Lens & Content Assist Route (/api/ai/assist)
+  // Unified 3-AI Assist Route (/api/ai/assist): Gemini (gemini-2.5-flash) -> Groq -> Cloudflare -> local
   app.post('/api/ai/assist', async (req, res) => {
-    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY' || apiKey === 'PLACEHOLDER') {
-      return res.status(503).json({
-        success: false,
-        configured: false,
-        error: 'GEMINI_API_KEY non configurata sul server: compilazione AI non disponibile.',
-      });
-    }
+    const {
+      targetSection = 'LISTING',
+      textPrompt = '',
+      imageBase64 = '',
+      mimeType = 'image/jpeg',
+      mediaUrl = '',
+      context = {},
+    } = req.body || {};
 
-    const { targetSection = 'LISTING', textPrompt = '', imageBase64 = '', mimeType = 'image/jpeg', mediaUrl = '' } = req.body || {};
     const trimmedPrompt = String(textPrompt || '').trim();
     const trimmedUrl = String(mediaUrl || '').trim();
     const trimmedImg = String(imageBase64 || '').trim();
@@ -3656,84 +3772,20 @@ async function startServer() {
     if (!trimmedPrompt && !trimmedImg && !trimmedUrl) {
       return res.status(400).json({
         success: false,
-        error: 'Fornisci almeno una foto, una frase vocale o un URL.',
+        error: 'Inserisci almeno un testo, un documento o una foto.',
       });
     }
 
     try {
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      const result = await runAiAssist({
+        targetSection,
+        textPrompt: trimmedPrompt,
+        imageBase64: trimmedImg,
+        mimeType,
+        mediaUrl: trimmedUrl,
+        context,
       });
-
-      const sectionHint =
-        targetSection === 'PULSE'
-          ? 'Spazio Creator Defiance Pulse (Video, Video Musicali o Brani Audio: ambiente creativo distinto dalle promo commerciali)'
-          : targetSection === 'KM0'
-          ? 'Produttore locale Filiera Corta Km 0 (prodotti freschi/artigianali del territorio con stima in Pi)'
-          : targetSection === 'LAVORO'
-          ? 'Bacheca Lavoro P2P (competenza manuale, riparazione o servizio locale: accordo diretto o in Pi)'
-          : targetSection === 'AD'
-          ? 'Inserzione Commerciale / Vetrina Azienda H2W (servizio visibilità regolato esclusivamente in Pi Coin SDK)'
-          : 'Annuncio Privato P2P (pubblicazione gratuita via sblocco spot: Vendita, Baratto o Ricerca)';
-
-      const parts: any[] = [];
-      if (trimmedImg) {
-        const cleanData = trimmedImg.includes(',') ? trimmedImg.split(',')[1] : trimmedImg;
-        parts.push({
-          inlineData: {
-            data: cleanData,
-            mimeType: typeof mimeType === 'string' && mimeType.startsWith('image/') ? mimeType : 'image/jpeg',
-          },
-        });
-      }
-
-      parts.push({
-        text: `Analizza questo input (foto, voce o breve nota) e prepara una scheda visiva essenziale in italiano per Have2Want Plus.
-Non creare questionari: deduci tutto il possibile in autonomia.
-Sezione di destinazione e ruolo economico: ${sectionHint}.
-Testo/Voce utente: ${trimmedPrompt || '(nessuno)'}
-URL o media collegato: ${trimmedUrl || '(nessuno)'}
-Scegli category tra: casa_fai_da_te, auto_moto_veicoli, elettronica_informatica, libri_scuola_cultura, servizi_lavoro_buoni, abbigliamento_accessori, alimentari_km0, rete_specialisti_supporto.
-Scegli intent tra: VENDO, BARATTO_SCAMBIO, ACQUISTO_CERCO, OFFRO_SERVIZIO.
-Scegli mediaKind tra: VIDEO, MUSIC_VIDEO, AUDIO.
-Regole:
-- title: max 52 caratteri, chiaro e visivo.
-- description: max 1-2 frasi brevi e concrete.
-- estimatedPriceEur: stima indicativa reale in EUR (numero >= 0).
-- estimatedPiPrice: equivalente indicativo in Pi Coin (1 Pi ~ 0.0674 EUR, arrotondato a 1 decimale; 0 se baratto puro).
-- desiredExchange: se baratto, oggetto/servizio suggerito in cambio (stringa breve, altrimenti vuoto).
-- missingHint: solo SE manca un dato pratico essenziale (es. "Aggiungi solo la tua città" oppure "Indica cosa vorresti in cambio"), scrivi una dritta di max 8 parole; altrimenti lascia stringa vuota "".`,
-      });
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: parts,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              title: { type: Type.STRING },
-              description: { type: Type.STRING },
-              category: { type: Type.STRING },
-              intent: { type: Type.STRING },
-              estimatedPriceEur: { type: Type.NUMBER },
-              estimatedPiPrice: { type: Type.NUMBER },
-              desiredExchange: { type: Type.STRING },
-              mediaKind: { type: Type.STRING },
-              missingHint: { type: Type.STRING },
-            },
-            required: ['title', 'description', 'category', 'intent', 'estimatedPriceEur', 'estimatedPiPrice', 'mediaKind'],
-          },
-        },
-      });
-
-      const parsed = JSON.parse(response.text || '{}');
-      return res.status(200).json({
-        success: true,
-        suggestion: parsed,
-      });
+      return res.status(200).json(result);
     } catch (err: any) {
       return res.status(502).json({
         success: false,

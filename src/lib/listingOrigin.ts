@@ -110,10 +110,10 @@ export function getActiveLanguageCode(customLocale?: string): string {
     if (TRANSLATIONS[clean]) return clean;
   }
   try {
-    const navLang = (navigator.language || 'it').toLowerCase().slice(0, 2);
+    const navLang = (navigator.language || 'en').toLowerCase().slice(0, 2);
     if (TRANSLATIONS[navLang]) return navLang;
   } catch {}
-  return 'it';
+  return 'en';
 }
 
 /**
@@ -124,7 +124,7 @@ export function getListingOriginBadge(
   preferredLangCode?: string
 ): ExternalBadgeInfo {
   const lang = getActiveLanguageCode(preferredLangCode);
-  const t = TRANSLATIONS[lang] || TRANSLATIONS.it;
+  const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
 
   // Un annuncio è considerato esterno se ha il flag isExternal, o ha externalPortal / externalLink, o source_type === 'external'
   const isExternal = Boolean(

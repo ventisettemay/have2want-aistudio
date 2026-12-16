@@ -324,6 +324,26 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "ownerUid", "titolo", "azienda", "location", "compenso"]
+    },
+    "TrackTrickReport": {
+      "title": "TrackTrickReport",
+      "description": "Analisi privata TrackTrick AI su entità, bollette, contratti o anomalie. Visibile solo al proprietario autenticato.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entityName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "queryText": { "type": "string", "maxLength": 2000 },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "riskScore": { "type": "number" },
+        "trueCostHeadline": { "type": "string", "maxLength": 200 },
+        "trickHeadline": { "type": "string", "maxLength": 200 },
+        "watchHeadline": { "type": "string", "maxLength": 200 },
+        "actHeadline": { "type": "string", "maxLength": 200 },
+        "provider": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "ownerUid", "entityName", "summary", "riskScore"]
     }
   },
   "firestore": {
@@ -398,6 +418,11 @@
     "/p2p_jobs/{jobId}": {
       "schema": { "$ref": "#/entities/P2PJob" },
       "description": "Annunci diretti di lavoro e scambio merce per lavoro P2P."
+    },
+    "/tracktrick_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/TrackTrickReport" },
+      "description": "Segnalazioni e analisi private TrackTrick AI visibili solo al proprietario autenticato."
     }
   }
 }
+

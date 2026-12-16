@@ -410,6 +410,170 @@ service cloud.firestore {
       }
     }
 
+    // Contenuti pubblici Defiance Pulse (Video e Musica creator; lettura pubblica, scrittura solo autore autenticato)
+    function isValidDefiancePost(data, postId) {
+      return data.keys().hasAll(['id', 'authorUid', 'title', 'kind'])
+        && data.keys().hasOnly([
+          'id', 'authorUid', 'authorHandle', 'title', 'tag', 'kind',
+          'description', 'mediaUrl', 'placement', 'likesCount',
+          'commentsCount', 'createdAt', 'updatedAt', 'serverTimestamp'
+        ])
+        && data.id == postId
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.kind in ['reel', 'post', 'track']
+        && (!data.keys().hasAny(['authorHandle']) || (data.authorHandle is string && data.authorHandle.size() <= 100))
+        && (!data.keys().hasAny(['tag']) || (data.tag is string && data.tag.size() <= 80))
+        && (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 2000))
+        && (!data.keys().hasAny(['mediaUrl']) || (data.mediaUrl is string && data.mediaUrl.size() <= 1024))
+        && (!data.keys().hasAny(['placement']) || data.placement in ['PIN', 'BANNER', 'CREATOR_SPACE'])
+        && (!data.keys().hasAny(['likesCount']) || (data.likesCount is number && data.likesCount >= 0 && data.likesCount <= 10000000))
+        && (!data.keys().hasAny(['commentsCount']) || (data.commentsCount is number && data.commentsCount >= 0 && data.commentsCount <= 10000000))
+        && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!data.keys().hasAny(['updatedAt']) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    match /defiance_posts/{postId} {
+      allow get, list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(postId)
+        && isValidDefiancePost(incoming(), postId)
+        && incoming().authorUid == request.auth.uid;
+
+      allow update: if isSignedIn()
+        && isValidId(postId)
+        && existing().authorUid == request.auth.uid
+        && isValidDefiancePost(incoming(), postId)
+        && incoming().authorUid == existing().authorUid
+        && incoming().id == existing().id;
+
+      allow delete: if isSignedIn()
+        && isValidId(postId)
+        && existing().authorUid == request.auth.uid;
+    }
+
+    match /defiance_comments/{commentId} {
+      allow get, list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(commentId)
+        && incoming().keys().hasAll(['id', 'postId', 'authorUid', 'text'])
+        && incoming().keys().hasOnly(['id', 'postId', 'authorUid', 'authorHandle', 'text', 'createdAt', 'serverTimestamp'])
+        && incoming().id == commentId
+        && isValidId(incoming().postId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 1000
+        && (!incoming().keys().hasAny(['authorHandle']) || (incoming().authorHandle is string && incoming().authorHandle.size() <= 100))
+        && (!incoming().keys().hasAny(['createdAt']) || (incoming().createdAt is string && incoming().createdAt.size() <= 64));
+
+      allow update: if false;
+
+      allow delete: if isSignedIn()
+        && isValidId(commentId)
+        && existing().authorUid == request.auth.uid;
+    }
+
+    match /defiance_reactions/{reactionId} {
+      allow get, list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(reactionId)
+        && incoming().keys().hasAll(['id', 'postId', 'userUid', 'reactionType'])
+        && incoming().keys().hasOnly(['id', 'postId', 'userUid', 'reactionType', 'createdAt', 'serverTimestamp'])
+        && incoming().id == reactionId
+        && isValidId(incoming().postId)
+        && incoming().userUid == request.auth.uid
+        && incoming().reactionType == 'like'
+        && (!incoming().keys().hasAny(['createdAt']) || (incoming().createdAt is string && incoming().createdAt.size() <= 64));
+
+      allow update: if false;
+
+      allow delete: if isSignedIn()
+        && isValidId(reactionId)
+        && existing().userUid == request.auth.uid;
+    }
+
+    // Analisi private TrackTrick AI (accesso esclusivo al proprietario autenticato)
+    function isValidTrackTrickReport(data, reportId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'entityName', 'summary', 'riskScore'])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'entityName', 'queryText', 'summary', 'riskScore',
+          'trueCostHeadline', 'trickHeadline', 'watchHeadline', 'actHeadline',
+          'provider', 'createdAt', 'serverTimestamp'
+        ])
+        && data.id == reportId
+        && data.ownerUid == request.auth.uid
+        && data.entityName is string && data.entityName.size() >= 1 && data.entityName.size() <= 200
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 1000
+        && data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100
+        && (!data.keys().hasAny(['queryText']) || (data.queryText is string && data.queryText.size() <= 2000))
+        && (!data.keys().hasAny(['trueCostHeadline']) || (data.trueCostHeadline is string && data.trueCostHeadline.size() <= 200))
+        && (!data.keys().hasAny(['trickHeadline']) || (data.trickHeadline is string && data.trickHeadline.size() <= 200))
+        && (!data.keys().hasAny(['watchHeadline']) || (data.watchHeadline is string && data.watchHeadline.size() <= 200))
+        && (!data.keys().hasAny(['actHeadline']) || (data.actHeadline is string && data.actHeadline.size() <= 200))
+        && (!data.keys().hasAny(['provider']) || (data.provider is string && data.provider.size() <= 40))
+        && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    match /tracktrick_reports/{reportId} {
+      allow get, list: if isSignedIn() && existing().ownerUid == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isValidId(reportId)
+        && isValidTrackTrickReport(incoming(), reportId);
+
+      allow update: if false;
+
+      allow delete: if isSignedIn()
+        && isValidId(reportId)
+        && existing().ownerUid == request.auth.uid;
+    }
+
+    // Ordini Marketplace P2P protetti per acquirente e venditore
+    function isValidMarketplaceOrder(data, orderId) {
+      return data.keys().hasAll(['id', 'buyerUid', 'status'])
+        && data.id == orderId
+        && data.buyerUid is string && data.buyerUid.size() >= 1 && data.buyerUid.size() <= 128
+        && (!data.keys().hasAny(['buyerUsername']) || (data.buyerUsername is string && data.buyerUsername.size() <= 120))
+        && (!data.keys().hasAny(['sellerUid']) || (data.sellerUid is string && data.sellerUid.size() <= 128))
+        && (!data.keys().hasAny(['sellerUsername']) || (data.sellerUsername is string && data.sellerUsername.size() <= 120))
+        && (!data.keys().hasAny(['itemTitle']) || (data.itemTitle is string && data.itemTitle.size() <= 200))
+        && (!data.keys().hasAny(['unitPricePi']) || (data.unitPricePi is number && data.unitPricePi >= 0))
+        && (!data.keys().hasAny(['totalPi']) || (data.totalPi is number && data.totalPi >= 0))
+        && (!data.keys().hasAny(['shippingFeePi']) || (data.shippingFeePi is number && data.shippingFeePi >= 0))
+        && (!data.keys().hasAny(['quantity']) || (data.quantity is number && data.quantity >= 1))
+        && (!data.keys().hasAny(['qrPickupCode']) || (data.qrPickupCode is string && data.qrPickupCode.size() <= 80))
+        && (!data.keys().hasAny(['qrPickupValidated']) || data.qrPickupValidated is bool)
+        && (!data.keys().hasAny(['isKmZeroPickup']) || data.isKmZeroPickup is bool)
+        && (!data.keys().hasAny(['trackingNumber']) || (data.trackingNumber is string && data.trackingNumber.size() <= 128))
+        && (!data.keys().hasAny(['txId']) || (data.txId is string && data.txId.size() <= 128))
+        && (!data.keys().hasAny(['handshakeTxId']) || (data.handshakeTxId is string && data.handshakeTxId.size() <= 128))
+        && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!data.keys().hasAny(['updatedAt']) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    match /marketplace_orders/{orderId} {
+      allow get, list: if isSignedIn()
+        && (resource.data.buyerUid == request.auth.uid || resource.data.get('sellerUid', '') == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && isValidId(orderId)
+        && isValidMarketplaceOrder(incoming(), orderId)
+        && incoming().buyerUid == request.auth.uid;
+
+      allow update: if isSignedIn()
+        && isValidId(orderId)
+        && (existing().buyerUid == request.auth.uid || existing().get('sellerUid', '') == request.auth.uid)
+        && isValidMarketplaceOrder(incoming(), orderId)
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().id == existing().id;
+
+      allow delete: if isSignedIn()
+        && isValidId(orderId)
+        && existing().buyerUid == request.auth.uid;
+    }
+
     // Collezioni riservate esclusivamente a backend/Worker tramite Service Account
     match /pi_idempotency/{keyHash} {
       allow read, write: if false;
@@ -420,3 +584,4 @@ service cloud.firestore {
     }
   }
 }
+

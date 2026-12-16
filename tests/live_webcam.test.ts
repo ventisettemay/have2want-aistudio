@@ -1,52 +1,68 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import {
-  fetchNearbyWebcams,
-  getCachedWebcams,
-  setCachedWebcams,
-} from '../src/components/have2want/LiveWebcamModal';
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, it, expect, vi } from 'vitest';
+import { fetchNearbyLiveWebcams } from '../src/lib/webcamService';
 
-describe('LiveWebcamModal — Catalogo Webcam Pubbliche', () => {
-  beforeEach(() => {
-    localStorage.clear();
-    vi.restoreAllMocks();
+describe('LiveWebcamsModal & webcamService — Windy Webcams API v3', () => {
+  it('Rifiuta coordinate non valide (0,0 o NaN) senza chiamare il proxy', async () => {
+    const fetchSpy = vi.fn();
+    const resZero = await fetchNearbyLiveWebcams(0, 0, 35, fetchSpy as any);
+    expect(resZero.configured).toBe(false);
+    expect(resZero.webcams).toEqual([]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const resNaN = await fetchNearbyLiveWebcams(Number.NaN, 12.5, 35, fetchSpy as any);
+    expect(resNaN.configured).toBe(false);
+    expect(resNaN.webcams).toEqual([]);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('Restituisce array vuoto se la cache è assente', () => {
-    const cached = getCachedWebcams();
-    expect(cached).toEqual([]);
-  });
-
-  it('Salva e recupera webcam dalla cache locale', () => {
-    const demo = [
-      { id: 'wc_test', name: 'Test Cam', lat: 41.9, lng: 12.5, country: 'IT', countryCode: 'IT', imageUrl: 'https://example.com/img.jpg', type: 'traffic' as const, isLive: true },
-    ];
-    setCachedWebcams(demo);
-    const cached = getCachedWebcams();
-    expect(cached).toHaveLength(1);
-    expect(cached[0].id).toBe('wc_test');
-  });
-
-  it('fetchNearbyWebcams filtra per raggio e restituisce solo webcam vicine', async () => {
-    const near = await fetchNearbyWebcams(41.9, 12.5, 10); // Roma centro, raggio 10km
-    expect(Array.isArray(near)).toBe(true);
-    near.forEach((w) => {
-      const dLat = (w.lat - 41.9) * 111;
-      const dLng = (w.lng - 12.5) * 111 * Math.cos(41.9 * (Math.PI / 180));
-      const dist = Math.hypot(dLat, dLng);
-      expect(dist).toBeLessThanOrEqual(10 + 1); // margine per arrotondamento
+  it('Analizza correttamente le webcam live valide restituite dal proxy /api/webcams/nearby', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        configured: true,
+        source: 'Windy Webcams API v3',
+        webcams: [
+          {
+            id: 'cam_1',
+            title: 'Harbor Cam',
+            status: 'active',
+            lat: 48.8566,
+            lng: 2.3522,
+            city: 'Paris',
+            region: 'Ile-de-France',
+            country: 'France',
+            previewImageUrl: 'https://images.windy.com/cam1.jpg',
+            playerUrl: null,
+            windyPageUrl: 'https://www.windy.com/webcams/1',
+            lastUpdatedIso: '2026-12-14T10:00:00Z',
+          },
+          {
+            id: 'cam_invalid',
+            title: 'No Preview Cam',
+            status: 'active',
+            lat: 0,
+            lng: 0,
+            previewImageUrl: '',
+          },
+        ],
+      }),
     });
+
+    const result = await fetchNearbyLiveWebcams(48.8566, 2.3522, 40, mockFetch as any);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(result.configured).toBe(true);
+    expect(result.webcams).toHaveLength(1);
+    expect(result.webcams[0].id).toBe('cam_1');
   });
 
-  it('Ogni webcam ha campi obbligatori e tipo valido', async () => {
-    const cams = await fetchNearbyWebcams(45.46, 9.19, 50); // Milano
-    cams.forEach((w) => {
-      expect(w.id).toBeDefined();
-      expect(w.name).toBeDefined();
-      expect(typeof w.lat).toBe('number');
-      expect(typeof w.lng).toBe('number');
-      expect(['traffic', 'tourist', 'commercial', 'weather', 'public']).toContain(w.type);
-      expect(typeof w.isLive).toBe('boolean');
-      expect(w.source).toBeDefined();
-    });
+  it('LiveWebcamsModal usa LiveWebcams service senza locale it-IT forzato', () => {
+    const modalSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/have2want/LiveWebcamsModal.tsx'),
+      'utf8'
+    );
+    expect(modalSrc).toContain('fetchNearbyLiveWebcams');
+    expect(modalSrc).not.toContain("'it-IT'");
   });
 });

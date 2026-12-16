@@ -419,7 +419,7 @@ export async function getRealtimeWeather(lat, lng) {
   }
 
   try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${roundedLat}&longitude=${roundedLng}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,snowfall,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,surface_pressure&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m,cloud_cover&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max&forecast_days=14&timezone=auto`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${roundedLat}&longitude=${roundedLng}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,snowfall,weather_code,cloud_cover,wind_speed_10m,wind_gusts_10m,wind_direction_10m,surface_pressure&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m,cloud_cover,freezing_level_height,snow_depth&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max&forecast_days=14&timezone=auto`;
 
     const res = await fetch(url);
     if (!res.ok) {
@@ -454,11 +454,18 @@ export async function getRealtimeWeather(lat, lng) {
       };
     });
 
+    const rawFreezing = json.hourly?.freezing_level_height?.[0];
+    const freezingLevelMeters =
+      typeof rawFreezing === 'number' && !Number.isNaN(rawFreezing) ? Math.round(rawFreezing) : null;
+    const rawSnowDepth = json.hourly?.snow_depth?.[0];
+    const snowDepthCm =
+      typeof rawSnowDepth === 'number' && !Number.isNaN(rawSnowDepth) ? Math.round(rawSnowDepth * 100) : null;
+
     // Decodifica previsioni giornaliere (fino a 14 giorni)
     const dailyTimes = json.daily?.time || [];
     const dailyForecast = dailyTimes.map((dateStr, idx) => {
       const dateObj = new Date(dateStr);
-      const dayName = dateObj.toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' });
+      const dayName = dateObj.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
       const maxVal = json.daily?.temperature_2m_max?.[idx];
       const minVal = json.daily?.temperature_2m_min?.[idx];
       return {
@@ -482,12 +489,15 @@ export async function getRealtimeWeather(lat, lng) {
       humidity: current.relative_humidity_2m ?? null,
       pressure: typeof current.surface_pressure === 'number' ? Math.round(current.surface_pressure) : null,
       windSpeed: typeof current.wind_speed_10m === 'number' ? Math.round(current.wind_speed_10m) : 0,
+      windGusts: typeof current.wind_gusts_10m === 'number' ? Math.round(current.wind_gusts_10m) : null,
       windDirectionDeg,
       windDirection: windDirectionDeg !== null ? getWindDirectionLabel(windDirectionDeg) : 'N/D',
       cloudCover: current.cloud_cover ?? null,
       precipitation: current.precipitation ?? 0,
       rain: current.rain ?? 0,
       snowfall: current.snowfall ?? 0,
+      snowDepthCm,
+      freezingLevelMeters,
       isDay,
       weatherCode,
       timezone,

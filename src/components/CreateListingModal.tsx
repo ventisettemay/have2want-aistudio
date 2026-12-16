@@ -1,30 +1,20 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { motion } from "motion/react";
 import {
   Plus,
   X,
-  Coins,
-  HeartHandshake,
-  Sparkles,
-  MapPin,
-  GraduationCap,
-  CheckCircle2,
   Mic,
   Camera,
   Trash2,
-  FlaskConical,
-  Globe,
-  Store,
-  Film,
-  User,
-  Clock,
-  Barcode,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   PlayCircle,
+  Sparkles,
 } from "lucide-react";
 import {
   HaveWantListing,
   InteractionIntent,
-  InteractionForm9,
   RealCategoryKey,
   RealSubcategoryKey,
   PioneerUser,
@@ -33,7 +23,6 @@ import { REAL_CATEGORIES_MATRIX } from "../categories";
 import { toast } from "sonner";
 import { publishProductApi } from "../lib/testnetEngine";
 import { findCountryByNameOrCode, isValidCoord, WORLD_COUNTRIES } from "../lib/worldAtlas";
-import { checkIsPiBrowser } from "../lib/piSdkService";
 import {
   DEFAULT_LISTING_EXPIRY_DAYS,
   LISTING_EXPIRY_OPTIONS,
@@ -42,14 +31,13 @@ import {
   createListingLifecycleMeta,
   saveListingLifecycleRecord,
 } from "../lib/listingExpiryConfig";
-import { ListingExpiryManager } from "./have2want/ListingExpiryManager";
-import RegisterShopModal from "./RegisterShopModal";
-import AdPublishModal from "./have2want/AdPublishModal";
+import { useRewardedAd } from "../lib/useRewardedAd";
+import { resolveApiUrl } from "../lib/apiConfig";
 
 const CITY_COORDINATES: Record<string, { lat: number; lng: number }> = {
   asti: { lat: 44.9008, lng: 8.2068 },
   torino: { lat: 45.0703, lng: 7.6869 },
-  milano: { lat: 45.4642, lng: 9.1900 },
+  milano: { lat: 45.4642, lng: 9.19 },
   roma: { lat: 41.9028, lng: 12.4964 },
   firenze: { lat: 43.7696, lng: 11.2558 },
   bologna: { lat: 44.4949, lng: 11.3426 },
@@ -61,8 +49,6 @@ const CITY_COORDINATES: Record<string, { lat: number; lng: number }> = {
   alessandria: { lat: 44.9126, lng: 8.6153 },
   cuneo: { lat: 44.3845, lng: 7.5427 },
 };
-
-type CreationRole = "privato" | "commerciante" | "creator";
 
 interface CreateListingModalProps {
   isOpen: boolean;
@@ -78,77 +64,93 @@ interface CreateListingModalProps {
   onShopRegistered?: (shop: Record<string, any>) => void;
 }
 
-const INTERACTION_FORMS_9_OPTIONS: { value: InteractionForm9; label: string }[] = [
-  { value: "baratto_puro", label: "1. Baratto Puro (Oggetto ↔ Oggetto)" },
-  { value: "cessione_pi", label: "2. Cessione in Pi Coin (π)" },
-  { value: "ricerca_bisogno", label: "3. Ricerca & Bisogno (Cerco)" },
-  { value: "prestito_temporaneo", label: "4. Prestito Temporaneo Utensili/Beni" },
-  { value: "passaggio_carpool", label: "5. Passaggio & Trasferta Condivisa" },
-  { value: "competenza_servizio", label: "6. Competenza & Manodopera Locale" },
-  { value: "km0_filiera_corta", label: "7. Filiera Corta & Prodotti Km Zero" },
-  { value: "scambio_libri_scuola", label: "8. Scambio Testi & Libri Scolastici" },
-  { value: "orientamento_gratuito_specialista", label: "9. Orientamento Gratuito Specialisti" },
-];
-
 export const CreateListingModal: React.FC<CreateListingModalProps> = ({
   isOpen,
   onClose,
   onAddListing,
   currentUser,
-  defaultIntent = "BARATTO_SCAMBIO",
+  defaultIntent = "VENDO",
   defaultCategory = "casa_fai_da_te",
-  userListings = [],
-  onToggleAutoRenew = () => {},
-  onManualRenew = () => {},
-  onOpenDefianceCreator,
-  onShopRegistered,
 }) => {
-  const [creationRole, setCreationRole] = useState<CreationRole>("privato");
-  const [showExpiryManager, setShowExpiryManager] = useState(false);
-  const [isRegisterShopOpen, setIsRegisterShopOpen] = useState(false);
-  const [isAdPublishOpen, setIsAdPublishOpen] = useState(false);
+  const { isPlaying: isAdGatePlaying, providerLabel, runRewardedGate, resetGate } = useRewardedAd();
+  const [spotUnlocked, setSpotUnlocked] = useState(false);
 
-  const [newTitle, setNewTitle] = useState("");
   const [newIntent, setNewIntent] = useState<InteractionIntent>(defaultIntent);
-  const [newInteractionForm, setNewInteractionForm] = useState<InteractionForm9>("baratto_puro");
-  const [newCategory, setNewCategory] = useState<RealCategoryKey>(defaultCategory);
-  const [newSubcategory, setNewSubcategory] = useState<RealSubcategoryKey>("arredamento_mobili");
+  const [newTitle, setNewTitle] = useState("");
+  const [newPiPrice, setNewPiPrice] = useState<string>("");
   const [newDescription, setNewDescription] = useState("");
-  const [newPiPrice, setNewPiPrice] = useState<number>(5);
-  const [expiryDays, setExpiryDays] = useState<ListingExpiryDays>(DEFAULT_LISTING_EXPIRY_DAYS);
-  const [sku, setSku] = useState("");
-  const [ean, setEan] = useState("");
-  const [partNumber, setPartNumber] = useState("");
+  const [newCity, setNewCity] = useState<string>(() => {
+    const userCity = currentUser?.city?.split("/")[0]?.trim() || "";
+    if (userCity) return userCity;
+    try {
+      return localStorage.getItem("h2w_saved_user_city") || "";
+    } catch {
+      return "";
+    }
+  });
+  const [selectedCountryName, setSelectedCountryName] = useState<string>(() => {
+    return (currentUser as any)?.country || "";
+  });
 
-  const [newDesiredExchange, setNewDesiredExchange] = useState("");
-  const [newCity, setNewCity] = useState(currentUser.city?.split("/")[0]?.trim() || "");
-  const [newProvince, setNewProvince] = useState(currentUser.province || "");
-  const [newImageUrl, setNewImageUrl] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+
+  // Campi in "Avanzate"
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [isDemoListing, setIsDemoListing] = useState<boolean>(false);
-  const [dictatingField, setDictatingField] = useState<"title" | "description" | "exchange" | null>(null);
-  const [spotWatched, setSpotWatched] = useState(false);
-  const [isWatchingSpot, setIsWatchingSpot] = useState(false);
+  const [newCategory, setNewCategory] = useState<RealCategoryKey>(defaultCategory);
+  const [newSubcategory, setNewSubcategory] = useState<RealSubcategoryKey>("arredamento_mobili");
+  const [expiryDays, setExpiryDays] = useState<ListingExpiryDays>(DEFAULT_LISTING_EXPIRY_DAYS);
+
+  const [isDictating, setIsDictating] = useState(false);
+  const [isAiFilling, setIsAiFilling] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const activeRecognitionRef = useRef<any>(null);
 
-  const startVoiceDictation = (field: "title" | "description" | "exchange") => {
+  // Recupero automatico città/paese e video-gate all'apertura
+  useEffect(() => {
+    if (!isOpen) {
+      resetGate();
+      setSpotUnlocked(false);
+      return;
+    }
+
+    const savedCity = (() => {
+      try {
+        return localStorage.getItem("h2w_saved_user_city") || "";
+      } catch {
+        return "";
+      }
+    })();
+    const resolvedCity = currentUser?.city?.split("/")[0]?.trim() || savedCity;
+    if (resolvedCity && !newCity) {
+      setNewCity(resolvedCity);
+    }
+    if ((currentUser as any)?.country && !selectedCountryName) {
+      setSelectedCountryName((currentUser as any).country);
+    }
+
+    runRewardedGate("Apertura +").then((res) => {
+      if (res.completed) setSpotUnlocked(true);
+    });
+  }, [isOpen]);
+
+  const startTitleVoiceDictation = () => {
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-      toast.error("Riconoscimento vocale non supportato dal browser in uso");
+      toast.error("Microfono vocale non disponibile su questo browser");
       return;
     }
 
-    if (dictatingField === field) {
+    if (isDictating) {
       try {
         activeRecognitionRef.current?.stop();
       } catch {}
-      setDictatingField(null);
+      setIsDictating(false);
       return;
     }
 
@@ -161,38 +163,58 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
     rec.lang = (typeof navigator !== "undefined" && navigator.language) || "it-IT";
     rec.interimResults = false;
 
-    rec.onstart = () => {
-      setDictatingField(field);
-      toast.info(`Ascolto attivo per: ${field === "title" ? "Titolo" : field === "description" ? "Descrizione" : "Cosa cerchi"}`);
-    };
-
+    rec.onstart = () => setIsDictating(true);
     rec.onresult = (event: any) => {
-      const transcript = event.results[0][0].transcript;
-      if (field === "title") {
+      const transcript = event.results?.[0]?.[0]?.transcript || "";
+      if (transcript) {
         setNewTitle((prev) => (prev ? `${prev} ${transcript}` : transcript));
-      } else if (field === "description") {
-        setNewDescription((prev) => (prev ? `${prev} ${transcript}` : transcript));
-      } else if (field === "exchange") {
-        setNewDesiredExchange((prev) => (prev ? `${prev} ${transcript}` : transcript));
       }
-      setDictatingField(null);
-      toast.success("Testo acquisito a voce!");
+      setIsDictating(false);
     };
-
-    rec.onerror = () => setDictatingField(null);
-    rec.onend = () => setDictatingField(null);
+    rec.onerror = () => setIsDictating(false);
+    rec.onend = () => setIsDictating(false);
 
     activeRecognitionRef.current = rec;
     rec.start();
   };
 
+  const handleAiAssist = async () => {
+    if (!newTitle.trim() && !imagePreview) return;
+    setIsAiFilling(true);
+    try {
+      const res = await fetch(resolveApiUrl("/api/ai/assist"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetSection: "LISTING",
+          textPrompt: newTitle.trim(),
+          imageBase64: imagePreview || "",
+        }),
+      });
+      const data = await res.json();
+      if (data?.success && data.suggestion) {
+        const s = data.suggestion;
+        if (s.title) setNewTitle(s.title);
+        if (s.description && !newDescription.trim()) setNewDescription(s.description);
+        if (s.estimatedPiPrice && newIntent === "VENDO" && !newPiPrice) {
+          setNewPiPrice(String(s.estimatedPiPrice));
+        }
+        if (s.category) setNewCategory(s.category as RealCategoryKey);
+      }
+    } catch {
+      // silent fallback
+    } finally {
+      setIsAiFilling(false);
+    }
+  };
+
   const handleFileUpload = (file: File) => {
     if (!file.type.startsWith("image/")) {
-      toast.error("Seleziona un file immagine valido (JPEG, PNG, WEBP)");
+      toast.error("Seleziona una foto valida (JPEG, PNG, WEBP)");
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      toast.error("L'immagine non deve superare 5MB");
+      toast.error("Immagine max 5MB");
       return;
     }
 
@@ -201,8 +223,6 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
     reader.onload = (ev) => {
       const result = ev.target?.result as string;
       setImagePreview(result);
-      setNewImageUrl(result);
-      toast.success("Immagine caricata con successo!");
     };
     reader.readAsDataURL(file);
   };
@@ -215,54 +235,33 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
     }
   };
 
-  const handleWatchFreeSpot = async () => {
-    setIsWatchingSpot(true);
-    try {
-      const piAds = (window as any).Pi?.Ads;
-      if (checkIsPiBrowser() && typeof piAds?.showAd === "function") {
-        if (typeof piAds.isAdReady === "function" && typeof piAds.requestAd === "function") {
-          const readyRes = await piAds.isAdReady("rewarded").catch(() => null);
-          if (!readyRes?.ready) {
-            await piAds.requestAd("rewarded").catch(() => null);
-          }
-        }
-        const showRes = await piAds.showAd("rewarded");
-        if (showRes?.result === "AD_REWARDED" || showRes?.result === "AD_CLOSED") {
-          setSpotWatched(true);
-          toast.success("Spot completato! Pubblicazione gratuita sbloccata.");
-          return;
-        }
-      }
-      await new Promise((resolve) => setTimeout(resolve, 1400));
-      setSpotWatched(true);
-      toast.success("Spot completato! Pubblicazione gratuita sbloccata (zero punti, zero costi).");
-    } catch {
-      setSpotWatched(true);
-      toast.success("Spot completato! Pubblicazione gratuita sbloccata.");
-    } finally {
-      setIsWatchingSpot(false);
-    }
-  };
-
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim() || !newDescription.trim()) {
-      toast.error("Compila titolo e descrizione per pubblicare");
+    if (!newTitle.trim() || !newDescription.trim() || !newCity.trim()) {
+      toast.error("Compila titolo, descrizione e città");
       return;
     }
 
-    if (!spotWatched) {
-      await handleWatchFreeSpot();
+    // Video-gate alla pubblicazione (H2W interno -> Pi Ads -> fallback)
+    if (!spotUnlocked) {
+      await runRewardedGate("Pubblicazione");
+      setSpotUnlocked(true);
+    } else {
+      await runRewardedGate("Verifica finale");
     }
+
+    try {
+      localStorage.setItem("h2w_saved_user_city", newCity.trim());
+    } catch {}
 
     const normCity = newCity.trim().toLowerCase();
     let cityCoord: { lat: number; lng: number } | null = CITY_COORDINATES[normCity] || null;
     let resolvedCountryCode: string | undefined;
 
     if (!cityCoord && normCity) {
-      const matchedCountry = findCountryByNameOrCode(newCity.trim());
+      const matchedCountry = findCountryByNameOrCode(newCity.trim()) || findCountryByNameOrCode(selectedCountryName);
       if (matchedCountry && isValidCoord(matchedCountry.lat, matchedCountry.lng)) {
         cityCoord = { lat: matchedCountry.lat, lng: matchedCountry.lng };
         resolvedCountryCode = matchedCountry.code;
@@ -283,10 +282,10 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
     if (!cityCoord && newCity.trim().length >= 2 && typeof fetch === "function") {
       try {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 2200);
+        const timer = setTimeout(() => controller.abort(), 2000);
         const nomRes = await fetch(
           `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(
-            [newCity.trim(), newProvince.trim()].filter(Boolean).join(", ")
+            [newCity.trim(), selectedCountryName].filter(Boolean).join(", ")
           )}`,
           { signal: controller.signal }
         );
@@ -317,12 +316,17 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
     const listingId = `list-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     const nowMs = Date.now();
     const expiresAt = computeListingExpiryIso(expiryDays, nowMs);
-    const piPrice = newIntent === "VENDO" || newIntent === "ACQUISTO_CERCO" ? Number(newPiPrice) || 0 : 0;
+    const piPrice = newIntent === "VENDO" ? Math.max(0, Number(newPiPrice) || 0) : 0;
 
     const newListing: HaveWantListing = {
       id: listingId,
       intent: newIntent,
-      interactionForm: newInteractionForm,
+      interactionForm:
+        newIntent === "VENDO"
+          ? "cessione_pi"
+          : newIntent === "ACQUISTO_CERCO"
+            ? "ricerca_bisogno"
+            : "baratto_puro",
       title: newTitle.trim(),
       description: newDescription.trim(),
       category: newCategory,
@@ -330,49 +334,25 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
       piPrice,
       price: piPrice,
       currency: "PI",
-      sku: sku.trim() || undefined,
-      ean: ean.trim() || undefined,
-      partNumber: partNumber.trim() || undefined,
       expiryDays,
       expiresAt,
       creationRole: "privato",
-      concreteExchange:
-        newIntent !== "VENDO" && newDesiredExchange.trim()
-          ? {
-              offer: {
-                item: newTitle.trim(),
-                quantity: 1,
-                unit: "pezzi",
-                condition: "usato_ottimo",
-              },
-              wanted: {
-                item: newDesiredExchange.trim(),
-                quantity: 1,
-                unit: "pezzi",
-              },
-              territorialScope: "citta_area",
-              itemOrServiceAccepted: newDesiredExchange.trim(),
-            }
-          : undefined,
       author: {
-        name: currentUser.name || "Pioniere Solidale",
-        username: currentUser.username || "@pioniere_001",
+        name: currentUser?.name || "Pioniere H2W",
+        username: currentUser?.username || "@pioniere",
         avatar:
-          currentUser.avatar ||
+          currentUser?.avatar ||
           "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
-        reputation: currentUser.reputation || 5.0,
+        reputation: currentUser?.reputation || 5.0,
         isPioneerVerified: true,
         city: newCity.trim(),
-        province: newProvince.trim().toUpperCase(),
       },
       ...(hasValidCoord && isValidCoord(fuzzyLat, fuzzyLng) ? { lat: fuzzyLat, lng: fuzzyLng } : {}),
       ...(resolvedCountryCode ? { countryCode: resolvedCountryCode } : {}),
-      locationArea: newProvince.trim()
-        ? `${newCity.trim()} (${newProvince.trim().toUpperCase()})`
-        : newCity.trim(),
+      locationArea: selectedCountryName ? `${newCity.trim()}, ${selectedCountryName}` : newCity.trim(),
       isFuzzyLocation: true,
       imageUrl:
-        newImageUrl.trim() ||
+        imagePreview ||
         (newCategory === "libri_scuola_cultura"
           ? "https://images.unsplash.com/photo-1497633762265-9d179a990aa6?w=600&auto=format&fit=crop&q=80"
           : newCategory === "auto_moto_veicoli"
@@ -381,7 +361,7 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
               ? "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&auto=format&fit=crop&q=80"
               : "https://images.unsplash.com/photo-1581783342308-f792dbdd27c5?w=600&auto=format&fit=crop&q=80"),
       createdAt: new Date(nowMs).toISOString(),
-      tags: [newCategory, newIntent, newSubcategory, newInteractionForm],
+      tags: [newCategory, newIntent],
       status: "active",
       isDemo: isDemoListing,
     };
@@ -392,672 +372,306 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
     if (isValidCoord(fuzzyLat, fuzzyLng)) {
       publishProductApi({
         product_name: newTitle.trim(),
-        specs_anno: "2024",
+        specs_anno: "2025",
         user_lat: fuzzyLat!,
         user_lng: fuzzyLng!,
         is_18_plus: false,
         imageFile: selectedFile,
-        imageUrl: newImageUrl.trim() || undefined,
-      }).catch((err) => {
-        console.warn("Testnet sync notification:", err);
-      });
+      }).catch(() => {});
     }
 
-    toast.success("🎉 Annuncio Privato Pubblicato Gratis!", {
-      description: `Visibile per ${expiryDays} giorni • Valuta unica Pi Coin (π).`,
-    });
-
-    setSpotWatched(false);
+    toast.success("Annuncio pubblicato su Have2Want Plus!");
+    setNewTitle("");
+    setNewDescription("");
+    setNewPiPrice("");
+    setSelectedFile(null);
+    setImagePreview(null);
     onClose();
   };
 
   return (
-    <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
-        <motion.div
-          initial={{ scale: 0.95, opacity: 0, y: 15 }}
-          animate={{ scale: 1, opacity: 1, y: 0 }}
-          exit={{ scale: 0.95, opacity: 0, y: 15 }}
-          className="w-full max-w-xl bg-slate-900 rounded-3xl border border-slate-700/80 p-5 sm:p-7 space-y-4 sm:space-y-5 shadow-2xl my-6 text-slate-100 relative max-h-[92vh] overflow-y-auto"
-        >
-          {/* Header */}
-          <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-amber-400 text-slate-950 flex items-center justify-center font-black shadow-md">
-                <Plus className="w-5 h-5 stroke-[3]" />
-              </div>
-              <div>
-                <h3 className="text-base sm:text-lg font-black text-white">Pubblica su Have2Want</h3>
-                <p className="text-xs text-slate-400">Scegli il tuo ruolo · Unica valuta Pi Coin (π)</p>
-              </div>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto">
+      <motion.div
+        initial={{ scale: 0.96, opacity: 0, y: 10 }}
+        animate={{ scale: 1, opacity: 1, y: 0 }}
+        exit={{ scale: 0.96, opacity: 0, y: 10 }}
+        className="w-full max-w-lg bg-zinc-950 rounded-3xl border border-zinc-800 p-5 sm:p-6 space-y-4 shadow-2xl my-4 text-white relative max-h-[92vh] overflow-y-auto"
+      >
+        {/* Header essenziale */}
+        <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#00ff66] text-black flex items-center justify-center font-black">
+              <Plus className="w-5 h-5 stroke-[3]" />
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-all cursor-pointer flex items-center justify-center"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div>
+              <h3 className="text-base font-black text-white">Nuovo Annuncio</h3>
+              <p className="text-[11px] text-zinc-400">
+                {isAdGatePlaying ? providerLabel || "Spot H2W..." : "Verifica zona e pubblica"}
+              </p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Chiudi"
+            className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer flex items-center justify-center"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
 
-          {/* Separazione netta dei 3 Ruoli */}
+        {/* Barra Video Gate compatta */}
+        {isAdGatePlaying && (
+          <div className="px-3 py-2 rounded-xl bg-zinc-900 border border-[#00ff66]/40 flex items-center gap-2 text-xs text-[#00ff66] font-bold">
+            <PlayCircle className="w-4 h-4 animate-pulse shrink-0" />
+            <span>{providerLabel || "Spot H2W in corso..."}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {/* 1. Intento (3 chip) */}
           <div className="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => setCreationRole("privato")}
-              className={`min-h-[48px] p-2.5 rounded-2xl text-xs font-black flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
-                creationRole === "privato"
-                  ? "bg-emerald-400 text-slate-950 shadow-md"
-                  : "bg-slate-950 text-slate-400 hover:text-white"
-              }`}
-            >
-              <User className="w-4 h-4" />
-              <span>Privato</span>
-              <span className="text-[9px] font-bold opacity-80">Gratis dopo spot</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCreationRole("commerciante")}
-              className={`min-h-[48px] p-2.5 rounded-2xl text-xs font-black flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
-                creationRole === "commerciante"
-                  ? "bg-amber-400 text-slate-950 shadow-md"
-                  : "bg-slate-950 text-slate-400 hover:text-white"
-              }`}
-            >
-              <Store className="w-4 h-4" />
-              <span>Commerciante</span>
-              <span className="text-[9px] font-bold opacity-80">Vetrine &amp; Promo π</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCreationRole("creator")}
-              className={`min-h-[48px] p-2.5 rounded-2xl text-xs font-black flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
-                creationRole === "creator"
-                  ? "bg-sky-400 text-slate-950 shadow-md"
-                  : "bg-slate-950 text-slate-400 hover:text-white"
-              }`}
-            >
-              <Film className="w-4 h-4" />
-              <span>Creator</span>
-              <span className="text-[9px] font-bold opacity-80">Defiance Pulse</span>
-            </button>
+            {[
+              { id: "VENDO" as InteractionIntent, label: "VENDO" },
+              { id: "BARATTO_SCAMBIO" as InteractionIntent, label: "SCAMBIO" },
+              { id: "ACQUISTO_CERCO" as InteractionIntent, label: "CERCO" },
+            ].map((chip) => {
+              const active = newIntent === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setNewIntent(chip.id)}
+                  className={`py-2.5 px-3 rounded-xl font-black text-xs transition-all cursor-pointer border ${
+                    active
+                      ? "bg-[#00ff66] text-black border-[#00ff66]"
+                      : "bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700"
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
           </div>
 
-          {/* RUOLO 2: COMMERCIANTE */}
-          {creationRole === "commerciante" && (
-            <div className="space-y-3 py-2">
-              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2">
-                <h4 className="text-sm font-black text-amber-300">Area Commerciante (Pi Coin π)</h4>
-                <p className="text-xs text-slate-300">
-                  Apri la tua vetrina territoriale con PIN su mappa 3D oppure lancia promozioni e banner 1+1 pagati esclusivamente in Pi Coin (π) con sconto 50%.
-                </p>
+          {/* 2. Titolo con 1 solo microfono */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-zinc-200">Titolo</label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleAiAssist}
+                  disabled={isAiFilling || (!newTitle.trim() && !imagePreview)}
+                  className="text-[11px] px-2.5 py-1 rounded-lg bg-zinc-900 text-[#00ff66] border border-zinc-800 hover:border-[#00ff66]/60 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>{isAiFilling ? "..." : "AI"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={startTitleVoiceDictation}
+                  aria-label="Detta titolo"
+                  className={`text-[11px] px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer border ${
+                    isDictating
+                      ? "bg-[#00ff66] text-black border-[#00ff66] font-bold"
+                      : "bg-zinc-900 text-zinc-300 border-zinc-800 hover:text-[#00ff66]"
+                  }`}
+                >
+                  <Mic className="w-3 h-3" />
+                  <span>{isDictating ? "Ascolto..." : "Voce"}</span>
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsRegisterShopOpen(true)}
-                className="min-h-[48px] w-full py-3 px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 text-black font-black text-xs cursor-pointer flex items-center justify-center gap-2"
-              >
-                <Store className="w-4 h-4" />
-                <span>Apri Vetrina &amp; PIN Negozio (in π)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsAdPublishOpen(true)}
-                className="min-h-[48px] w-full py-3 px-4 rounded-2xl bg-sky-400 hover:bg-sky-300 text-black font-black text-xs cursor-pointer flex items-center justify-center gap-2"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>Pubblica Promo / Banner 1+1 (in π)</span>
-              </button>
+            </div>
+            <input
+              type="text"
+              required
+              placeholder="Cosa offri o cerchi..."
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-black border border-zinc-800 text-white text-sm focus:outline-none focus:border-[#00ff66]"
+            />
+          </div>
+
+          {/* 3. Prezzo (solo se VENDO) */}
+          {newIntent === "VENDO" && (
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-zinc-200">Prezzo in Pi (π)</label>
+              <div className="flex items-center rounded-xl bg-black border border-zinc-800 focus-within:border-[#00ff66] overflow-hidden">
+                <span className="px-3.5 py-2.5 bg-zinc-900 text-[#00ff66] font-black text-sm font-mono">
+                  π
+                </span>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  required
+                  value={newPiPrice}
+                  onChange={(e) => setNewPiPrice(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full px-3 py-2.5 bg-transparent text-[#00ff66] font-mono font-bold text-sm focus:outline-none"
+                />
+              </div>
             </div>
           )}
 
-          {/* RUOLO 3: CREATOR (Defiance Pulse) */}
-          {creationRole === "creator" && (
-            <div className="space-y-3 py-2">
-              <div className="p-4 rounded-2xl bg-sky-500/10 border border-sky-500/30 space-y-2">
-                <h4 className="text-sm font-black text-sky-300">Area Creator — Defiance Pulse</h4>
-                <p className="text-xs text-slate-300">
-                  Accedi direttamente allo studio multimediale Defiance Pulse per realizzare clip video verticali/orizzontali, creatività e campagne per la tua community in π.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  if (onOpenDefianceCreator) {
-                    onOpenDefianceCreator();
-                  } else {
-                    toast.info("Apertura Defiance Pulse...");
-                  }
-                }}
-                className="min-h-[48px] w-full py-3 px-4 rounded-2xl bg-sky-400 hover:bg-sky-300 text-black font-black text-xs cursor-pointer flex items-center justify-center gap-2"
-              >
-                <Film className="w-4 h-4" />
-                <span>Apri Defiance Pulse &amp; Video Creator</span>
-              </button>
-            </div>
-          )}
+          {/* 4. Descrizione */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-zinc-200">Descrizione</label>
+            <textarea
+              rows={2}
+              required
+              placeholder="Dettagli essenziali..."
+              value={newDescription}
+              onChange={(e) => setNewDescription(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-black border border-zinc-800 text-white text-xs sm:text-sm focus:outline-none focus:border-[#00ff66] resize-none"
+            />
+          </div>
 
-          {/* RUOLO 1: PRIVATO */}
-          {creationRole === "privato" && (
-            <>
-              <div className="flex items-center justify-between gap-2 bg-slate-950/70 rounded-2xl px-3.5 py-2.5 text-xs">
-                <div className="flex items-center gap-2 text-emerald-300 font-bold">
-                  <PlayCircle className="w-4 h-4 shrink-0" />
-                  <span>
-                    {spotWatched
-                      ? "Spot completato: pubblicazione gratuita pronta ✓"
-                      : "Privato: pubblicazione gratuita dopo breve spot"}
-                  </span>
+          {/* 5. Città precompilata */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-zinc-200">Città</label>
+            <input
+              type="text"
+              required
+              value={newCity}
+              onChange={(e) => setNewCity(e.target.value)}
+              placeholder="Città o zona"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-black border border-zinc-800 text-white text-xs sm:text-sm focus:outline-none focus:border-[#00ff66]"
+            />
+          </div>
+
+          {/* 6. Foto opzionale (solo upload file, niente campo URL) */}
+          <div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files?.[0]) handleFileUpload(e.target.files[0]);
+              }}
+            />
+
+            {imagePreview ? (
+              <div className="rounded-xl bg-black border border-zinc-800 p-2 flex items-center gap-3">
+                <img src={imagePreview} alt="Anteprima" className="w-12 h-12 rounded-lg object-cover shrink-0" />
+                <div className="flex-1 text-xs font-bold text-[#00ff66] flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Foto allegata</span>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {!spotWatched && (
-                    <button
-                      type="button"
-                      onClick={handleWatchFreeSpot}
-                      disabled={isWatchingSpot}
-                      className="px-2.5 py-1 rounded-xl bg-emerald-400 text-black font-black text-[11px] cursor-pointer"
-                    >
-                      {isWatchingSpot ? "Spot..." : "Guarda Spot"}
-                    </button>
-                  )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImagePreview(null);
+                    setSelectedFile(null);
+                  }}
+                  className="p-2 rounded-lg bg-zinc-900 text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={handleDrop}
+                onClick={() => fileInputRef.current?.click()}
+                className={`p-3 rounded-xl border border-dashed cursor-pointer text-center flex items-center justify-center gap-2 text-xs ${
+                  isDragging
+                    ? "border-[#00ff66] bg-[#00ff66]/10 text-[#00ff66]"
+                    : "border-zinc-800 bg-black text-zinc-400 hover:border-zinc-700 hover:text-white"
+                }`}
+              >
+                <Camera className="w-4 h-4 text-[#00ff66]" />
+                <span>Aggiungi foto (opzionale)</span>
+              </div>
+            )}
+          </div>
+
+          {/* Toggle Di Prova & Opzioni dentro Avanzate */}
+          <div className="pt-1 border-t border-zinc-800">
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((v) => !v)}
+              className="w-full flex items-center justify-between py-1.5 text-xs font-bold text-zinc-400 hover:text-white cursor-pointer"
+            >
+              <span>Avanzate</span>
+              {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </button>
+
+            {showAdvanced && (
+              <div className="mt-2 space-y-3 pt-2 border-t border-zinc-900">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-zinc-300">Annuncio Di Prova</span>
                   <button
                     type="button"
-                    onClick={() => setShowExpiryManager((v) => !v)}
-                    className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[11px] cursor-pointer flex items-center gap-1"
+                    onClick={() => setIsDemoListing((v) => !v)}
+                    className={`px-3 py-1 rounded-lg text-xs font-black cursor-pointer border ${
+                      isDemoListing
+                        ? "bg-[#00ff66] text-black border-[#00ff66]"
+                        : "bg-zinc-900 text-zinc-400 border-zinc-800"
+                    }`}
                   >
-                    <Clock className="w-3 h-3" />
-                    <span>{showExpiryManager ? "Chiudi Scadenze" : "Scadenze"}</span>
+                    {isDemoListing ? "Di Prova: ON" : "Reale"}
                   </button>
                 </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={newCategory}
+                    onChange={(e) => {
+                      const catKey = e.target.value as RealCategoryKey;
+                      setNewCategory(catKey);
+                      const catObj = REAL_CATEGORIES_MATRIX.find((c) => c.key === catKey);
+                      if (catObj?.subcategories?.[0]) {
+                        setNewSubcategory(catObj.subcategories[0].key as RealSubcategoryKey);
+                      }
+                    }}
+                    className="px-2.5 py-2 rounded-xl bg-black border border-zinc-800 text-white text-xs"
+                  >
+                    {REAL_CATEGORIES_MATRIX.map((c) => (
+                      <option key={c.key} value={c.key}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="flex items-center gap-1">
+                    {LISTING_EXPIRY_OPTIONS.map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setExpiryDays(opt)}
+                        className={`flex-1 py-2 rounded-xl text-xs font-bold cursor-pointer border ${
+                          expiryDays === opt
+                            ? "bg-[#00ff66] text-black border-[#00ff66]"
+                            : "bg-black text-zinc-400 border-zinc-800"
+                        }`}
+                      >
+                        {opt}gg
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
+            )}
+          </div>
 
-              {showExpiryManager ? (
-                <ListingExpiryManager
-                  userListings={userListings}
-                  onToggleAutoRenew={onToggleAutoRenew}
-                  onManualRenew={onManualRenew}
-                  onClose={() => setShowExpiryManager(false)}
-                />
-              ) : (
-                <form onSubmit={handleSubmit} className="space-y-4">
-                  {/* 3 Action Switches */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                      Intento di Scambio <span className="text-amber-400">*</span>
-                    </label>
-                    <div className="grid grid-cols-3 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setNewIntent("VENDO")}
-                        className={`py-2.5 px-2 rounded-2xl font-black text-xs transition-all flex flex-col items-center gap-1 cursor-pointer ${
-                          newIntent === "VENDO"
-                            ? "bg-emerald-400 text-slate-950 shadow-md"
-                            : "bg-slate-950 text-slate-400 hover:bg-slate-800"
-                        }`}
-                      >
-                        <Coins className="w-4 h-4" />
-                        <span>VENDO (in π)</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setNewIntent("BARATTO_SCAMBIO")}
-                        className={`py-2.5 px-2 rounded-2xl font-black text-xs transition-all flex flex-col items-center gap-1 cursor-pointer ${
-                          newIntent === "BARATTO_SCAMBIO"
-                            ? "bg-amber-400 text-slate-950 shadow-md"
-                            : "bg-slate-950 text-slate-400 hover:bg-slate-800"
-                        }`}
-                      >
-                        <HeartHandshake className="w-4 h-4" />
-                        <span>SCAMBIO</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setNewIntent("ACQUISTO_CERCO")}
-                        className={`py-2.5 px-2 rounded-2xl font-black text-xs transition-all flex flex-col items-center gap-1 cursor-pointer ${
-                          newIntent === "ACQUISTO_CERCO"
-                            ? "bg-sky-400 text-slate-950 shadow-md"
-                            : "bg-slate-950 text-slate-400 hover:bg-slate-800"
-                        }`}
-                      >
-                        <Sparkles className="w-4 h-4" />
-                        <span>CERCO</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Title */}
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block text-xs font-bold text-slate-300">
-                        Titolo dell&apos;Oggetto, Bene o Servizio <span className="text-amber-400">*</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => startVoiceDictation("title")}
-                        className={`text-[11px] px-2 py-0.5 rounded-lg flex items-center gap-1 transition-all cursor-pointer ${
-                          dictatingField === "title"
-                            ? "bg-red-500 text-white animate-pulse"
-                            : "bg-slate-950 text-slate-400 hover:text-amber-300"
-                        }`}
-                      >
-                        <Mic className="w-3 h-3" />
-                        <span>{dictatingField === "title" ? "In ascolto..." : "Detta"}</span>
-                      </button>
-                    </div>
-                    <input
-                      type="text"
-                      required
-                      placeholder="Es: Trapano Bosch 18V, Bici da città, Libri scolastici..."
-                      value={newTitle}
-                      onChange={(e) => setNewTitle(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs sm:text-sm focus:outline-none focus:border-amber-400"
-                    />
-                  </div>
-
-                  {/* Quick preset & 9 Modalità */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNewCategory("libri_scuola_cultura");
-                          setNewSubcategory("scambio_libri_scolastici");
-                          setNewInteractionForm("scambio_libri_scuola");
-                          if (!newTitle) setNewTitle("Libri Scolastici Usati");
-                          toast.info("Impostata categoria: Libri Scolastici e Cultura");
-                        }}
-                        className="text-[11px] px-2.5 py-1 rounded-xl bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 font-bold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <GraduationCap className="w-3.5 h-3.5" />
-                        <span>Libri Scolastici</span>
-                      </button>
-
-                      {/* Durata 15 / 30 giorni */}
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] text-slate-400 font-bold flex items-center gap-1">
-                          <Clock className="w-3 h-3" /> Scadenza:
-                        </span>
-                        {LISTING_EXPIRY_OPTIONS.map((opt) => (
-                          <button
-                            key={opt}
-                            type="button"
-                            onClick={() => setExpiryDays(opt)}
-                            className={`px-2.5 py-1 rounded-xl text-[11px] font-black cursor-pointer ${
-                              expiryDays === opt
-                                ? "bg-amber-400 text-black"
-                                : "bg-slate-950 text-slate-400 hover:text-white"
-                            }`}
-                          >
-                            {opt} gg
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <select
-                      value={newInteractionForm}
-                      onChange={(e) => {
-                        const form = e.target.value as InteractionForm9;
-                        setNewInteractionForm(form);
-                        if (form === "cessione_pi") setNewIntent("VENDO");
-                        else if (form === "ricerca_bisogno") setNewIntent("ACQUISTO_CERCO");
-                        else if (form === "baratto_puro" || form === "prestito_temporaneo")
-                          setNewIntent("BARATTO_SCAMBIO");
-                        else if (form === "passaggio_carpool") {
-                          setNewCategory("servizi_lavoro_buoni");
-                          setNewSubcategory("trasferte_passaggi_carpool");
-                        } else if (form === "scambio_libri_scuola") {
-                          setNewCategory("libri_scuola_cultura");
-                          setNewSubcategory("scambio_libri_scolastici");
-                        } else if (form === "competenza_servizio") {
-                          setNewCategory("servizi_lavoro_buoni");
-                          setNewSubcategory("manodopera_mestieri_riparazioni");
-                        } else if (form === "km0_filiera_corta") {
-                          setNewCategory("alimentari_km0");
-                          setNewSubcategory("ortofrutta_fresca_stagione");
-                        } else if (form === "orientamento_gratuito_specialista") {
-                          setNewCategory("rete_specialisti_supporto");
-                          setNewSubcategory("medici_comunita");
-                        }
-                      }}
-                      className="w-full px-3 py-2 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400 cursor-pointer"
-                    >
-                      {INTERACTION_FORMS_9_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Category & Subcategory */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">Categoria Reale</label>
-                      <select
-                        value={newCategory}
-                        onChange={(e) => {
-                          const catKey = e.target.value as RealCategoryKey;
-                          setNewCategory(catKey);
-                          const catObj = REAL_CATEGORIES_MATRIX.find((c) => c.key === catKey);
-                          if (catObj && catObj.subcategories[0]) {
-                            setNewSubcategory(catObj.subcategories[0].key as RealSubcategoryKey);
-                          }
-                        }}
-                        className="w-full px-3 py-2 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400 cursor-pointer"
-                      >
-                        {REAL_CATEGORIES_MATRIX.map((c) => (
-                          <option key={c.key} value={c.key}>
-                            {c.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">Sottocategoria</label>
-                      <select
-                        value={newSubcategory}
-                        onChange={(e) => setNewSubcategory(e.target.value as RealSubcategoryKey)}
-                        className="w-full px-3 py-2 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400 cursor-pointer"
-                      >
-                        {(REAL_CATEGORIES_MATRIX.find((c) => c.key === newCategory)?.subcategories || []).map(
-                          (sub) => (
-                            <option key={sub.key} value={sub.key}>
-                              {sub.label}
-                            </option>
-                          )
-                        )}
-                      </select>
-                    </div>
-
-                    {newIntent === "VENDO" || newIntent === "ACQUISTO_CERCO" ? (
-                      <div className="col-span-1 sm:col-span-2 py-2 border-y border-slate-800 space-y-1.5">
-                        <label className="text-xs font-bold text-amber-300 block">
-                          {newIntent === "VENDO" ? "Prezzo in Pi Coin (π)" : "Budget in Pi Coin (π)"}
-                        </label>
-                        <div className="flex items-center rounded-xl bg-slate-950 border border-amber-500/40 overflow-hidden">
-                          <span className="px-3.5 py-2.5 bg-amber-500/15 text-amber-300 font-black text-sm font-mono">
-                            π
-                          </span>
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            required
-                            value={newPiPrice || ""}
-                            onChange={(e) => setNewPiPrice(Math.max(0, parseFloat(e.target.value) || 0))}
-                            placeholder="Es: 5.00"
-                            className="w-full px-3 py-2.5 bg-transparent text-amber-300 font-mono font-bold text-sm focus:outline-none"
-                          />
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="col-span-1 sm:col-span-2">
-                        <div className="flex items-center justify-between mb-1">
-                          <label className="block text-xs font-bold text-slate-300">
-                            Formula Baratto: Cosa cerchi in cambio
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => startVoiceDictation("exchange")}
-                            className="text-[10px] px-2 py-0.5 rounded bg-slate-950 text-slate-400 hover:text-amber-300 flex items-center gap-1 cursor-pointer"
-                          >
-                            <Mic className="w-2.5 h-2.5" />
-                            <span>Detta</span>
-                          </button>
-                        </div>
-                        <input
-                          type="text"
-                          placeholder="Es: Libri di narrativa, attrezzi..."
-                          value={newDesiredExchange}
-                          onChange={(e) => setNewDesiredExchange(e.target.value)}
-                          className="w-full px-3 py-2 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400"
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Description */}
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block text-xs font-bold text-slate-300">
-                        Descrizione Dettagliata <span className="text-amber-400">*</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => startVoiceDictation("description")}
-                        className="text-[11px] px-2 py-0.5 rounded-lg bg-slate-950 text-slate-400 hover:text-amber-300 flex items-center gap-1 cursor-pointer"
-                      >
-                        <Mic className="w-3 h-3" />
-                        <span>Detta Descrizione</span>
-                      </button>
-                    </div>
-                    <textarea
-                      rows={3}
-                      required
-                      placeholder="Descrivi dettagli, condizioni d'uso, disponibilità per lo scambio in presenza..."
-                      value={newDescription}
-                      onChange={(e) => setNewDescription(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400 resize-none"
-                    />
-                  </div>
-
-                  {/* Codici Identificativi SKU / EAN / Part Number (Opzionali) */}
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-                      <Barcode className="w-3.5 h-3.5 text-sky-400" />
-                      <span>Codici Prodotto Opzionali (SKU / EAN / Part Number)</span>
-                    </label>
-                    <div className="grid grid-cols-3 gap-2">
-                      <input
-                        type="text"
-                        placeholder="SKU"
-                        value={sku}
-                        onChange={(e) => setSku(e.target.value)}
-                        className="px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-[11px] font-mono focus:outline-none focus:border-sky-400"
-                      />
-                      <input
-                        type="text"
-                        placeholder="EAN"
-                        value={ean}
-                        onChange={(e) => setEan(e.target.value)}
-                        className="px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-[11px] font-mono focus:outline-none focus:border-sky-400"
-                      />
-                      <input
-                        type="text"
-                        placeholder="Part Number"
-                        value={partNumber}
-                        onChange={(e) => setPartNumber(e.target.value)}
-                        className="px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-[11px] font-mono focus:outline-none focus:border-sky-400"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Location */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">Città o Territorio</label>
-                      <input
-                        type="text"
-                        required
-                        value={newCity}
-                        onChange={(e) => setNewCity(e.target.value)}
-                        placeholder="Es. Roma, Milano, Madrid..."
-                        className="w-full px-3 py-2 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">Regione / Sigla</label>
-                      <input
-                        type="text"
-                        maxLength={4}
-                        value={newProvince}
-                        onChange={(e) => setNewProvince(e.target.value.toUpperCase())}
-                        placeholder="Es. RM, MI, 75..."
-                        className="w-full px-3 py-2 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-400 uppercase font-mono"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Image Upload */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">
-                      Foto dell&apos;Articolo (File o URL)
-                    </label>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        if (e.target.files && e.target.files[0]) {
-                          handleFileUpload(e.target.files[0]);
-                        }
-                      }}
-                    />
-
-                    {imagePreview || newImageUrl ? (
-                      <div className="relative rounded-2xl bg-slate-950 p-2 flex items-center gap-3">
-                        <img
-                          src={imagePreview || newImageUrl}
-                          alt="Anteprima"
-                          className="w-16 h-16 rounded-xl object-cover shrink-0"
-                        />
-                        <div className="flex-1 min-w-0">
-                          <p className="text-xs font-bold text-slate-200">Immagine allegata</p>
-                          <p className="text-[10px] text-emerald-400 flex items-center gap-1 mt-0.5">
-                            <CheckCircle2 className="w-3 h-3" /> Pronta
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setImagePreview(null);
-                            setNewImageUrl("");
-                          }}
-                          className="p-2 rounded-xl bg-red-500/10 text-red-400 cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ) : (
-                      <div
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          setIsDragging(true);
-                        }}
-                        onDragLeave={() => setIsDragging(false)}
-                        onDrop={handleDrop}
-                        onClick={() => fileInputRef.current?.click()}
-                        className={`p-3.5 rounded-2xl border-2 border-dashed transition-all cursor-pointer text-center flex flex-col items-center gap-1.5 ${
-                          isDragging ? "border-amber-400 bg-amber-400/10" : "border-slate-800 bg-slate-950/60"
-                        }`}
-                      >
-                        <Camera className="w-4 h-4 text-amber-400" />
-                        <p className="text-xs font-bold text-slate-200">Scatta o scegli una foto (fino a 5MB)</p>
-                      </div>
-                    )}
-
-                    <input
-                      type="url"
-                      placeholder="Oppure URL immagine (https://...)"
-                      value={imagePreview?.startsWith("data:") ? "" : newImageUrl}
-                      onChange={(e) => {
-                        setNewImageUrl(e.target.value);
-                        setImagePreview(e.target.value || null);
-                      }}
-                      className="mt-2 w-full px-3 py-1.5 rounded-xl bg-slate-950/60 border border-slate-800 text-white text-[11px] focus:outline-none focus:border-amber-400 placeholder-slate-500"
-                    />
-                  </div>
-
-                  {/* Reale vs Test */}
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setIsDemoListing(false)}
-                      className={`p-2.5 rounded-xl text-left flex items-start gap-2 cursor-pointer ${
-                        !isDemoListing ? "bg-emerald-500/15 text-emerald-300" : "bg-slate-950 text-slate-400"
-                      }`}
-                    >
-                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                      <div>
-                        <div className="text-xs font-black">Annuncio Reale</div>
-                        <div className="text-[10px] opacity-80">Disponibile per scambio</div>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setIsDemoListing(true)}
-                      className={`p-2.5 rounded-xl text-left flex items-start gap-2 cursor-pointer ${
-                        isDemoListing ? "bg-sky-500/15 text-sky-300" : "bg-slate-950 text-slate-400"
-                      }`}
-                    >
-                      <FlaskConical className="w-4 h-4 shrink-0 mt-0.5" />
-                      <div>
-                        <div className="text-xs font-black">Di Prova / Test</div>
-                        <div className="text-[10px] opacity-80">Modalità dimostrativa</div>
-                      </div>
-                    </button>
-                  </div>
-
-                  <div className="p-2.5 rounded-xl bg-slate-950/60 flex items-start gap-2 text-[11px] text-slate-400">
-                    <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>Posizione offuscata (Privacy Fuzzy) fino all&apos;accordo ai Punti Certificati.</span>
-                  </div>
-
-                  <div className="flex gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      className="min-h-[44px] flex-1 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs cursor-pointer"
-                    >
-                      Annulla
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={isWatchingSpot}
-                      className="min-h-[44px] flex-1 py-2.5 rounded-2xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 text-slate-950 font-black text-xs shadow-lg cursor-pointer"
-                    >
-                      {isWatchingSpot
-                        ? "Spot in corso..."
-                        : spotWatched
-                          ? "Pubblica Gratis Adesso"
-                          : "Guarda Spot & Pubblica Gratis"}
-                    </button>
-                  </div>
-                </form>
-              )}
-            </>
-          )}
-        </motion.div>
-      </div>
-
-      <RegisterShopModal
-        isOpen={isRegisterShopOpen}
-        onClose={() => setIsRegisterShopOpen(false)}
-        defaultCity={newCity}
-        onShopRegistered={(shop) => {
-          if (onShopRegistered) onShopRegistered(shop);
-          onClose();
-        }}
-      />
-
-      <AdPublishModal
-        isOpen={isAdPublishOpen}
-        onClose={() => setIsAdPublishOpen(false)}
-        defaultCity={newCity}
-        onPublishAd={() => {
-          onClose();
-        }}
-      />
-    </>
+          <button
+            type="submit"
+            disabled={isAdGatePlaying}
+            className="min-h-[46px] w-full py-3 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] disabled:opacity-50 text-black font-black text-sm cursor-pointer transition-colors"
+          >
+            {isAdGatePlaying ? "Verifica spot..." : "Pubblica Annuncio"}
+          </button>
+        </form>
+      </motion.div>
+    </div>
   );
 };
+
 export default CreateListingModal;

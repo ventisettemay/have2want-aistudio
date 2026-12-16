@@ -7,6 +7,8 @@ import {
   VERTICAL_GLOBE_LEVELS,
   clampHorizontalIndex,
   clampVerticalLevel,
+  wrapHorizontalIndex,
+  wrapVerticalLevel,
   getHorizontalPage,
   getVerticalLevelDef,
   resolveSatelliteToInvertedT,
@@ -161,5 +163,57 @@ describe('HAVE2WANT PLUS — Inverted-T (⊥) Navigation Architecture', () => {
     expect(mapSrc).not.toContain('id="main-app-footer"');
     expect(appSrc).not.toContain('id="unified-horizontal-scroll-bar"');
     expect(appSrc).not.toContain('id="btn-toggle-autoscroll"');
+  });
+
+  it('wraps horizontal pages (continuous pie 0..10) and vertical globe levels (continuous wheel 0..3)', () => {
+    expect(wrapHorizontalIndex(-1)).toBe(10);
+    expect(wrapHorizontalIndex(11)).toBe(0);
+    expect(wrapHorizontalIndex(5)).toBe(5);
+    expect(getHorizontalPage(-1).id).toBe('profilo');
+    expect(getHorizontalPage(11).id).toBe('soccorso');
+
+    expect(wrapVerticalLevel(-1)).toBe(3);
+    expect(wrapVerticalLevel(4)).toBe(0);
+    expect(getVerticalLevelDef(4 as any).id).toBe('HOME');
+  });
+
+  it('keeps continuous ring overlay without dead-end disabled flags and unifies VENDO/SCAMBIO/CERCO inside GlobalMarketplaceView', () => {
+    const pagesSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/have2want/InvertedTPages.tsx'),
+      'utf8'
+    );
+    const mapSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/have2want/MapView3DContainer.jsx'),
+      'utf8'
+    );
+    const marketSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/have2want/GlobalMarketplaceView.tsx'),
+      'utf8'
+    );
+    const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.jsx'), 'utf8');
+
+    expect(pagesSrc).toContain('wrapHorizontalIndex');
+    expect(pagesSrc).toContain('wrapVerticalLevel');
+    expect(pagesSrc).not.toContain('atStart = horizontalIndex <= 0');
+    expect(pagesSrc).not.toContain('atEnd = horizontalIndex >= HORIZONTAL_PAGES.length - 1');
+
+    expect(mapSrc).toContain('wrapHorizontalIndex');
+    expect(mapSrc).toContain('wrapVerticalLevel');
+    expect(mapSrc).toContain('setVertical(0)');
+
+    expect(marketSrc).toContain('ANNUNCI_P2P');
+    expect(marketSrc).toContain('ListingDetailModal');
+    expect(marketSrc).toContain('TerritorialAdBanner');
+
+    expect(pagesSrc).not.toContain('id="inverted-t-hud"');
+    expect(pagesSrc).not.toContain('isClassicMode');
+    expect(pagesSrc).toContain('id="inverted-t-vertical-rail"');
+
+    expect(appSrc).toContain('HOME');
+    expect(appSrc).not.toContain('HomeFeedView');
+    expect(appSrc).not.toContain('ClassicEssentialView');
+    expect(appSrc).not.toContain('DedicatedCategoryPage');
+    expect(appSrc).toContain('SCEGLI STATO');
+    expect(appSrc).toContain('w-full flex-1 min-h-0 relative overflow-hidden flex flex-col');
   });
 });

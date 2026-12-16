@@ -12,7 +12,6 @@ import {
 
 export default function AutoTutorPill({
   currentView = 'GLOBO',
-  isClassicMode = false,
   isDiscreetMode = true,
   activeFilter = null,
   selectedCountry = null,
@@ -74,16 +73,6 @@ export default function AutoTutorPill({
 
     setIsDismissedTemporarily(false);
 
-    if (isClassicMode) {
-      setCurrentTip({
-        tag: 'MODALITÀ CLASSICA',
-        icon: '👓',
-        title: 'Vista ad Alta Leggibilità',
-        text: 'Visualizza annunci e offerte con caratteri grandi e contrasto elevato. Premi 🌐 3D per tornare al Globo.',
-      });
-      return;
-    }
-
     if (activeFilter === 'TRASFERTE') {
       setCurrentTip({
         tag: 'TRASFERTE & CARPOOL',
@@ -141,12 +130,12 @@ export default function AutoTutorPill({
       title: 'Esplorazione Libera',
       text: 'Trascina per ruotare la Terra sull\'asse astronomico reale (23.44°). Tocca un paese per vedere le offerte locali.',
     });
-  }, [hasShownWelcome, currentView, isClassicMode, activeFilter, selectedCountry]);
+  }, [hasShownWelcome, currentView, activeFilter, selectedCountry]);
 
   // Se l'utente ha disattivato il tutor dalle impostazioni
   if (!isEnabled) {
     return (
-      <div className="fixed bottom-14 left-3 z-30 pointer-events-auto">
+      <div className="fixed bottom-4 left-3 z-30 pointer-events-auto">
         <button
           onClick={toggleEnabled}
           className="px-2.5 py-1.5 rounded-xl bg-black hover:bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-[#00ff66] text-[11px] font-bold flex items-center gap-1.5 shadow-xl transition-all"
@@ -166,7 +155,7 @@ export default function AutoTutorPill({
   // Versione minimizzata (icona non invasiva ma sempre presente ed evidente)
   if (isMinimized || currentView === 'URBANO_3D') {
     return (
-      <div className={`fixed ${currentView === 'URBANO_3D' ? 'bottom-24' : 'bottom-14'} left-3 z-20 pointer-events-auto animate-in fade-in zoom-in-95 duration-200`}>
+      <div className={`fixed ${currentView === 'URBANO_3D' ? 'bottom-16' : 'bottom-4'} left-3 z-20 pointer-events-auto animate-in fade-in zoom-in-95 duration-200`}>
         <button
           onClick={() => setIsMinimized(false)}
           className="px-2 py-1 rounded-xl bg-black/90 hover:bg-zinc-950 border border-zinc-800 text-white shadow-2xl flex items-center gap-1.5 cursor-pointer transition-transform active:scale-95 group"
@@ -183,7 +172,7 @@ export default function AutoTutorPill({
 
   // Versione estesa amichevole con messaggio e link alla guida completa
   return (
-    <div className="fixed bottom-14 left-3 sm:left-4 z-30 pointer-events-auto max-w-[calc(100vw-24px)] sm:max-w-md animate-in fade-in slide-in-from-bottom-2 duration-300">
+    <div className="fixed bottom-4 left-3 sm:left-4 z-30 pointer-events-auto max-w-[calc(100vw-24px)] sm:max-w-md animate-in fade-in slide-in-from-bottom-2 duration-300">
       <div className="px-3.5 py-2.5 rounded-xl bg-black border border-zinc-800 shadow-2xl flex items-start gap-2.5 text-white">
         <div className="mt-0.5 p-1.5 rounded-lg bg-zinc-950 text-[#00ff66] shrink-0 border border-zinc-900 flex items-center justify-center">
           <span className="text-base leading-none">{currentTip.icon}</span>

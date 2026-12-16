@@ -16,6 +16,7 @@ import {
   CountryEmergencyNumbers,
   getEmergencyServicesForCountry
 } from '@/lib/externalGatewayServices';
+import PageHeader from './PageHeader';
 
 interface WorldEmergencyModalProps {
   isOpen: boolean;
@@ -67,25 +68,13 @@ export default function WorldEmergencyModal({
             : 'w-full max-w-lg bg-slate-900 border border-red-500/30 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]'
         }
       >
-        {/* Header con selettore nazione */}
-        <div className="p-5 bg-gradient-to-r from-red-950/80 via-slate-900 to-slate-900 border-b border-red-500/20 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-red-500/20 border border-red-500/40 flex items-center justify-center text-red-400">
-              <PhoneCall className="w-5 h-5 animate-pulse" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-white flex items-center gap-2">
-                Numeri Utili & Emergenze
-              </h2>
-              <p className="text-xs text-slate-400">
-                Chiamata diretta nativa • Nessun dato salvato
-              </p>
-            </div>
-          </div>
+        {/* Header essenziale PageHeader */}
+        <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-2">
+          <PageHeader icon={<PhoneCall className="w-5 h-5 text-red-400" />} title="Numeri Utili & Emergenze" className="p-0" />
           {!embedded && onClose && (
             <button
               onClick={onClose}
-              className="w-8 h-8 rounded-full bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-full bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>

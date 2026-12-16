@@ -271,8 +271,8 @@ describe('Zero-Cost Client Services & 11 Confirmed Satellites Suite', () => {
     expect(appSrc).not.toContain('📜');
     expect(appSrc).not.toContain('btn-toggle-autoscroll');
     expect(appSrc).not.toContain('unified-horizontal-scroll-bar');
-    expect(appSrc).toContain('btn-app-tools-menu');
     expect(appSrc).toContain('invertedTNavigation');
+    expect(appSrc).not.toContain('HomeFeedView');
 
     const hubSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/have2want/OrbitalSatellitesHub.tsx'),
@@ -281,8 +281,12 @@ describe('Zero-Cost Client Services & 11 Confirmed Satellites Suite', () => {
     expect(hubSrc).toContain('FLOTTA 11 SATELLITI');
     expect(hubSrc).not.toContain('btn-orbital-radar-proximity');
 
-    const homeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/HomeFeedView.tsx'), 'utf8');
-    expect(homeSrc).not.toContain('sectionsBarRef');
-    expect(homeSrc).not.toContain('setIsSectionsHovered');
+    const marketSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/have2want/GlobalMarketplaceView.tsx'),
+      'utf8'
+    );
+    expect(marketSrc).toContain('ANNUNCI_P2P');
+    expect(marketSrc).toContain('ListingDetailModal');
+    expect(marketSrc).toContain('TerritorialAdBanner');
   });
 });

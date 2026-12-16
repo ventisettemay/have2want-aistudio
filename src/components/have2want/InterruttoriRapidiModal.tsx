@@ -23,8 +23,6 @@ export interface InterruttoriRapidiModalProps {
   isOpen: boolean;
   onClose: () => void;
   // Stati degli interruttori
-  isClassicMode: boolean;
-  onToggleClassicMode: () => void;
   isDiscreetMode: boolean;
   onToggleDiscreetMode: () => void;
   isAutoTutorActive?: boolean;
@@ -43,8 +41,6 @@ export interface InterruttoriRapidiModalProps {
 export default function InterruttoriRapidiModal({
   isOpen,
   onClose,
-  isClassicMode,
-  onToggleClassicMode,
   isDiscreetMode,
   onToggleDiscreetMode,
   isAutoTutorActive = true,
@@ -104,32 +100,6 @@ export default function InterruttoriRapidiModal({
               Interruttori di Visualizzazione & Privacy
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {/* Interruttore 1: Vista 3D vs Classica */}
-              <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 flex items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-                    <Globe className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Visuale 3D / Classica</span>
-                  </div>
-                  <p className="text-[10px] text-zinc-400">
-                    {isClassicMode ? 'Modalità Classica 2D' : 'Globo 3D Immersivo'}
-                  </p>
-                </div>
-                <button
-                  id="switch-classic-mode"
-                  onClick={onToggleClassicMode}
-                  className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer ${
-                    isClassicMode ? 'bg-emerald-500' : 'bg-zinc-800'
-                  }`}
-                  title="Cambia visuale tra 3D e Classica"
-                >
-                  <div
-                    className={`w-5 h-5 rounded-full bg-white transition-transform transform absolute top-0.5 ${
-                      isClassicMode ? 'translate-x-6 bg-black' : 'translate-x-0.5'
-                    }`}
-                  />
-                </button>
-              </div>
 
               {/* Interruttore 2: Modalità Discreta Privacy */}
               <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 flex items-center justify-between gap-3">

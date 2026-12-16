@@ -3,6 +3,7 @@ import { useH2W } from '../../lib/h2wContext';
 import PiChatUnifiedHub from './PiChatUnifiedHub';
 import MarketplaceOrderModal, { MarketplaceOrderTarget } from './MarketplaceOrderModal';
 import DisappearingAdBanner from './DisappearingAdBanner';
+import PageHeader from './PageHeader';
 import { toast } from 'sonner';
 import { X, Sprout, Navigation, Plus, Video, MessageCircle, MapPin, ShoppingBag, ChevronDown, ChevronUp } from 'lucide-react';
 
@@ -148,28 +149,11 @@ export default function VetrinaKmZero({
             : 'relative w-full max-w-4xl max-h-[92vh] rounded-2xl bg-zinc-950 border-0 shadow-2xl flex flex-col text-white overflow-hidden'
         }
       >
-        {/* Header */}
-        <div className="flex items-center justify-between p-4 sm:p-5 bg-zinc-950 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-950/80 text-emerald-400 flex items-center justify-center">
-              <Sprout className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-black text-white">
-                  FILIERA AGRICOLA LOCALE (KM 0)
-                </h2>
-                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-950 text-emerald-400">
-                  SENTINEL-2
-                </span>
-              </div>
-              <p className="text-xs text-zinc-400">
-                Vendita diretta dal produttore locale in Pi Coin (π)
-              </p>
-            </div>
-          </div>
+        {/* Header essenziale PageHeader */}
+        <div className="flex items-center justify-between px-4 py-3 bg-zinc-950 shrink-0 border-b border-zinc-900">
+          <PageHeader icon={<Sprout className="w-5 h-5" />} title="Filiera Agricola Locale (Km 0)" className="p-0" />
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {

@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { getLocalTimeString } from '@/lib/worldAtlas';
 import { getRealtimeWeather, getRealtimeMarineWeather, getRainViewerRadarData } from '@/lib/weatherService';
+import PageHeader from './PageHeader';
 
 export default function LiveWeatherModal({
   isOpen,
@@ -138,7 +139,7 @@ export default function LiveWeatherModal({
     description: 'Sincronizzazione parametri meteorologici...',
   };
 
-  const localTime = getLocalTimeString(targetPlace?.timezone || 'Europe/Rome');
+  const localTime = getLocalTimeString(targetPlace?.timezone || 'UTC');
 
   return (
     <div
@@ -156,30 +157,20 @@ export default function LiveWeatherModal({
         }
       >
         
-        {/* Header Modale Meteo */}
-        <div className="flex items-start justify-between border-b border-zinc-800/80 pb-3">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-2xl shadow-inner shadow-sky-500/20">
-              {cond.icon || '🌦️'}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-black tracking-widest uppercase text-sky-400">TELEMETRIA METEOROLOGICA MONDIALE</span>
-                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-[#00ff66] border border-emerald-500/30">REALE</span>
-              </div>
-              <h3 className="text-xl font-black text-white flex items-center gap-2">
-                <span>{targetPlace?.name}</span>
-                <span className="text-xs font-normal text-zinc-400">({targetPlace?.countryName})</span>
-              </h3>
-            </div>
-          </div>
+        {/* Header essenziale PageHeader */}
+        <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3 gap-2">
+          <PageHeader
+            icon={<CloudSun className="w-5 h-5 text-sky-400" />}
+            title={`${targetPlace?.name || 'Meteo'}${targetPlace?.countryName ? ` · ${targetPlace.countryName}` : ''}`}
+            className="p-0"
+          />
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {onOpenCountrySelector && (
               <button
                 type="button"
                 onClick={onOpenCountrySelector}
-                className="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/40 text-xs font-black cursor-pointer transition-colors"
+                className="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-xs font-black cursor-pointer transition-colors"
                 title="Scegli Paese o Città per il Meteo"
               >
                 Cambia Zona
@@ -189,14 +180,14 @@ export default function LiveWeatherModal({
               onClick={loadLiveWeather}
               disabled={isLoading}
               title="Aggiorna dati meteo"
-              className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-800 cursor-pointer transition-colors"
+              className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white cursor-pointer transition-colors"
             >
               <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-sky-400' : ''}`} />
             </button>
             {!embedded && onClose && (
               <button
                 onClick={onClose}
-                className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-800 cursor-pointer transition-colors"
+                className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>

@@ -55,7 +55,7 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
 }) => {
   const { login } = useAuth();
   const [activeTab, setActiveTab] = useState<ShieldTab>("intro");
-  const [selectedCountryCode, setSelectedCountryCode] = useState<string>("IT");
+  const [selectedCountryCode, setSelectedCountryCode] = useState<string>("GLOBAL");
   const [showCertificate, setShowCertificate] = useState(false);
 
   // Le 5 Spunte di Responsabilità e Conformità

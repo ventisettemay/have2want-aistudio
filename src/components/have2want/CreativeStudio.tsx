@@ -1,13 +1,4 @@
-// Creative Studio — Editor banner e creatività HTML5 Canvas (Punto 1).
-// Esportazione PNG/JPEG/WebP via canvas.toDataURL e html2canvas per cattura anteprima.
-// Salvataggio progetti e libreria media sulle rotte reali /api/ads/creative/*.
-// Nessuna nuova dipendenza (html2canvas già presente in package.json).
-import React, {
-  useState,
-  useEffect,
-  useRef,
-  useCallback,
-} from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '@/lib/AuthContext';
 import { toast } from 'sonner';
 import {
@@ -15,12 +6,11 @@ import {
   Download,
   Save,
   Image as ImageIcon,
-  Palette,
-  Layout,
-  Filter,
+  Sparkles,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { resolveApiUrl } from '@/lib/apiConfig';
-import html2canvas from 'html2canvas';
 
 export type CreativeFormat = '300x250' | '728x90' | '320x50' | '1080x1080' | '1200x628' | 'custom';
 
@@ -33,55 +23,78 @@ const FORMAT_DIMENSIONS: Record<CreativeFormat, { w: number; h: number }> = {
   custom: { w: 300, h: 250 },
 };
 
-const TEMPLATES: Array<{ id: string; label: string; bg: string; color: string; accent: string }> = [
-  { id: 'modern', label: 'Moderno', bg: '#0f172a', color: '#ffffff', accent: '#22d3ee' },
-  { id: 'amber', label: 'Ambra Pi', bg: '#451a03', color: '#fef3c7', accent: '#f59e0b' },
-  { id: 'emerald', label: 'Smeraldo', bg: '#022c22', color: '#d1fae5', accent: '#10b981' },
-  { id: 'violet', label: 'Violetto', bg: '#2e1065', color: '#f3e8ff', accent: '#a855f7' },
+const TEMPLATES = [
+  { id: 'emerald_pulse', label: 'Pulse Verde', bg: '#052e16', color: '#ffffff', accent: '#00ff66' },
+  { id: 'dark_minimal', label: 'Dark Minimal', bg: '#09090b', color: '#f4f4f5', accent: '#00ff66' },
+  { id: 'gold_verified', label: 'Oro Pi', bg: '#1c1917', color: '#fef3c7', accent: '#facc15' },
+  { id: 'neon_promo', label: 'Notte Slate', bg: '#0f172a', color: '#ffffff', accent: '#38bdf8' },
 ];
 
 interface CreativeStudioProps {
-  isOpen: boolean;
-  onClose: () => void;
+  isOpen?: boolean;
+  onClose?: () => void;
   onExport?: (result: { format: string; width: number; height: number; dataUrl: string; mimeType: string }) => void;
   currentUserId?: string;
+  currentCity?: string;
+  currentBusinessName?: string;
   embedded?: boolean;
 }
 
 export const CreativeStudio: React.FC<CreativeStudioProps> = ({
-  isOpen,
-  onClose,
+  isOpen = false,
+  onClose = () => {},
   onExport,
   currentUserId,
+  currentCity = '',
+  currentBusinessName = '',
   embedded = false,
 }) => {
   const { user } = useAuth();
+  const [aiPrompt, setAiPrompt] = useState<string>('');
+  const [isAiLoading, setIsAiLoading] = useState<boolean>(false);
+  const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
+
   const [format, setFormat] = useState<CreativeFormat>('300x250');
   const [customWidth, setCustomWidth] = useState<number>(300);
   const [customHeight, setCustomHeight] = useState<number>(250);
-  const [template, setTemplate] = useState<CreativeFormat | null>(null);
-  const [title, setTitle] = useState<string>('Offerta speciale');
-  const [subtitle, setSubtitle] = useState<string>('Scopri di più');
-  const [cta, setCta] = useState<string>('Vai all\'offerta');
-  const [bgColor, setBgColor] = useState<string>('#0f172a');
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('emerald_pulse');
+
+  const [title, setTitle] = useState<string>(() => currentBusinessName || 'Offerta Locale');
+  const [subtitle, setSubtitle] = useState<string>(() => (currentCity ? `Attivo a ${currentCity}` : 'Pagamento in Pi Coin'));
+  const [cta, setCta] = useState<string>('Scopri ora');
+
+  const [bgColor, setBgColor] = useState<string>('#052e16');
   const [textColor, setTextColor] = useState<string>('#ffffff');
-  const [accentColor, setAccentColor] = useState<string>('#22d3ee');
-  const [fontSizeTitle, setFontSizeTitle] = useState<number>(32);
-  const [fontSizeSubtitle, setFontSizeSubtitle] = useState<number>(18);
+  const [accentColor, setAccentColor] = useState<string>('#00ff66');
+  const [fontSizeTitle, setFontSizeTitle] = useState<number>(30);
+  const [fontSizeSubtitle, setFontSizeSubtitle] = useState<number>(16);
   const [filterType, setFilterType] = useState<'none' | 'grayscale' | 'sepia' | 'invert' | 'blur' | 'brightness' | 'contrast'>('none');
   const [bgImage, setBgImage] = useState<string | null>(null);
-  const [bgImageFile, setBgImageFile] = useState<File | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [mediaItems, setMediaItems] = useState<Array<{ id: string; fileUrl: string; fileName: string }>>([]);
+  const [projectName, setProjectName] = useState<string>('Creatività H2W');
+
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const previewRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
-  const [projectName, setProjectName] = useState<string>('Progetto creativo');
-  const [projects, setProjects] = useState<Array<{ id: string; name: string; updatedAt: number }>>([]);
 
   const dimensions = format === 'custom' ? { w: customWidth, h: customHeight } : FORMAT_DIMENSIONS[format];
+
+  // Auto-prefill da dati posizione / attività utente
+  useEffect(() => {
+    if (!isOpen && !embedded) return;
+    const savedBiz = typeof localStorage !== 'undefined' ? localStorage.getItem('h2w_saved_business_name') || '' : '';
+    const savedCity = typeof localStorage !== 'undefined' ? localStorage.getItem('h2w_saved_user_city') || '' : '';
+    const resolvedBiz = currentBusinessName || savedBiz;
+    const resolvedCity = currentCity || savedCity;
+    if (resolvedBiz && title === 'Offerta Locale') {
+      setTitle(resolvedBiz);
+    }
+    if (resolvedCity && subtitle === 'Pagamento in Pi Coin') {
+      setSubtitle(`Disponibile a ${resolvedCity}`);
+    }
+  }, [isOpen, embedded, currentBusinessName, currentCity]);
 
   const getAuthHeaders = useCallback((): Record<string, string> => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -90,70 +103,21 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
       u?.accessToken ||
       u?.idToken ||
       u?.token ||
-      (typeof localStorage !== 'undefined' ? localStorage.getItem('access_token') || localStorage.getItem('pi_access_token') : null);
+      (typeof localStorage !== 'undefined'
+        ? localStorage.getItem('access_token') || localStorage.getItem('pi_access_token')
+        : null);
     if (token) headers.Authorization = `Bearer ${token}`;
     return headers;
   }, [user]);
 
-  // Applica template selezionato
-  useEffect(() => {
-    if (template && TEMPLATES.find((t) => t.id === template)) {
-      const t = TEMPLATES.find((t) => t.id === template)!;
-      setBgColor(t.bg);
-      setTextColor(t.color);
-      setAccentColor(t.accent);
-    }
-  }, [template]);
-
-  // Disegna sul canvas
-  const draw = useCallback(() => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-    canvas.width = dimensions.w;
-    canvas.height = dimensions.h;
-
-    // Sfondo
-    ctx.fillStyle = bgColor;
-    ctx.fillRect(0, 0, dimensions.w, dimensions.h);
-
-    // Immagine di sfondo (se presente)
-    if (imgRef.current && bgImage) {
-      ctx.save();
-      ctx.filter = filterType === 'none' ? '' : filterType;
-      ctx.drawImage(imgRef.current, 0, 0, dimensions.w, dimensions.h);
-      if (filterType !== 'none') {
-        // Filtri pixel per brightness/contrast non coperti da CSS filter
-        applyPixelFilter(ctx, 0, 0, dimensions.w, dimensions.h);
-      }
-      ctx.restore();
-    }
-
-    // Titolo
-    ctx.fillStyle = textColor;
-    ctx.font = `bold ${fontSizeTitle}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(title, dimensions.w / 2, dimensions.h * 0.38);
-
-    // Sottotitolo
-    ctx.font = `${fontSizeSubtitle}px sans-serif`;
-    ctx.fillStyle = textColor;
-    ctx.fillText(subtitle, dimensions.w / 2, dimensions.h * 0.56);
-
-    // CTA (bottone)
-    const ctaW = Math.min(dimensions.w * 0.6, 220);
-    const ctaH = Math.max(dimensions.h * 0.14, 34);
-    const ctaX = (dimensions.w - ctaW) / 2;
-    const ctaY = dimensions.h * 0.72;
-    ctx.fillStyle = accentColor;
-    ctx.fillRect(ctaX, ctaY, ctaW, ctaH);
-    ctx.fillStyle = '#000000';
-    ctx.font = `bold ${Math.max(14, fontSizeSubtitle * 0.9)}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(cta, dimensions.w / 2, ctaY + ctaH / 2);
-  }, [dimensions, bgColor, textColor, accentColor, title, subtitle, cta, fontSizeTitle, fontSizeSubtitle, filterType, bgImage, template]);
+  const applyTemplate = (tplId: string) => {
+    const found = TEMPLATES.find((t) => t.id === tplId);
+    if (!found) return;
+    setSelectedTemplateId(found.id);
+    setBgColor(found.bg);
+    setTextColor(found.color);
+    setAccentColor(found.accent);
+  };
 
   const applyPixelFilter = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) => {
     const id = ctx.getImageData(x, y, w, h);
@@ -178,19 +142,96 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
     ctx.putImageData(id, x, y);
   };
 
+  const draw = useCallback(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    canvas.width = dimensions.w;
+    canvas.height = dimensions.h;
+
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(0, 0, dimensions.w, dimensions.h);
+
+    if (imgRef.current && bgImage) {
+      ctx.save();
+      ctx.filter = filterType === 'none' ? '' : filterType;
+      ctx.drawImage(imgRef.current, 0, 0, dimensions.w, dimensions.h);
+      if (filterType === 'brightness' || filterType === 'contrast') {
+        applyPixelFilter(ctx, 0, 0, dimensions.w, dimensions.h);
+      }
+      ctx.restore();
+    }
+
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = Math.max(2, Math.round(dimensions.w * 0.008));
+    ctx.strokeRect(4, 4, dimensions.w - 8, dimensions.h - 8);
+
+    ctx.fillStyle = textColor;
+    ctx.font = `bold ${fontSizeTitle}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(title.slice(0, 36), dimensions.w / 2, dimensions.h * 0.36);
+
+    ctx.font = `${fontSizeSubtitle}px sans-serif`;
+    ctx.fillStyle = textColor;
+    ctx.globalAlpha = 0.85;
+    ctx.fillText(subtitle.slice(0, 46), dimensions.w / 2, dimensions.h * 0.54);
+    ctx.globalAlpha = 1;
+
+    const ctaW = Math.min(dimensions.w * 0.58, 210);
+    const ctaH = Math.max(dimensions.h * 0.14, 32);
+    const ctaX = (dimensions.w - ctaW) / 2;
+    const ctaY = dimensions.h * 0.71;
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(ctaX, ctaY, ctaW, ctaH);
+    ctx.fillStyle = '#000000';
+    ctx.font = `bold ${Math.max(13, Math.round(fontSizeSubtitle * 0.9))}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(cta.slice(0, 22), dimensions.w / 2, ctaY + ctaH / 2);
+  }, [dimensions, bgColor, textColor, accentColor, title, subtitle, cta, fontSizeTitle, fontSizeSubtitle, filterType, bgImage]);
+
   useEffect(() => {
     draw();
   }, [draw]);
 
-  // Carica immagine di sfondo
+  const handleGenerateAi = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const promptText = aiPrompt.trim();
+    if (!promptText || isAiLoading) return;
+
+    setIsAiLoading(true);
+    try {
+      const res = await fetch(resolveApiUrl('/api/ai/assist'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetSection: 'CREATIVE',
+          textPrompt: promptText,
+          context: { city: currentCity, businessName: currentBusinessName },
+        }),
+      });
+      const data = await res.json();
+      if (data?.success && data.suggestion) {
+        const s = data.suggestion;
+        if (s.title) setTitle(s.title);
+        if (s.subtitle || s.description) setSubtitle(s.subtitle || s.description);
+        if (s.cta) setCta(s.cta);
+        if (s.templateId) applyTemplate(s.templateId);
+        toast.success('Proposta grafica pronta!');
+      } else {
+        toast.error(data?.error || 'Impossibile generare proposta');
+      }
+    } catch {
+      toast.error('Errore connessione AI');
+    } finally {
+      setIsAiLoading(false);
+    }
+  };
+
   const handleBgImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      toast.error('Seleziona un file immagine valido');
-      return;
-    }
-    setBgImageFile(file);
+    if (!file || !file.type.startsWith('image/')) return;
     const url = URL.createObjectURL(file);
     setBgImage(url);
     const img = new Image();
@@ -202,7 +243,28 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
     img.src = url;
   };
 
-  // Esportazione
+  const saveProjectToBackend = async (dataUrl: string, mimeType: string) => {
+    try {
+      await fetch(resolveApiUrl('/api/ads/creative/projects'), {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          name: projectName || title || 'Creatività H2W',
+          type: 'banner',
+          canvasState: { format, dimensions, title, subtitle, cta, bgColor, textColor, accentColor },
+          width: dimensions.w,
+          height: dimensions.h,
+          format,
+          status: 'exported',
+          exportedUrl: dataUrl,
+          mimeType,
+        }),
+      });
+    } catch {
+      // ignore offline
+    }
+  };
+
   const handleExport = async (mimeType: 'image/png' | 'image/jpeg' | 'image/webp') => {
     if (!canvasRef.current) return;
     setIsExporting(true);
@@ -219,151 +281,40 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
       if (onExport) {
         onExport({ format, width: dimensions.w, height: dimensions.h, dataUrl, mimeType });
       }
-
-      // Salva progetto esportato sul backend
       await saveProjectToBackend(dataUrl, mimeType);
-      toast.success('Creatività esportata e progetto salvato');
+      toast.success('Creatività pronta');
     } catch (err: any) {
-      toast.error('Errore esportazione: ' + (err?.message || 'sconosciuto'));
+      toast.error('Errore esportazione: ' + (err?.message || ''));
     } finally {
       setIsExporting(false);
     }
   };
 
-  const saveProjectToBackend = async (dataUrl: string, mimeType: string) => {
-    const uid = currentUserId || (user as any)?.id || 'local_user';
-    try {
-      const res = await fetch(resolveApiUrl('/api/ads/creative/projects'), {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({
-          name: projectName || 'Progetto creativo',
-          type: format === 'custom' ? 'banner' : 'banner',
-          canvasState: {
-            format,
-            dimensions,
-            title,
-            subtitle,
-            cta,
-            bgColor,
-            textColor,
-            accentColor,
-            fontSizeTitle,
-            fontSizeSubtitle,
-            filterType,
-            bgImage,
-            template,
-          },
-          width: dimensions.w,
-          height: dimensions.h,
-          format,
-          status: 'exported',
-          exportedUrl: dataUrl,
-          mimeType,
-        }),
-      });
-      if (!res.ok) {
-        // 401 = autenticazione non configurata sul frontend, non blocca l'esportazione locale
-        if (res.status === 401) {
-          toast.info('Esportazione completata (salva su backend richiede autenticazione)');
-        } else {
-          toast.info('Progetto esportato localmente; salvataggio backend non riuscito');
-        }
-        return;
-      }
-    } catch {
-      // Ignora errori di rete in sviluppo
-    }
-  };
-
   const handleSaveProject = async () => {
-    const uid = currentUserId || (user as any)?.id || 'local_user';
     setIsSaving(true);
     try {
       const res = await fetch(resolveApiUrl('/api/ads/creative/projects'), {
         method: 'POST',
         headers: getAuthHeaders(),
         body: JSON.stringify({
-          name: projectName || 'Progetto creativo',
+          name: projectName || title || 'Creatività H2W',
           type: 'banner',
-          canvasState: {
-            format,
-            dimensions,
-            title,
-            subtitle,
-            cta,
-            bgColor,
-            textColor,
-            accentColor,
-            fontSizeTitle,
-            fontSizeSubtitle,
-            filterType,
-            bgImage,
-            template,
-          },
+          canvasState: { format, dimensions, title, subtitle, cta, bgColor, textColor, accentColor },
           width: dimensions.w,
           height: dimensions.h,
           format,
           status: 'draft',
         }),
       });
-      if (res.ok) {
-        toast.success('Progetto salvato');
-        loadProjects();
-      } else if (res.status === 401) {
-        toast.info('Progetto pronto (salvataggio backend richiede autenticazione)');
-      } else {
-        toast.error('Salvataggio progetto fallito');
-      }
+      if (res.ok) toast.success('Bozza salvata');
+      else toast.info('Bozza pronta in locale');
     } catch {
-      toast.error('Errore salvataggio progetto');
+      toast.info('Bozza pronta in locale');
     } finally {
       setIsSaving(false);
     }
   };
 
-  const loadProjects = async () => {
-    const uid = currentUserId || (user as any)?.id || 'local_user';
-    try {
-      const res = await fetch(resolveApiUrl(`/api/ads/creative/projects?advertiserId=${uid}`), {
-        headers: getAuthHeaders(),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setProjects(data.projects || []);
-      }
-    } catch {
-      // ignora
-    }
-  };
-
-  useEffect(() => {
-    loadProjects();
-  }, [currentUserId, user]);
-
-  const handleLoadProject = (p: { id: string; name: string; canvasState: Record<string, unknown>; width: number; height: number; format: string }) => {
-    setProjectName(p.name);
-    setFormat((p.format as CreativeFormat) || '300x250');
-    setCustomWidth(p.width);
-    setCustomHeight(p.height);
-    const st = p.canvasState as any;
-    if (st) {
-      setTitle(st.title || title);
-      setSubtitle(st.subtitle || subtitle);
-      setCta(st.cta || cta);
-      setBgColor(st.bgColor || bgColor);
-      setTextColor(st.textColor || textColor);
-      setAccentColor(st.accentColor || accentColor);
-      setFontSizeTitle(st.fontSizeTitle || fontSizeTitle);
-      setFontSizeSubtitle(st.fontSizeSubtitle || fontSizeSubtitle);
-      setFilterType(st.filterType || filterType);
-      setBgImage(st.bgImage || null);
-      setTemplate(st.template || null);
-    }
-    setMediaOpen(false);
-  };
-
-  // Caricamento media (libreria personale)
   const loadMedia = async () => {
     const uid = currentUserId || (user as any)?.id || 'local_user';
     try {
@@ -375,13 +326,13 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
         setMediaItems((data.media || []).map((m: any) => ({ id: m.id, fileUrl: m.fileUrl, fileName: m.fileName })));
       }
     } catch {
-      // ignora
+      // ignore
     }
   };
 
   useEffect(() => {
-    loadMedia();
-  }, [currentUserId, user]);
+    if (isOpen || embedded) loadMedia();
+  }, [isOpen, embedded, currentUserId, user]);
 
   const handleUseMedia = (item: { fileUrl: string; fileName: string }) => {
     setBgImage(item.fileUrl);
@@ -394,307 +345,331 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
     setMediaOpen(false);
   };
 
-  const showCustom = format === 'custom';
-
   if (!isOpen && !embedded) return null;
 
   return (
     <div
       className={
         embedded
-          ? 'w-full flex items-start justify-center p-2 sm:p-4 bg-transparent'
-          : 'fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-sm'
+          ? 'w-full h-full flex items-start justify-center p-2 sm:p-4 bg-zinc-950 overflow-y-auto'
+          : 'fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-sm'
       }
     >
       <div
         className={
           embedded
-            ? 'relative w-full max-w-5xl bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-sm'
-            : 'relative w-full max-w-5xl max-h-[95vh] bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-sm'
+            ? 'relative w-full max-w-5xl bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-sm text-white'
+            : 'relative w-full max-w-5xl max-h-[95vh] bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-sm text-white'
         }
       >
-        <div className="px-4 py-3 bg-zinc-900 border-b border-zinc-800 flex items-center justify-between">
+        <div className="px-4 py-3 bg-zinc-900/90 border-b border-zinc-800 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
-            <ImageIcon className="w-5 h-5 text-amber-400" />
-            <h3 className="font-black text-white text-sm uppercase tracking-wider">Creative Studio</h3>
+            <ImageIcon className="w-4 h-4 text-[#00ff66]" />
+            <h3 className="font-black text-white text-sm tracking-tight">Creative Studio</h3>
           </div>
           {!embedded && (
-            <div className="flex items-center gap-2">
-              <button
-                onClick={onClose}
-                className="p-1.5 rounded-lg bg-zinc-950 text-zinc-400 hover:text-white border border-zinc-800 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Chiudi Creative Studio"
+              className="p-1.5 rounded-lg bg-zinc-950 text-zinc-400 hover:text-white border border-zinc-800 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
           )}
         </div>
 
-        <div className="flex-1 overflow-hidden flex">
-          {/* Sidebar controlli */}
-          <div className="w-80 border-r border-zinc-800 bg-zinc-900/60 overflow-y-auto p-4 shrink-0">
-            <div className="space-y-4">
-              <div>
-                <label className="text-[10px] text-zinc-400 uppercase font-bold mb-2 block">Nome progetto</label>
+        <div className="flex-1 overflow-y-auto md:overflow-hidden flex flex-col md:flex-row">
+          {/* Sidebar Controlli Essenziali */}
+          <div className="w-full md:w-80 border-b md:border-b-0 md:border-r border-zinc-800 bg-zinc-900/50 md:overflow-y-auto p-4 shrink-0 space-y-4">
+            {/* Prompt AI */}
+            <form onSubmit={handleGenerateAi} className="space-y-2">
+              <label className="text-[11px] text-zinc-300 font-bold block">
+                Cosa vuoi pubblicizzare?
+              </label>
+              <div className="flex gap-1.5">
                 <input
-                  value={projectName}
-                  onChange={(e) => setProjectName(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-white text-xs focus:border-amber-400 focus:outline-none"
+                  value={aiPrompt}
+                  onChange={(e) => setAiPrompt(e.target.value)}
+                  placeholder="Es. Pizzeria -20% pagando in Pi..."
+                  className="flex-1 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-white text-xs focus:border-[#00ff66] focus:outline-none"
                 />
+                <button
+                  type="submit"
+                  disabled={isAiLoading || !aiPrompt.trim()}
+                  className="px-3 py-2 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] disabled:opacity-50 text-black font-black text-xs flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{isAiLoading ? '...' : 'AI'}</span>
+                </button>
               </div>
+            </form>
 
-              <div>
-                <label className="text-[10px] text-zinc-400 uppercase font-bold mb-2 block">Template</label>
-                <div className="flex gap-2">
-                  {TEMPLATES.map((t) => (
+            {/* Griglia anteprime grafiche pronte */}
+            <div>
+              <label className="text-[11px] text-zinc-400 font-bold mb-2 block">
+                Anteprime grafiche pronte
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {TEMPLATES.map((tpl) => {
+                  const isActive = selectedTemplateId === tpl.id;
+                  return (
                     <button
-                      key={t.id}
-                      onClick={() => setTemplate(t.id as CreativeFormat)}
-                      className={`w-10 h-10 rounded-lg border flex items-center justify-center cursor-pointer transition-all ${template === t.id ? 'ring-2 ring-amber-400' : 'bg-zinc-950 border-zinc-800 hover:border-zinc-600'}`}
-                      style={{ backgroundColor: t.bg, color: t.color }}
-                      title={t.label}
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => applyTemplate(tpl.id)}
+                      style={{ backgroundColor: tpl.bg, color: tpl.color }}
+                      className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between min-h-[70px] ${
+                        isActive ? 'border-[#00ff66] ring-1 ring-[#00ff66]' : 'border-zinc-800 hover:border-zinc-600'
+                      }`}
                     >
-                      <div className="w-4 h-4 rounded bg-black/40 flex items-center justify-center">
-                        <span className="text-[10px] font-black">{t.label.charAt(0)}</span>
-                      </div>
+                      <span className="text-[10px] font-black truncate block">{title || tpl.label}</span>
+                      <span
+                        style={{ backgroundColor: tpl.accent }}
+                        className="mt-2 inline-block self-start px-2 py-0.5 rounded text-[9px] font-black text-black truncate max-w-full"
+                      >
+                        {cta || 'Scopri'}
+                      </span>
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
+            </div>
 
-              <div>
-                <label className="text-[10px] text-zinc-400 uppercase font-bold mb-2 block">Formato</label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {['300x250', '728x90', '320x50', '1080x1080', '1200x628'].map((f) => (
-                    <button
-                      key={f}
-                      onClick={() => setFormat(f as CreativeFormat)}
-                      className={`px-2 py-1.5 rounded text-[10px] font-bold transition-all ${format === f ? 'bg-amber-500/20 text-amber-400 border border-amber-500/50' : 'bg-zinc-950 text-zinc-400 border border-zinc-700 hover:border-zinc-600'}`}
-                    >
-                      {f}
-                    </button>
-                  ))}
+            {/* Solo Formato, Titolo e CTA */}
+            <div>
+              <label className="text-[11px] text-zinc-400 font-bold mb-1.5 block">Formato</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['300x250', '1080x1080', '728x90', '320x50', '1200x628', 'custom'] as CreativeFormat[]).map((f) => (
                   <button
-                    onClick={() => setFormat('custom')}
-                    className={`px-2 py-1.5 rounded text-[10px] font-bold transition-all ${format === 'custom' ? 'bg-amber-500/20 text-amber-400 border border-amber-500/50' : 'bg-zinc-950 text-zinc-400 border border-zinc-700 hover:border-zinc-600'}`}
+                    key={f}
+                    type="button"
+                    onClick={() => setFormat(f)}
+                    className={`px-2 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer border ${
+                      format === f
+                        ? 'bg-[#00ff66]/15 text-[#00ff66] border-[#00ff66]/60'
+                        : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-white'
+                    }`}
                   >
-                    Custom
+                    {f === 'custom' ? 'Custom' : f}
                   </button>
-                </div>
-                {showCustom && (
-                  <div className="grid grid-cols-2 gap-1.5 mt-2">
-                    <input
-                      type="number"
-                      value={customWidth}
-                      onChange={(e) => setCustomWidth(Math.max(50, Number(e.target.value) || 50))}
-                      className="px-2 py-1.5 rounded bg-zinc-950 border border-zinc-700 text-white text-xs focus:border-amber-400 focus:outline-none"
-                      placeholder="Larghezza"
-                    />
-                    <input
-                      type="number"
-                      value={customHeight}
-                      onChange={(e) => setCustomHeight(Math.max(50, Number(e.target.value) || 50))}
-                      className="px-2 py-1.5 rounded bg-zinc-950 border border-zinc-700 text-white text-xs focus:border-amber-400 focus:outline-none"
-                      placeholder="Altezza"
-                    />
-                  </div>
-                )}
+                ))}
               </div>
+            </div>
 
+            <div className="space-y-2.5">
               <div>
-                <label className="text-[10px] text-zinc-400 uppercase font-bold mb-2 block">Testo / Titolo / CTA</label>
+                <label className="text-[11px] text-zinc-400 font-bold mb-1 block">Titolo</label>
                 <input
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-white text-xs focus:border-amber-400 focus:outline-none"
-                  placeholder="Titolo"
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-white text-xs focus:border-[#00ff66] focus:outline-none"
+                  placeholder="Titolo annuncio"
                 />
-                <input
-                  value={subtitle}
-                  onChange={(e) => setSubtitle(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-white text-xs mt-1.5 focus:border-amber-400 focus:outline-none"
-                  placeholder="Sottotitolo"
-                />
+              </div>
+              <div>
+                <label className="text-[11px] text-zinc-400 font-bold mb-1 block">CTA (Pulsante)</label>
                 <input
                   value={cta}
                   onChange={(e) => setCta(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-white text-xs mt-1.5 focus:border-amber-400 focus:outline-none"
-                  placeholder="Call to action"
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-white text-xs focus:border-[#00ff66] focus:outline-none"
+                  placeholder="Es. Ordina ora"
                 />
-              </div>
-
-              <div>
-                <label className="text-[10px] text-zinc-400 uppercase font-bold mb-2 block">Colori</label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  <div>
-                    <label className="text-[9px] text-zinc-500 block mb-1">Sfondo</label>
-                    <input
-                      type="color"
-                      value={bgColor}
-                      onChange={(e) => setBgColor(e.target.value)}
-                      className="w-full h-7 cursor-pointer border-0 bg-transparent"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[9px] text-zinc-500 block mb-1">Testo</label>
-                    <input
-                      type="color"
-                      value={textColor}
-                      onChange={(e) => setTextColor(e.target.value)}
-                      className="w-full h-7 cursor-pointer border-0 bg-transparent"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[9px] text-zinc-500 block mb-1">Accento</label>
-                    <input
-                      type="color"
-                      value={accentColor}
-                      onChange={(e) => setAccentColor(e.target.value)}
-                      className="w-full h-7 cursor-pointer border-0 bg-transparent"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <label className="text-[10px] text-zinc-400 uppercase font-bold mb-2 block">Immagine sfondo</label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleBgImageChange}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-zinc-400 cursor-pointer focus:border-amber-400 focus:outline-none"
-                />
-                {bgImage && (
-                  <div className="mt-2 flex items-center gap-2">
-                    <img src={bgImage} alt="preview" className="w-12 h-12 rounded object-cover border border-zinc-700" />
-                    <button
-                      onClick={() => { setBgImage(null); setBgImageFile(null); imgRef.current = null; draw(); }}
-                      className="p-1 rounded text-zinc-500 hover:text-rose-400"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </div>
-                )}
-                <button
-                  onClick={() => setMediaOpen(true)}
-                  className="mt-2 w-full py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-[10px] text-zinc-400 hover:text-zinc-200 hover:border-zinc-600 cursor-pointer transition-colors"
-                >
-                  📁 Libreria media
-                </button>
-              </div>
-
-              <div>
-                <label className="text-[10px] text-zinc-400 uppercase font-bold mb-2 block">Filtro immagine</label>
-                <div className="flex gap-1">
-                  {['none', 'grayscale', 'sepia', 'invert', 'blur', 'brightness', 'contrast'].map((f) => (
-                    <button
-                      key={f}
-                      onClick={() => setFilterType(f as any)}
-                      className={`px-2 py-1 rounded text-[10px] font-bold transition-all ${filterType === f ? 'bg-amber-500/20 text-amber-400 border border-amber-500/50' : 'bg-zinc-950 text-zinc-400 border border-zinc-700 hover:border-zinc-600'}`}
-                    >
-                      {f}
-                    </button>
-                  ))}
-                </div>
               </div>
             </div>
 
-            <div className="mt-4 pt-4 border-t border-zinc-800 space-y-2">
+            {/* Strumenti manuali dentro Avanzate */}
+            <div className="pt-2 border-t border-zinc-800">
               <button
-                onClick={handleSaveProject}
-                disabled={isSaving}
-                className={`w-full py-2.5 rounded-xl font-bold text-xs transition-all disabled:opacity-50 ${isSaving ? 'bg-zinc-800 text-zinc-500' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/50 hover:bg-emerald-500/30'}`}
+                type="button"
+                onClick={() => setShowAdvanced((v) => !v)}
+                className="w-full flex items-center justify-between py-1.5 text-xs font-bold text-zinc-300 hover:text-white cursor-pointer"
               >
-                {isSaving ? 'Salva...' : '💾 Salva progetto'}
+                <span>Avanzate</span>
+                {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
               </button>
-              <button
-                onClick={() => handleExport('image/png')}
-                disabled={isExporting}
-                className={`w-full py-2.5 rounded-xl font-bold text-xs transition-all disabled:opacity-50 ${isExporting ? 'bg-zinc-800 text-zinc-500' : 'bg-amber-500/10 text-amber-300 border border-amber-500/30 hover:bg-amber-500/20'}`}
-              >
-                📥 Esporta PNG
-              </button>
+
+              {showAdvanced && (
+                <div className="mt-3 space-y-3 pt-2 border-t border-zinc-800/70">
+                  <div>
+                    <label className="text-[10px] text-zinc-400 font-bold mb-1 block">Sottotitolo</label>
+                    <input
+                      value={subtitle}
+                      onChange={(e) => setSubtitle(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-white text-xs focus:border-[#00ff66] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-zinc-400 font-bold mb-1 block">Nome progetto</label>
+                    <input
+                      value={projectName}
+                      onChange={(e) => setProjectName(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-white text-xs focus:border-[#00ff66] focus:outline-none"
+                    />
+                  </div>
+                  {format === 'custom' && (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="number"
+                        value={customWidth}
+                        onChange={(e) => setCustomWidth(Math.max(50, Number(e.target.value) || 50))}
+                        className="px-2 py-1.5 rounded bg-zinc-950 border border-zinc-800 text-white text-xs"
+                        placeholder="W"
+                      />
+                      <input
+                        type="number"
+                        value={customHeight}
+                        onChange={(e) => setCustomHeight(Math.max(50, Number(e.target.value) || 50))}
+                        className="px-2 py-1.5 rounded bg-zinc-950 border border-zinc-800 text-white text-xs"
+                        placeholder="H"
+                      />
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] text-zinc-400 block mb-1">Font Titolo ({fontSizeTitle}px)</label>
+                      <input
+                        type="range"
+                        min={16}
+                        max={64}
+                        value={fontSizeTitle}
+                        onChange={(e) => setFontSizeTitle(Number(e.target.value))}
+                        className="w-full accent-[#00ff66]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-zinc-400 block mb-1">Font Sottotitolo ({fontSizeSubtitle}px)</label>
+                      <input
+                        type="range"
+                        min={10}
+                        max={36}
+                        value={fontSizeSubtitle}
+                        onChange={(e) => setFontSizeSubtitle(Number(e.target.value))}
+                        className="w-full accent-[#00ff66]"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <div>
+                      <label className="text-[9px] text-zinc-500 block mb-1">Sfondo</label>
+                      <input type="color" value={bgColor} onChange={(e) => setBgColor(e.target.value)} className="w-full h-7 bg-transparent cursor-pointer" />
+                    </div>
+                    <div>
+                      <label className="text-[9px] text-zinc-500 block mb-1">Testo</label>
+                      <input type="color" value={textColor} onChange={(e) => setTextColor(e.target.value)} className="w-full h-7 bg-transparent cursor-pointer" />
+                    </div>
+                    <div>
+                      <label className="text-[9px] text-zinc-500 block mb-1">Accento</label>
+                      <input type="color" value={accentColor} onChange={(e) => setAccentColor(e.target.value)} className="w-full h-7 bg-transparent cursor-pointer" />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-zinc-400 font-bold mb-1 block">Sfondo / Media</label>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleBgImageChange}
+                      className="w-full px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setMediaOpen(true)}
+                      className="mt-1.5 w-full py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-300 hover:text-white cursor-pointer"
+                    >
+                      Libreria media
+                    </button>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-zinc-400 font-bold mb-1 block">Filtro</label>
+                    <div className="flex flex-wrap gap-1">
+                      {(['none', 'grayscale', 'sepia', 'contrast', 'brightness', 'blur'] as const).map((f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          onClick={() => setFilterType(f)}
+                          className={`px-2 py-1 rounded text-[10px] font-bold border ${
+                            filterType === f
+                              ? 'bg-[#00ff66]/15 text-[#00ff66] border-[#00ff66]/60'
+                              : 'bg-zinc-950 text-zinc-400 border-zinc-800'
+                          }`}
+                        >
+                          {f}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleSaveProject}
+                      disabled={isSaving}
+                      className="py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-zinc-200 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>Salva</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleExport('image/webp')}
+                      disabled={isExporting}
+                      className="py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-zinc-200 text-xs font-bold cursor-pointer"
+                    >
+                      WebP
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
+
+            <button
+              type="button"
+              onClick={() => handleExport('image/png')}
+              disabled={isExporting}
+              className="w-full py-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black font-black text-xs flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>{isExporting ? 'Esportazione...' : 'Usa Creatività (PNG)'}</span>
+            </button>
           </div>
 
-          {/* Anteprima / Canvas */}
-          <div className="flex-1 flex items-center justify-center bg-zinc-950/50 p-4 relative overflow-auto">
-            <div className="bg-white/5 border border-zinc-800 rounded-xl shadow-xl overflow-hidden relative">
+          {/* Canvas Anteprima */}
+          <div className="flex-1 flex flex-col items-center justify-center bg-black p-4 min-h-[280px] relative overflow-auto">
+            <div className="border border-zinc-800 rounded-xl shadow-2xl overflow-hidden bg-zinc-950">
               <canvas
                 ref={canvasRef}
                 width={dimensions.w}
                 height={dimensions.h}
-                className="block max-w-full max-h-full"
+                className="block max-w-full max-h-[60vh] object-contain"
               />
-              {!bgImage && !title && !subtitle && !cta && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-zinc-600">
-                  <Palette className="w-12 h-12 mb-2 opacity-20" />
-                  <p className="text-xs">Nessuna creatività ancora — seleziona un template e aggiungi testo</p>
-                </div>
-              )}
             </div>
-            <div className="absolute bottom-4 left-0 right-0 flex justify-center gap-2 pointer-events-none">
-              <span className="pointer-events-auto px-2 py-1 rounded bg-zinc-900 border border-zinc-700 text-zinc-300 text-[10px] font-mono">
-                {dimensions.w} × {dimensions.h}
-              </span>
-            </div>
+            <span className="mt-2 px-2.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400 text-[10px] font-mono">
+              {dimensions.w} × {dimensions.h}
+            </span>
           </div>
         </div>
 
-        {/* Footer azioni */}
-        <div className="px-4 py-3 bg-zinc-900 border-t border-zinc-800 flex items-center justify-between gap-3">
-          <div className="text-[10px] text-zinc-500 font-mono">
-            Creative Studio • AdCreative 1.0 • Nessuna dipendenza esterna
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => handleExport('image/png')}
-              disabled={isExporting}
-              className="px-3 py-1.5 rounded-xl bg-amber-500/10 text-amber-300 border border-amber-500/30 hover:bg-amber-500/20 text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Esporta PNG</span>
-            </button>
-            <button
-              onClick={() => handleExport('image/jpeg')}
-              disabled={isExporting}
-              className="px-3 py-1.5 rounded-xl bg-zinc-800 text-zinc-300 border border-zinc-700 hover:bg-zinc-700 text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50"
-            >
-              📥 JPG
-            </button>
-            <button
-              onClick={() => handleExport('image/webp')}
-              disabled={isExporting}
-              className="px-3 py-1.5 rounded-xl bg-zinc-800 text-zinc-300 border border-zinc-700 hover:bg-zinc-700 text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50"
-            >
-              📥 WebP
-            </button>
-          </div>
-        </div>
-
-        {/* Modal libreria media */}
         {mediaOpen && (
-          <div className="absolute inset-0 z-10 bg-black/70 flex items-center justify-center p-4">
-            <div className="bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl w-full max-w-md max-h-[80vh] flex flex-col overflow-hidden">
+          <div className="absolute inset-0 z-10 bg-black/80 flex items-center justify-center p-4">
+            <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-md max-h-[75vh] flex flex-col overflow-hidden">
               <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
-                <h4 className="font-bold text-white text-sm">Libreria media personale</h4>
-                <button onClick={() => setMediaOpen(false)} className="p-1.5 rounded text-zinc-400 hover:text-white"><X className="w-5 h-5" /></button>
+                <h4 className="font-bold text-white text-sm">Libreria media</h4>
+                <button type="button" onClick={() => setMediaOpen(false)} className="p-1 text-zinc-400 hover:text-white">
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <div className="p-3 overflow-y-auto max-h-[60vh] space-y-2">
+              <div className="p-3 overflow-y-auto space-y-2">
                 {mediaItems.length === 0 ? (
-                  <div className="text-center py-8 text-zinc-500 text-xs">Nessun media nella libreria.</div>
+                  <div className="text-center py-6 text-zinc-500 text-xs">Nessun media salvato.</div>
                 ) : (
                   mediaItems.map((item) => (
                     <button
                       key={item.id}
+                      type="button"
                       onClick={() => handleUseMedia(item)}
-                      className="flex items-center gap-3 p-2.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-600 cursor-pointer transition-colors"
+                      className="w-full flex items-center gap-3 p-2 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-[#00ff66] cursor-pointer text-left"
                     >
-                      <img src={item.fileUrl} alt="" className="w-12 h-12 rounded object-cover border border-zinc-700" />
-                      <div className="flex-1 min-w-0">
-                        <div className="text-xs text-zinc-200 truncate font-medium">{item.fileName}</div>
-                        <div className="text-[9px] text-zinc-500">Usa come sfondo</div>
-                      </div>
+                      <img src={item.fileUrl} alt="" className="w-10 h-10 rounded object-cover" />
+                      <span className="text-xs text-zinc-200 truncate">{item.fileName}</span>
                     </button>
                   ))
                 )}

@@ -124,9 +124,9 @@ export default function SpacecraftInspectorModal({
   ).length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-6 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
       <div
-        className="relative w-full max-w-3xl max-h-[92vh] bg-zinc-950 border border-zinc-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col text-white"
+        className="relative w-full max-w-3xl max-h-[88dvh] sm:max-h-[92vh] bg-zinc-950 border border-zinc-800 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl flex flex-col text-white"
         style={{ boxShadow: `0 0 60px -15px ${currentConfirmed.color}35` }}
       >
         {/* HEADER MODALE */}
@@ -246,7 +246,7 @@ export default function SpacecraftInspectorModal({
                     <span className="text-emerald-400">
                       Agg.{' '}
                       {currentTelemetry.computedAtIso
-                        ? new Date(currentTelemetry.computedAtIso).toLocaleTimeString('it-IT')
+                        ? new Date(currentTelemetry.computedAtIso).toLocaleTimeString(undefined)
                         : 'Live'}
                     </span>
                   </div>

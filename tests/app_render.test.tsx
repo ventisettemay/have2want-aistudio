@@ -45,4 +45,17 @@ describe('App Render Integrity', () => {
     const element = React.createElement(Globo3D, { listings: [] });
     expect(element).toBeDefined();
   });
+
+  it('AutoTutorPill renders cleanly without stale isClassicMode ReferenceError', async () => {
+    const fs = await import('fs');
+    const path = await import('path');
+    const { renderToString } = await import('react-dom/server');
+    const src = fs.readFileSync(path.resolve(process.cwd(), 'src/components/have2want/AutoTutorPill.jsx'), 'utf8');
+    expect(src).not.toContain('isClassicMode');
+
+    const AutoTutorPillModule = await import('../src/components/have2want/AutoTutorPill');
+    const AutoTutorPill = AutoTutorPillModule.default as React.ComponentType<any>;
+    const html = renderToString(React.createElement(AutoTutorPill, { currentView: 'URBANO_3D' }));
+    expect(typeof html).toBe('string');
+  });
 });

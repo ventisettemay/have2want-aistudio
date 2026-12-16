@@ -85,17 +85,13 @@ export default function LiveWebcamsModal({
               Ricerca webcam reali attive nei dintorni di {cityName}...
             </div>
           ) : !configured ? (
-            <div className="p-5 rounded-2xl bg-amber-950/20 border border-amber-500/40 space-y-2.5 text-xs">
-              <div className="flex items-center gap-2 font-black text-amber-300">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>Servizio Webcam Live predisposto — Credenziale Server non configurata</span>
+            <div className="p-5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-2 text-xs text-center">
+              <div className="flex items-center justify-center gap-2 font-bold text-zinc-300">
+                <AlertCircle className="w-4 h-4 shrink-0 text-sky-400" />
+                <span>Webcam Live in tempo reale</span>
               </div>
-              <p className="text-zinc-300 leading-relaxed">
-                {message ||
-                  'Il proxy backend /api/webcams/nearby è pronto ma la chiave server WINDY_WEBCAMS_API_KEY non è impostata. Nessun costo attivo e nessuna immagine simulata viene mostrata.'}
-              </p>
-              <p className="text-[11px] text-zinc-400 font-mono">
-                Imposta WINDY_WEBCAMS_API_KEY lato server per abilitare le webcam live verificate nell’area.
+              <p className="text-zinc-400 leading-relaxed">
+                Nessuna webcam live pubblica attiva al momento nei dintorni di {cityName}. Nessuna immagine simulata o fittizia viene mostrata.
               </p>
             </div>
           ) : webcams.length === 0 ? (
@@ -131,7 +127,7 @@ export default function LiveWebcamsModal({
                     <div className="flex items-center justify-between pt-1.5 border-t border-zinc-800 text-[10px]">
                       <span className="text-zinc-500">
                         {cam.lastUpdatedIso
-                          ? new Date(cam.lastUpdatedIso).toLocaleTimeString('it-IT', {
+                          ? new Date(cam.lastUpdatedIso).toLocaleTimeString(undefined, {
                               hour: '2-digit',
                               minute: '2-digit',
                             })

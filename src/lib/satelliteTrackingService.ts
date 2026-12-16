@@ -433,13 +433,36 @@ export async function fetchSatelliteOmmFromCelesTrak(
   const timeout = controller ? setTimeout(() => controller.abort(), 9000) : null;
 
   try {
-    const url = `https://celestrak.org/NORAD/elements/gp.php?CATNR=${encodeURIComponent(String(noradId))}&FORMAT=json`;
+    const isBrowser = typeof window !== 'undefined' && typeof window.location !== 'undefined';
+    const url = isBrowser
+      ? `/api/satellites/omm?noradId=${encodeURIComponent(String(noradId))}&CATNR=${encodeURIComponent(String(noradId))}`
+      : `https://celestrak.org/NORAD/elements/gp.php?CATNR=${encodeURIComponent(String(noradId))}&FORMAT=json`;
     const res = await fetchImpl(url, {
       method: 'GET',
       headers: { Accept: 'application/json' },
       ...(controller ? { signal: controller.signal } : {}),
     });
     if (!res.ok) {
+      // In browser, if local proxy had transient issue, try direct as fallback
+      if (isBrowser) {
+        try {
+          const directUrl = `https://celestrak.org/NORAD/elements/gp.php?CATNR=${encodeURIComponent(String(noradId))}&FORMAT=json`;
+          const directRes = await fetchImpl(directUrl, {
+            method: 'GET',
+            headers: { Accept: 'application/json' },
+            ...(controller ? { signal: controller.signal } : {}),
+          });
+          if (directRes.ok) {
+            const directData = await directRes.json();
+            const directRecord = Array.isArray(directData) ? directData[0] : directData;
+            if (isValidOmmRecord(directRecord)) {
+              return { ok: true, omm: directRecord };
+            }
+          }
+        } catch {
+          // ignore fallback error
+        }
+      }
       return { ok: false, error: `CelesTrak HTTP ${res.status}` };
     }
     const data = await res.json();

@@ -25,15 +25,15 @@ export default function OrbitalSatellitesHub({
 
   return (
     <>
-      {/* Pulsante Flotta 11 Satelliti */}
-      <div className="relative flex items-center shrink-0">
+      {/* Dock fisso inferiore Flotta 11 Satelliti */}
+      <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 flex items-center shrink-0 px-2 py-1.5 rounded-2xl bg-black/75 backdrop-blur-md border border-zinc-800/90 shadow-2xl">
         <button
           id="btn-orbital-satellites-menu"
           type="button"
           onClick={() => {
             setIsFleetModalOpen(true);
           }}
-          className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-2 cursor-pointer transition-all shadow-lg border whitespace-nowrap ${
+          className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-2 cursor-pointer transition-all shadow-lg border whitespace-nowrap ${
             isFleetModalOpen
               ? 'bg-[#00ff66] text-black border-[#00ff66] shadow-[#00ff66]/20'
               : 'bg-zinc-950/90 hover:bg-zinc-900 text-white border-zinc-700/80 hover:border-emerald-500/70'

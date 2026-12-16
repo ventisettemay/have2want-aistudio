@@ -23,6 +23,7 @@ import {
   PubblicitaPage,
   DefiancePage,
   MarketEsterniPage,
+  MeteoLevel,
   InvertedTNavigatorOverlay,
 } from './InvertedTPages';
 import ProfileWalletModal from './ProfileWalletModal';
@@ -46,6 +47,8 @@ import {
   SWIPE_THRESHOLD_PX,
   clampHorizontalIndex,
   clampVerticalLevel,
+  wrapHorizontalIndex,
+  wrapVerticalLevel,
   resolveSatelliteToInvertedT,
   isSafeCoordinates,
   extractSafeCoords,
@@ -179,7 +182,7 @@ export function resolveCountryData(countryInput) {
       lng: countryMatch.lng,
       lang: countryMatch.lang || 'Lingua Locale',
       currency: 'Pi Coin (π)',
-      language: { name: countryMatch.lang || 'Italiano' },
+      language: { name: countryMatch.lang || 'Lingua Locale' },
       currencyData: { code: 'PI', symbol: 'π', name: 'Pi Coin' },
       timezone: 'UTC',
       regions: countryMatch.regions || [],
@@ -313,9 +316,9 @@ export default function MapView3DContainer({
   onHorizontalIndexChange,
   verticalLevel: controlledVerticalLevel,
   onVerticalLevelChange,
-  isClassicMode = false,
-  onOpenBacheca,
-  onToggleClassicMode,
+  selectedCategory = 'ALL',
+  openMarketIntentTrigger = 0,
+  onReportAbuse,
   onOpenCarpool,
   onOpenMeetingPoints,
   onOpenDriveBackup,
@@ -324,7 +327,7 @@ export default function MapView3DContainer({
   onCycleProximity,
   proximityLabel = 'Mondo',
 }) {
-  // Stato canonico ⊥ (11 pagine orizzontali con HOME=5, 4 livelli verticali 0..3)
+  // Stato canonico ⊥ (anello orizzontale continuo con HOME=5, ruota verticale continua 0..3 solo da HOME)
   const [internalHIndex, setInternalHIndex] = useState(HOME_HORIZONTAL_INDEX);
   const [internalVLevel, setInternalVLevel] = useState(
     viewMode === 'URBANO_3D' ? 2 : 0
@@ -332,18 +335,19 @@ export default function MapView3DContainer({
 
   const horizontalIndex =
     typeof controlledHorizontalIndex === 'number'
-      ? clampHorizontalIndex(controlledHorizontalIndex)
+      ? wrapHorizontalIndex(controlledHorizontalIndex)
       : internalHIndex;
 
   const verticalLevel =
     typeof controlledVerticalLevel === 'number'
-      ? clampVerticalLevel(controlledVerticalLevel)
+      ? wrapVerticalLevel(controlledVerticalLevel)
       : internalVLevel;
 
   // Lazy persistence delle pagine già visitate per non perdere stato durante lo swipe
   const [visitedPages, setVisitedPages] = useState(() => new Set([HOME_HORIZONTAL_INDEX]));
   const [hasMountedUrbano, setHasMountedUrbano] = useState(verticalLevel === 2 || viewMode === 'URBANO_3D');
   const [meteoWeatherOverlayOpen, setMeteoWeatherOverlayOpen] = useState(true);
+  const [weatherEffectsEnabled, setWeatherEffectsEnabled] = useState(true);
 
   useEffect(() => {
     setVisitedPages((prev) => {
@@ -362,32 +366,36 @@ export default function MapView3DContainer({
 
   const setHorizontal = useCallback(
     (nextIdx) => {
-      const clamped = clampHorizontalIndex(nextIdx);
-      setInternalHIndex(clamped);
-      if (onHorizontalIndexChange) onHorizontalIndexChange(clamped);
+      const wrapped = wrapHorizontalIndex(nextIdx);
+      setInternalHIndex(wrapped);
+      if (onHorizontalIndexChange) onHorizontalIndexChange(wrapped);
+      if (wrapped !== HOME_HORIZONTAL_INDEX) {
+        setInternalVLevel(0);
+        if (onVerticalLevelChange) onVerticalLevelChange(0);
+      }
     },
-    [onHorizontalIndexChange]
+    [onHorizontalIndexChange, onVerticalLevelChange]
   );
 
   const setVertical = useCallback(
     (nextLvl) => {
-      const clamped = clampVerticalLevel(nextLvl);
-      setInternalVLevel(clamped);
-      if (onVerticalLevelChange) onVerticalLevelChange(clamped);
-      if (clamped === 2) {
+      const wrapped = wrapVerticalLevel(nextLvl);
+      setInternalVLevel(wrapped);
+      if (onVerticalLevelChange) onVerticalLevelChange(wrapped);
+      if (wrapped === 2) {
         setHasMountedUrbano(true);
         if (onViewModeChange) onViewModeChange('URBANO_3D');
       } else if (onViewModeChange) {
         onViewModeChange('GLOBO');
       }
-      if (clamped === 3) {
+      if (wrapped === 3) {
         setMeteoWeatherOverlayOpen(true);
       }
     },
     [onVerticalLevelChange, onViewModeChange]
   );
 
-  // Sincronizzazione quando viewMode esterno cambia (es. HomeFeedView -> 'URBANO_3D' o 'GLOBO')
+  // Sincronizzazione quando viewMode esterno cambia (es. URBANO_3D <-> GLOBO)
   useEffect(() => {
     if (viewMode === 'URBANO_3D' && verticalLevel !== 2) {
       setInternalVLevel(2);
@@ -400,11 +408,18 @@ export default function MapView3DContainer({
   }, [viewMode]);
 
   // Sotto-tab specifici per le pagine multi-modulo
-  const [pubblicitaSubTab, setPubblicitaSubTab] = useState('SPONSOR');
+  const [pubblicitaSubTab, setPubblicitaSubTab] = useState('HOME');
   const [defianceSubTab, setDefianceSubTab] = useState('HUB');
   const [chatInitialTab, setChatInitialTab] = useState('CHAT');
   const [profileInitialTab, setProfileInitialTab] = useState('PROFILO');
   const [marketplaceInitialSection, setMarketplaceInitialSection] = useState('CATALOGO');
+
+  useEffect(() => {
+    if (openMarketIntentTrigger > 0) {
+      setMarketplaceInitialSection('ANNUNCI_P2P');
+      setHorizontal(6);
+    }
+  }, [openMarketIntentTrigger, setHorizontal]);
 
   const [internalResetTrigger, setInternalResetTrigger] = useState(0);
   const [zoomMode, setZoomMode] = useState('MACRO');
@@ -478,7 +493,7 @@ export default function MapView3DContainer({
         setVertical(target.verticalLevel);
       }
       if (target.horizontalIndex === 2 && target.subTab) {
-        setPubblicitaSubTab(target.subTab === 'STUDIO' ? 'STUDIO' : target.subTab === 'PI_ADS' ? 'PI_ADS' : 'SPONSOR');
+        setPubblicitaSubTab(target.subTab === 'STUDIO' ? 'STUDIO' : target.subTab === 'SPONSOR' ? 'SPONSOR' : 'HOME');
       } else if (target.horizontalIndex === 3 && target.subTab) {
         setDefianceSubTab(target.subTab === 'VIDEO_CREATOR' ? 'VIDEO_CREATOR' : 'HUB');
       } else if (target.horizontalIndex === 4 && target.subTab) {
@@ -816,6 +831,10 @@ export default function MapView3DContainer({
 
   const handleBuildingSelect = (item) => {
     setSelectedListing(item);
+    const safe = extractSafeCoords(item);
+    if (safe) {
+      setTargetCoords(safe);
+    }
     setIsBottomSheetOpen(true);
     if (onSelectListing) {
       onSelectListing(item);
@@ -871,13 +890,11 @@ export default function MapView3DContainer({
   const swipeStateRef = useRef({
     horizontalIndex,
     verticalLevel,
-    isClassicMode,
     hasModalOpen: false,
   });
   swipeStateRef.current = {
     horizontalIndex,
     verticalLevel,
-    isClassicMode,
     hasModalOpen: Boolean(
       isPiHubOpen ||
         isRewardsHubOpen ||
@@ -920,7 +937,7 @@ export default function MapView3DContainer({
     };
 
     const onWindowTouchStart = (e) => {
-      if (swipeStateRef.current.isClassicMode || swipeStateRef.current.hasModalOpen) {
+      if (swipeStateRef.current.hasModalOpen) {
         viewportTouchStartRef.current = null;
         return;
       }
@@ -935,15 +952,13 @@ export default function MapView3DContainer({
         return;
       }
 
-      const vw = window.innerWidth || 390;
       const vh = window.innerHeight || 844;
       const inTopBand = t.clientY <= 76;
       const inBottomBand = vh - t.clientY <= 84;
-      const inLeftEdge = t.clientX <= 36;
-      const inRightEdge = vw - t.clientX <= 36;
-      const inEdgeOrBand = inTopBand || inBottomBand || inLeftEdge || inRightEdge;
+      const inBottom20 = t.clientY > vh * 0.80;
+      const inSwipeBand = inTopBand || inBottomBand || inBottom20;
 
-      if (!inEdgeOrBand && shouldIgnoreGestureTarget(target)) {
+      if (!inSwipeBand && shouldIgnoreGestureTarget(target)) {
         viewportTouchStartRef.current = null;
         return;
       }
@@ -954,8 +969,7 @@ export default function MapView3DContainer({
         target,
         inTopBand,
         inBottomBand,
-        inLeftEdge,
-        inRightEdge,
+        inBottom20,
         isHorizontalScroller: isHorizontalScrollableAncestor(target),
       };
     };
@@ -973,27 +987,21 @@ export default function MapView3DContainer({
 
       const { horizontalIndex: hIdx, verticalLevel: vLvl } = swipeStateRef.current;
 
+      // Swipe orizzontale (48px) confinato esclusivamente all'ultimo 20% inferiore dello schermo
       if (dir === 'LEFT' || dir === 'RIGHT') {
-        if (start.isHorizontalScroller) return;
-        const canHorizontalSwipe =
-          start.inLeftEdge ||
-          start.inRightEdge ||
-          start.inBottomBand ||
-          hIdx !== HOME_HORIZONTAL_INDEX ||
-          (hIdx === HOME_HORIZONTAL_INDEX && vLvl === 3 && !start.target?.closest?.('canvas'));
-        if (canHorizontalSwipe) {
-          setHorizontal(clampHorizontalIndex(hIdx + (dir === 'LEFT' ? 1 : -1)));
-        }
+        if (start.isHorizontalScroller || !start.inBottom20) return;
+        setHorizontal(wrapHorizontalIndex(hIdx + (dir === 'LEFT' ? 1 : -1)));
         return;
       }
 
+      // Ruota verticale continua attiva SOLO partendo da HOME
       if (hIdx === HOME_HORIZONTAL_INDEX && (dir === 'UP' || dir === 'DOWN')) {
         if (start.inTopBand || start.inBottomBand) {
-          setVertical(clampVerticalLevel(vLvl + (dir === 'UP' ? 1 : -1)));
+          setVertical(wrapVerticalLevel(vLvl + (dir === 'UP' ? 1 : -1)));
         } else if (vLvl === 3 && dir === 'DOWN') {
           const scrollable = start.target?.closest?.('.overflow-y-auto');
           if (!scrollable || scrollable.scrollTop <= 4) {
-            setVertical(2);
+            setVertical(wrapVerticalLevel(vLvl - 1));
           }
         }
       }
@@ -1007,7 +1015,7 @@ export default function MapView3DContainer({
     };
   }, [setHorizontal, setVertical]);
 
-  // Navigazione da tastiera per accesibilità e desktop
+  // Navigazione da tastiera per accessibilità e desktop (torta continua + ruota verticale da HOME)
   useEffect(() => {
     const onKeyDown = (e) => {
       const tag = e.target?.tagName?.toLowerCase();
@@ -1019,16 +1027,16 @@ export default function MapView3DContainer({
       }
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        setHorizontal(clampHorizontalIndex(horizontalIndex - 1));
+        setHorizontal(wrapHorizontalIndex(horizontalIndex - 1));
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        setHorizontal(clampHorizontalIndex(horizontalIndex + 1));
+        setHorizontal(wrapHorizontalIndex(horizontalIndex + 1));
       } else if (e.key === 'ArrowUp' && horizontalIndex === HOME_HORIZONTAL_INDEX) {
         e.preventDefault();
-        setVertical(clampVerticalLevel(verticalLevel + 1));
+        setVertical(wrapVerticalLevel(verticalLevel + 1));
       } else if (e.key === 'ArrowDown' && horizontalIndex === HOME_HORIZONTAL_INDEX) {
         e.preventDefault();
-        setVertical(clampVerticalLevel(verticalLevel - 1));
+        setVertical(wrapVerticalLevel(verticalLevel - 1));
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1083,7 +1091,7 @@ export default function MapView3DContainer({
       }
     >
       {/* Area Principale ⊥ */}
-      <div className="w-full flex-1 relative z-0 overflow-hidden min-h-0">
+      <div className="w-full flex-1 relative z-0 overflow-hidden min-h-0 flex flex-col">
 
         {/* ================================================================
             CENTRO (INDICE 5): HOME — ASSE VERTICALE DEI 4 GLOBI (0, +1, +2, +3)
@@ -1265,17 +1273,28 @@ export default function MapView3DContainer({
 
                 <div className="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
                   <span className="text-[11px] font-black uppercase text-zinc-400 shrink-0 px-1">
-                    {selectedCountry && selectedCountry.name !== 'Italia' ? `Territorio: ${selectedCountry.name}` : 'Scegli Regione:'}
+                    {!selectedCountry
+                      ? 'Hub Globali:'
+                      : selectedCountry.code === 'IT' || selectedCountry.name === 'Italia'
+                      ? 'Scegli Regione:'
+                      : `Territorio: ${selectedCountry.name}`}
                   </span>
-                  {selectedCountry && selectedCountry.name !== 'Italia'
-                    ? (selectedCountry.regions?.length
-                        ? selectedCountry.regions
-                        : isSafeCoordinates(selectedCountry.lat, selectedCountry.lng)
-                        ? [{ name: selectedCountry.capital || selectedCountry.name, lat: selectedCountry.lat, lng: selectedCountry.lng }]
-                        : []
-                      ).map((reg, idx) => (
+                  {!selectedCountry
+                    ? WORLD_COUNTRIES.slice(0, 12)
+                        .filter((c) => isSafeCoordinates(c.lat, c.lng))
+                        .map((c) => (
+                          <button
+                            key={c.code}
+                            onClick={() => handleCountrySelection(c)}
+                            className="px-2.5 py-1 rounded-lg bg-zinc-900/90 hover:bg-[#00ff66] hover:text-black border border-zinc-700 hover:border-[#00ff66] text-xs font-bold text-zinc-200 shrink-0 transition-all cursor-pointer"
+                          >
+                            {c.flag} {c.capital || c.name}
+                          </button>
+                        ))
+                    : selectedCountry.code === 'IT' || selectedCountry.name === 'Italia'
+                    ? ITALIAN_REGIONS.map((reg) => (
                         <button
-                          key={reg.name || idx}
+                          key={reg.id}
                           onClick={() => {
                             if (isSafeCoordinates(reg.lat, reg.lng)) {
                               setTargetCoords({ lat: reg.lat, lng: reg.lng });
@@ -1286,9 +1305,14 @@ export default function MapView3DContainer({
                           {reg.name}
                         </button>
                       ))
-                    : ITALIAN_REGIONS.map((reg) => (
+                    : (selectedCountry.regions?.length
+                        ? selectedCountry.regions
+                        : isSafeCoordinates(selectedCountry.lat, selectedCountry.lng)
+                        ? [{ name: selectedCountry.capital || selectedCountry.name, lat: selectedCountry.lat, lng: selectedCountry.lng }]
+                        : []
+                      ).map((reg, idx) => (
                         <button
-                          key={reg.id}
+                          key={reg.name || idx}
                           onClick={() => {
                             if (isSafeCoordinates(reg.lat, reg.lng)) {
                               setTargetCoords({ lat: reg.lat, lng: reg.lng });
@@ -1354,42 +1378,28 @@ export default function MapView3DContainer({
             </div>
           )}
 
-          {/* LIVELLO +3: METEO (Radar live, temperature, previsioni 14gg, meteo marino e allerte sincronizzate) */}
+          {/* LIVELLO +3: METEO (Cartina Meteo Reale Paese, Radar Doppler, Vento, Mare, Neve & Effetti) */}
           {isMeteoVisible && (
             <div
               id="inverted-t-level-meteo"
-              className="absolute inset-0 z-20 pointer-events-none flex flex-col pt-14"
+              className="absolute inset-0 z-20 pointer-events-auto flex flex-col"
             >
-              {/* Barra discreta per passare tra Pannello Meteo Live e Globo Nubi/Radar 3D */}
-              <div className="shrink-0 px-3 pt-1.5 pb-1 flex items-center justify-between gap-2 pointer-events-auto z-30">
-                <div className="px-3 py-1 rounded-full bg-black/85 backdrop-blur-md border border-sky-500/40 text-xs font-black text-sky-300 flex items-center gap-1.5 shadow-lg">
-                  <CloudSun className="w-3.5 h-3.5 text-sky-400" />
-                  <span>METEO &amp; RADAR · {safeWeatherPlace.displayName}</span>
-                </div>
-
-                <button
-                  type="button"
-                  id="btn-meteo-toggle-globe-view"
-                  onClick={() => setMeteoWeatherOverlayOpen((prev) => !prev)}
-                  className="px-3 py-1 rounded-full bg-black/85 hover:bg-zinc-900 backdrop-blur-md border border-sky-400/50 text-xs font-black text-white flex items-center gap-1.5 shadow-lg cursor-pointer"
-                >
-                  <Layers className="w-3.5 h-3.5 text-sky-400" />
-                  <span>{meteoWeatherOverlayOpen ? 'Mostra Globo Radar 3D' : 'Apri Pannello Meteo'}</span>
-                </button>
-              </div>
-
-              {meteoWeatherOverlayOpen && (
-                <div className="flex-1 min-h-0 pointer-events-auto overflow-hidden pb-12">
-                  <LiveWeatherModal
-                    isOpen={true}
-                    embedded={true}
-                    onClose={() => setVertical(0)}
-                    place={safeWeatherPlace}
-                    country={selectedCountry}
-                    onOpenCountrySelector={onOpenCountrySelector}
-                  />
-                </div>
-              )}
+              <MeteoLevel
+                place={safeWeatherPlace}
+                country={selectedCountry}
+                listings={listings}
+                businesses={sponsoredBusinesses}
+                weatherEffectsEnabled={weatherEffectsEnabled}
+                onToggleWeatherEffects={(nextEnabled) => setWeatherEffectsEnabled(Boolean(nextEnabled))}
+                onOpenCountrySelector={onOpenCountrySelector}
+                onSelectListing={handleBuildingSelect}
+                onSelectBusiness={(biz) => {
+                  setSelectedMerchantModal(biz);
+                  setHorizontal(1);
+                  toast.success(`Vetrina PIN: ${biz.name}`);
+                }}
+                onBackToGlobe={() => setVertical(0)}
+              />
             </div>
           )}
         </div>
@@ -1400,7 +1410,7 @@ export default function MapView3DContainer({
         {visitedPages.has(0) && (
           <div
             id="inverted-t-page-soccorso"
-            className={horizontalIndex === 0 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 0 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
           >
             <WorldEmergencyModal
               isOpen={true}
@@ -1417,7 +1427,7 @@ export default function MapView3DContainer({
         {visitedPages.has(1) && (
           <div
             id="inverted-t-page-vetrina-pin"
-            className={horizontalIndex === 1 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 1 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
           >
             <MerchantDetailModal
               isOpen={true}
@@ -1451,7 +1461,7 @@ export default function MapView3DContainer({
         {visitedPages.has(2) && (
           <div
             id="inverted-t-page-pubblicita"
-            className={horizontalIndex === 2 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 2 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
           >
             <PubblicitaPage
               initialSubTab={pubblicitaSubTab}
@@ -1476,11 +1486,11 @@ export default function MapView3DContainer({
         {visitedPages.has(3) && (
           <div
             id="inverted-t-page-defiance"
-            className={horizontalIndex === 3 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 3 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
           >
             <DefiancePage
               initialSubTab={defianceSubTab}
-              currentCountryCode={selectedCountry?.code || 'IT'}
+              currentCountryCode={selectedCountry?.code || 'GLOBAL'}
               defianceCreatorVideos={defianceCreatorVideos}
               onAddCreatorVideo={(video) =>
                 setDefianceCreatorVideos((prev) => [video, ...prev.slice(0, 11)])
@@ -1497,7 +1507,7 @@ export default function MapView3DContainer({
         {visitedPages.has(4) && (
           <div
             id="inverted-t-page-chat"
-            className={horizontalIndex === 4 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 4 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
           >
             <PiChatUnifiedHub
               isOpen={true}
@@ -1514,16 +1524,25 @@ export default function MapView3DContainer({
         )}
 
         {/* ================================================================
-            PAGINA 6: MARKETPLACE
+            PAGINA 6: MARKETPLACE / MARKET INTERNO UNIFICATO
            ================================================================ */}
         {visitedPages.has(6) && (
           <div
             id="inverted-t-page-marketplace"
-            className={horizontalIndex === 6 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-black' : 'hidden'}
+            className={horizontalIndex === 6 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-black' : 'hidden'}
           >
             <GlobalMarketplaceView
               embedded={true}
+              listings={listings}
               initialSection={marketplaceInitialSection}
+              initialIntentFilter={filter}
+              externalSearchQuery={searchQuery}
+              externalCategory={selectedCategory}
+              countryName={selectedCountry?.name || ''}
+              onSelectListingForTrade={(listing) => {
+                if (onTriggerHandshake) onTriggerHandshake(listing);
+              }}
+              onReportAbuse={onReportAbuse}
               onBack={() => setHorizontal(HOME_HORIZONTAL_INDEX)}
               currentUser={currentProfile}
               onAddWantListing={(listing) => {
@@ -1541,7 +1560,7 @@ export default function MapView3DContainer({
         {visitedPages.has(7) && (
           <div
             id="inverted-t-page-market-esterni"
-            className={horizontalIndex === 7 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 7 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
           >
             <MarketEsterniPage
               externalSearchQuery={externalSearchQuery}
@@ -1558,7 +1577,7 @@ export default function MapView3DContainer({
         {visitedPages.has(8) && (
           <div
             id="inverted-t-page-km0"
-            className={horizontalIndex === 8 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 8 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
           >
             <VetrinaKmZero
               isOpen={true}
@@ -1583,7 +1602,7 @@ export default function MapView3DContainer({
         {visitedPages.has(9) && (
           <div
             id="inverted-t-page-actionflow"
-            className={horizontalIndex === 9 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 9 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
           >
             <ActionFlowHubModal
               isOpen={true}
@@ -1599,7 +1618,7 @@ export default function MapView3DContainer({
         {visitedPages.has(10) && (
           <div
             id="inverted-t-page-profilo"
-            className={horizontalIndex === 10 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-12 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 10 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
           >
             <ProfileWalletModal
               isOpen={true}
@@ -1614,8 +1633,6 @@ export default function MapView3DContainer({
               }}
               onOpenPiHub={() => setIsPiHubOpen(true)}
               onOpenAuthorship={onOpenAuthorship}
-              onOpenBacheca={onOpenBacheca}
-              onToggleClassicMode={onToggleClassicMode}
               onOpenCarpool={onOpenCarpool || (() => setIsCarpoolModalOpen(true))}
               onOpenGuides={onOpenGuides}
               onOpenMeetingPoints={onOpenMeetingPoints}
@@ -1626,7 +1643,6 @@ export default function MapView3DContainer({
               onToggleDiscreetMode={onToggleDiscreetMode}
               onCycleProximity={onCycleProximity}
               isDiscreetMode={isDiscreetMode}
-              isClassicMode={isClassicMode}
               proximityLabel={proximityLabel}
               initialTab={profileInitialTab}
             />
@@ -1634,14 +1650,13 @@ export default function MapView3DContainer({
         )}
       </div>
 
-      {/* OVERLAY DI NAVIGAZIONE SPAZIALE ⊥ (Solo indicatori essenziali + maniglie swipe) */}
+      {/* OVERLAY DI NAVIGAZIONE SPAZIALE ⊥ (Torta continua + Ruota verticale da HOME) */}
       <InvertedTNavigatorOverlay
         horizontalIndex={horizontalIndex}
         verticalLevel={verticalLevel}
         onHorizontalChange={setHorizontal}
         onVerticalChange={setVertical}
         geoLabel={safeGeoContext.label}
-        isClassicMode={isClassicMode}
       />
 
       {/* MODALI DI SERVIZIO PRESERVATE */}
