@@ -1,0 +1,343 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Radar,
+  Search,
+  Sparkles,
+  AlertTriangle,
+  Eye,
+  CheckCircle2,
+  Coins,
+  X,
+  Loader2,
+  Clock,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { resolveApiUrl } from '@/lib/apiConfig';
+import {
+  saveTrackTrickReportToCloud,
+  subscribeToCloudTrackTrickReports,
+} from '@/lib/firestoreService';
+import PageHeader from './PageHeader';
+
+interface TrackTrickSectionBlock {
+  headline: string;
+  points: string[];
+}
+
+export interface TrackTrickAnalysisData {
+  id?: string;
+  entityName: string;
+  summary: string;
+  riskScore: number;
+  provider?: string;
+  trueCost: TrackTrickSectionBlock;
+  trick: TrackTrickSectionBlock;
+  watch: TrackTrickSectionBlock;
+  act: TrackTrickSectionBlock;
+}
+
+interface TrackTrickPageProps {
+  isOpen?: boolean;
+  onClose?: () => void;
+  embedded?: boolean;
+  onOpenLocalMarket?: () => void;
+  onOpenExternalMarket?: () => void;
+}
+
+export default function TrackTrickPage({
+  isOpen = true,
+  onClose,
+  embedded = false,
+  onOpenLocalMarket,
+  onOpenExternalMarket,
+}: TrackTrickPageProps) {
+  const [queryText, setQueryText] = useState('');
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analysis, setAnalysis] = useState<TrackTrickAnalysisData | null>(null);
+  const [savedReports, setSavedReports] = useState<any[]>([]);
+
+  useEffect(() => {
+    if (!isOpen && !embedded) return;
+    const unsub = subscribeToCloudTrackTrickReports((reports) => {
+      setSavedReports(reports);
+    });
+    return () => unsub();
+  }, [isOpen, embedded]);
+
+  if (!isOpen && !embedded) return null;
+
+  const handleAnalyze = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = queryText.trim();
+    if (!cleaned) return;
+
+    setIsAnalyzing(true);
+    try {
+      const res = await fetch(resolveApiUrl('/api/ai/assist'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetSection: 'TRACKTRICK',
+          textPrompt: cleaned,
+        }),
+      });
+      const data = await res.json();
+      const parsed: TrackTrickAnalysisData | undefined = data?.analysis;
+      if (!parsed) {
+        toast.error('Analisi TrackTrick non disponibile.');
+        return;
+      }
+
+      const enriched: TrackTrickAnalysisData = {
+        ...parsed,
+        provider: data?.provider || 'local',
+      };
+      setAnalysis(enriched);
+
+      await saveTrackTrickReportToCloud({
+        entityName: enriched.entityName,
+        queryText: cleaned,
+        summary: enriched.summary,
+        riskScore: enriched.riskScore,
+        trueCostHeadline: enriched.trueCost.headline,
+        trickHeadline: enriched.trick.headline,
+        watchHeadline: enriched.watch.headline,
+        actHeadline: enriched.act.headline,
+        provider: enriched.provider,
+      });
+    } catch {
+      toast.error('Errore connessione TrackTrick AI');
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
+
+  return (
+    <div
+      className={
+        embedded
+          ? 'w-full h-full pt-14 bg-zinc-950 text-white flex flex-col overflow-y-auto'
+          : 'fixed inset-0 z-50 pt-14 bg-zinc-950/95 backdrop-blur-md text-white flex flex-col overflow-y-auto'
+      }
+    >
+      <div className="max-w-3xl w-full mx-auto px-4 pb-10 space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#00ff66]/15 border border-[#00ff66]/40 flex items-center justify-center text-[#00ff66]">
+              <Radar className="w-5 h-5 animate-pulse" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-base sm:text-lg font-black tracking-wider text-white">
+                  TRACKTRICK<span className="text-[#00ff66]">™</span>
+                </h1>
+                <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-[#00ff66]/20 text-[#00ff66] border border-[#00ff66]/30">
+                  RADAR ANTIFRODE
+                </span>
+              </div>
+              <p className="text-[11px] font-mono tracking-widest text-zinc-400">
+                TRACK. TRICK. ACT. · Trasparenza e svelamento costi nascosti
+              </p>
+            </div>
+          </div>
+
+          {!embedded && onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Chiudi TrackTrick AI"
+              className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Input ricerca / entità o documento */}
+        <form onSubmit={handleAnalyze} className="flex flex-col sm:flex-row gap-2">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-[#00ff66] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={queryText}
+              onChange={(e) => setQueryText(e.target.value)}
+              placeholder="Inserisci prodotto, contratto, bolletta, marchio o tariffa da verificare..."
+              className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-black border border-zinc-800 text-xs sm:text-sm text-white placeholder-zinc-500 focus:border-[#00ff66] focus:outline-none"
+              required
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={isAnalyzing || !queryText.trim()}
+            className="px-5 py-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0 shadow-lg shadow-[#00ff66]/20"
+          >
+            {isAnalyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+            <span>{isAnalyzing ? 'Scansione in corso...' : 'Scansiona Trucco'}</span>
+          </button>
+        </form>
+
+        {/* Canali di Soluzione Diretti: Offerte Locali Pi Coin vs Cataloghi Esteri Affiliati */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenLocalMarket) onOpenLocalMarket();
+              else if (onClose) onClose();
+            }}
+            className="p-3 rounded-2xl bg-gradient-to-r from-emerald-950/60 to-zinc-900 border border-emerald-500/30 hover:border-[#00ff66] flex items-center justify-between text-left group transition-all cursor-pointer"
+          >
+            <div className="space-y-0.5">
+              <span className="text-[10px] font-mono text-[#00ff66] uppercase font-bold block">
+                Circuito Interno Pi Network
+              </span>
+              <span className="text-xs font-black text-white group-hover:text-[#00ff66] transition-colors">
+                Negozi Locali &amp; Annunci P2P (π)
+              </span>
+              <p className="text-[10px] text-zinc-400">Prezzi trasparenti in Pi Coin sul Globo e Km0</p>
+            </div>
+            <span className="text-xs font-bold text-[#00ff66] group-hover:translate-x-1 transition-transform">
+              →
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenExternalMarket) onOpenExternalMarket();
+              else if (onClose) onClose();
+            }}
+            className="p-3 rounded-2xl bg-gradient-to-r from-purple-950/40 to-zinc-900 border border-purple-500/30 hover:border-purple-400 flex items-center justify-between text-left group transition-all cursor-pointer"
+          >
+            <div className="space-y-0.5">
+              <span className="text-[10px] font-mono text-purple-300 uppercase font-bold block">
+                Canale Esterno Tracciato
+              </span>
+              <span className="text-xs font-black text-white group-hover:text-purple-300 transition-colors">
+                Cataloghi Affiliati Mondiali
+              </span>
+              <p className="text-[10px] text-zinc-400">Verifica offerta sui marketplace internazionali</p>
+            </div>
+            <span className="text-xs font-bold text-purple-300 group-hover:translate-x-1 transition-transform">
+              →
+            </span>
+          </button>
+        </div>
+
+        {/* Scheda Analisi 4 Pilastri */}
+        {analysis && (
+          <div className="space-y-3 pt-2">
+            <div className="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest block">
+                  Entità scansionata
+                </span>
+                <h3 className="text-sm sm:text-base font-black text-white truncate">{analysis.entityName}</h3>
+                <p className="text-xs text-zinc-400 line-clamp-2 mt-0.5">{analysis.summary}</p>
+              </div>
+              <div className="text-right shrink-0">
+                <div
+                  className={`text-base font-mono font-black ${
+                    analysis.riskScore >= 65
+                      ? 'text-red-400'
+                      : analysis.riskScore >= 40
+                      ? 'text-amber-300'
+                      : 'text-[#00ff66]'
+                  }`}
+                >
+                  Indice Rischio {analysis.riskScore}%
+                </div>
+                <div className="text-[10px] font-mono text-zinc-500 uppercase">
+                  Motore: {analysis.provider || 'AI Radar'}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* TrueCost */}
+              <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-1.5">
+                <div className="flex items-center gap-1.5 text-xs font-black text-[#00ff66]">
+                  <Coins className="w-3.5 h-3.5" />
+                  <span>TrueCost (Costo Reale Stimato)</span>
+                </div>
+                <div className="text-xs font-bold text-white">{analysis.trueCost.headline}</div>
+                <ul className="space-y-1 text-[11px] text-zinc-300">
+                  {analysis.trueCost.points.map((pt, i) => (
+                    <li key={i}>• {pt}</li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Trick */}
+              <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-1.5">
+                <div className="flex items-center gap-1.5 text-xs font-black text-red-400">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>Trick (Trucchi & Costi Nascosti Rilevati)</span>
+                </div>
+                <div className="text-xs font-bold text-white">{analysis.trick.headline}</div>
+                <ul className="space-y-1 text-[11px] text-zinc-300">
+                  {analysis.trick.points.map((pt, i) => (
+                    <li key={i}>• {pt}</li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Watch */}
+              <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-1.5">
+                <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>Watch (Cosa Tenere d'Occhio)</span>
+                </div>
+                <div className="text-xs font-bold text-white">{analysis.watch.headline}</div>
+                <ul className="space-y-1 text-[11px] text-zinc-300">
+                  {analysis.watch.points.map((pt, i) => (
+                    <li key={i}>• {pt}</li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Act */}
+              <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-1.5">
+                <div className="flex items-center gap-1.5 text-xs font-black text-sky-400">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Act (Azione Consigliata per Risparmiare)</span>
+                </div>
+                <div className="text-xs font-bold text-white">{analysis.act.headline}</div>
+                <ul className="space-y-1 text-[11px] text-zinc-300">
+                  {analysis.act.points.map((pt, i) => (
+                    <li key={i}>• {pt}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Archivio privato utente su Firestore */}
+        {savedReports.length > 0 && (
+          <div className="space-y-2 pt-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-zinc-400">
+              <Clock className="w-3.5 h-3.5 text-[#00ff66]" />
+              <span>Verifiche salvate ({savedReports.length})</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {savedReports.slice(0, 6).map((rep) => (
+                <div
+                  key={rep.id}
+                  className="p-3 rounded-xl bg-zinc-900/50 border border-zinc-800 text-xs flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold text-white truncate">{rep.entityName}</div>
+                    <div className="text-[11px] text-zinc-400 truncate">{rep.summary}</div>
+                  </div>
+                  <span className="text-[11px] font-mono font-black text-amber-300 shrink-0">
+                    {rep.riskScore}%
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

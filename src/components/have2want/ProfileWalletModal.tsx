@@ -403,12 +403,12 @@ export default function ProfileWalletModal({
             )}
 
             {/* =====================================================
-                3. ADSTREAMMANAGER (spostato da Pubblicità in Profilo)
+                3. SUPPORTO PI ADS (Ricavo Piattaforma · Uso Gratuito)
                ===================================================== */}
             {activeSection === 'AD_STREAM' && (
               <div className="space-y-3">
                 <div className="text-xs font-black text-[#00ff66] uppercase tracking-wider text-center">
-                  AdStreamManager · Pi Ads SDK
+                  Supporto Gratuito Piattaforma · Pi Ads SDK
                 </div>
                 <AdRewardHub />
               </div>

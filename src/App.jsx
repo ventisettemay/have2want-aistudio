@@ -1453,6 +1453,16 @@ function Have2WantPlusMain() {
         <TrackTrickPage
           isOpen={showTrackTrickPage}
           onClose={() => setShowTrackTrickPage(false)}
+          onOpenLocalMarket={() => {
+            setShowTrackTrickPage(false);
+            ensureGlobeMountedForAction();
+            handleHorizontalIndexChange(6);
+          }}
+          onOpenExternalMarket={() => {
+            setShowTrackTrickPage(false);
+            ensureGlobeMountedForAction();
+            handleHorizontalIndexChange(7);
+          }}
         />
       )}
     </div>

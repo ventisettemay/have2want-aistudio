@@ -3,9 +3,7 @@ import { useAuth } from '@/lib/AuthContext';
 import {
   getPioneerRewardsState,
   subscribeRewardsState,
-  creditPiReward,
   setAdStreamEnabledPreference,
-  REWARDS_CONFIG,
 } from '@/lib/communityRewardsService';
 import { checkIsPiBrowser } from '@/lib/piSdkService';
 import { Button } from '@/components/ui/button';
@@ -31,10 +29,10 @@ export default function AdRewardHub() {
     return () => unsubscribe();
   }, [user?.id]);
 
-  const handleEarnListingCredit = async () => {
+  const handleSupportPlatformWithAd = async () => {
     if (!hasPiAdsSdk) {
-      toast.error('Pi Ads Rewarded disponibile solo dentro Pi Browser ufficiale', {
-        description: 'Nessun accredito simulato consentito fuori da Pi Network SDK.',
+      toast.error('Pi Ads ufficiale disponibile solo dentro Pi Browser', {
+        description: 'Le inserzioni supportano gratuitamente HAVE2WANT PLUS senza premi monetari agli utenti.',
       });
       return;
     }
@@ -53,25 +51,14 @@ export default function AdRewardHub() {
 
       const showRes = await piAds.showAd('rewarded');
       if (showRes?.result === 'AD_REWARDED') {
-        const res = creditPiReward(
-          'QUICK_SPONSOR_AD',
-          'Visione inserzione certificata Pi Ads Rewarded'
-        );
-        if (res.success) {
-          toast.success(
-            `+${res.piEarned.toFixed(3)} π accreditati sul tuo Wallet Pi!`,
-            {
-              description: `Saldo attuale: ${res.newBalancePi.toFixed(4)} π`,
-            }
-          );
-        } else {
-          toast.error('Impossibile accreditare Pi Coin in questo momento.');
-        }
+        toast.success('Supporto pubblicitario completato!', {
+          description: 'Uso gratuito della piattaforma e slot pubblicazione sbloccati (ricavo piattaforma PLATFORM_AD_REVENUE).',
+        });
       } else {
-        toast.info('Inserzione non completata: nessun accredito in π registrato.');
+        toast.info('Inserzione non completata.');
       }
     } catch (err) {
-      console.error('Errore Pi Ads Rewarded:', err);
+      console.error('Errore Pi Ads:', err);
       toast.error('Pi Ads non disponibile o interrotto durante la visione.');
     } finally {
       setIsWatching(false);
@@ -87,10 +74,10 @@ export default function AdRewardHub() {
         <div>
           <div className="flex items-center gap-1.5 text-emerald-400 font-black text-sm uppercase tracking-wider">
             <Zap className="w-4 h-4 fill-emerald-400" />
-            <span>HUB PI ADS &amp; WALLET π</span>
+            <span>SUPPORTO PI ADS &amp; WALLET π</span>
           </div>
           <p className="text-xs text-slate-300 mt-0.5">
-            Accredito diretto esclusivamente in Pi Coin (π)
+            Circuito interno Pi Coin (π) · Pubblicità a ricavo piattaforma
           </p>
         </div>
         <div className="text-right">
@@ -106,7 +93,7 @@ export default function AdRewardHub() {
       <div className="flex items-center gap-2.5 text-xs text-emerald-200 bg-emerald-950/30 rounded-xl px-3 py-2.5">
         <Info className="w-4 h-4 text-emerald-400 shrink-0" />
         <span>
-          Spot Pi Ads: <strong>+{REWARDS_CONFIG.PI_REWARDS.QUICK_SPONSOR_AD} π</strong> diretti sul Wallet interno (zero punti).
+          Gli utenti standard guardano spot Pi Ads per usare e pubblicare gratuitamente su <strong>HAVE2WANT PLUS</strong> (nessun compenso monetario per la visione).
         </span>
       </div>
 
@@ -122,7 +109,7 @@ export default function AdRewardHub() {
       <Button
         disabled={isWatching || !hasPiAdsSdk}
         className="w-full bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-400 text-slate-950 font-black text-xs uppercase py-3.5 rounded-xl shadow-lg shadow-emerald-500/20 cursor-pointer flex items-center justify-center gap-2 transition-all active:scale-98"
-        onClick={handleEarnListingCredit}
+        onClick={handleSupportPlatformWithAd}
       >
         {isWatching ? (
           <span className="animate-pulse">Verifica Pi Ads in corso...</span>
@@ -131,7 +118,7 @@ export default function AdRewardHub() {
             <Video className="w-4 h-4" />
             <span>
               {hasPiAdsSdk
-                ? `Guarda Video Pi Ads (+${REWARDS_CONFIG.PI_REWARDS.QUICK_SPONSOR_AD} π)`
+                ? 'Guarda Spot Pi Ads (Uso Gratuito Piattaforma)'
                 : 'Pi Ads disponibile solo in Pi Browser'}
             </span>
           </>
@@ -141,10 +128,10 @@ export default function AdRewardHub() {
       <div className="flex items-center justify-between pt-3 border-t border-slate-800">
         <div>
           <span className="text-xs font-semibold text-slate-200 block">
-            Preferenza Sponsor Rapidi
+            Preferenza Spot Pi Ads
           </span>
           <span className="text-[11px] text-slate-400 block">
-            Mostra inserzioni promozionali Pi Ads
+            Mostra inserzioni per mantenere l&apos;app gratuita
           </span>
         </div>
         <Switch

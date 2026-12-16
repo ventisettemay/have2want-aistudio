@@ -40,12 +40,16 @@ interface TrackTrickPageProps {
   isOpen?: boolean;
   onClose?: () => void;
   embedded?: boolean;
+  onOpenLocalMarket?: () => void;
+  onOpenExternalMarket?: () => void;
 }
 
 export default function TrackTrickPage({
   isOpen = true,
   onClose,
   embedded = false,
+  onOpenLocalMarket,
+  onOpenExternalMarket,
 }: TrackTrickPageProps) {
   const [queryText, setQueryText] = useState('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -174,32 +178,35 @@ export default function TrackTrickPage({
 
         {/* Canali di Soluzione Diretti: Offerte Locali Pi Coin vs Cataloghi Esteri Affiliati */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-          <a
-            href="/?search=prodotti&filter=VENDO"
-            onClick={(e) => {
-              if (embedded) {
-                // se siamo in modalità embedded, lascia gestire l'evento
-              }
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenLocalMarket) onOpenLocalMarket();
+              else if (onClose) onClose();
             }}
-            className="p-3 rounded-2xl bg-gradient-to-r from-emerald-950/60 to-zinc-900 border border-emerald-500/30 hover:border-[#00ff66] flex items-center justify-between text-left group transition-all"
+            className="p-3 rounded-2xl bg-gradient-to-r from-emerald-950/60 to-zinc-900 border border-emerald-500/30 hover:border-[#00ff66] flex items-center justify-between text-left group transition-all cursor-pointer"
           >
             <div className="space-y-0.5">
               <span className="text-[10px] font-mono text-[#00ff66] uppercase font-bold block">
                 Circuito Interno Pi Network
               </span>
               <span className="text-xs font-black text-white group-hover:text-[#00ff66] transition-colors">
-                Negozi Locali & Annunci P2P (π)
+                Negozi Locali &amp; Annunci P2P (π)
               </span>
               <p className="text-[10px] text-zinc-400">Prezzi trasparenti in Pi Coin sul Globo e Km0</p>
             </div>
             <span className="text-xs font-bold text-[#00ff66] group-hover:translate-x-1 transition-transform">
               →
             </span>
-          </a>
+          </button>
 
-          <a
-            href="/?search=offerte"
-            className="p-3 rounded-2xl bg-gradient-to-r from-purple-950/40 to-zinc-900 border border-purple-500/30 hover:border-purple-400 flex items-center justify-between text-left group transition-all"
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenExternalMarket) onOpenExternalMarket();
+              else if (onClose) onClose();
+            }}
+            className="p-3 rounded-2xl bg-gradient-to-r from-purple-950/40 to-zinc-900 border border-purple-500/30 hover:border-purple-400 flex items-center justify-between text-left group transition-all cursor-pointer"
           >
             <div className="space-y-0.5">
               <span className="text-[10px] font-mono text-purple-300 uppercase font-bold block">
@@ -213,7 +220,7 @@ export default function TrackTrickPage({
             <span className="text-xs font-bold text-purple-300 group-hover:translate-x-1 transition-transform">
               →
             </span>
-          </a>
+          </button>
         </div>
 
         {/* Scheda Analisi 4 Pilastri */}

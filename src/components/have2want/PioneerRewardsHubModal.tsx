@@ -17,7 +17,6 @@ import {
   getPioneerRewardsState,
   calculateWithdrawalBreakdown,
   executePiWithdrawal,
-  creditPiReward,
   REWARDS_CONFIG,
   PioneerRewardsState,
 } from '@/lib/communityRewardsService';
@@ -74,8 +73,8 @@ export const PioneerRewardsHubModal: React.FC<PioneerRewardsHubModalProps> = ({
 
   const handleWatchQuickAd = async () => {
     if (!hasRealPiAdsSdk) {
-      toast.error('Pi Ads Rewarded disponibile solo dentro Pi Browser ufficiale', {
-        description: 'Nessun accredito simulato consentito fuori da Pi.Ads.showAd("rewarded").',
+      toast.error('Pi Ads ufficiale disponibile solo dentro Pi Browser', {
+        description: 'Le inserzioni sostengono gratuitamente HAVE2WANT PLUS senza accrediti monetari agli utenti.',
       });
       return;
     }
@@ -91,15 +90,11 @@ export const PioneerRewardsHubModal: React.FC<PioneerRewardsHubModalProps> = ({
       }
       const showRes = await piAds.showAd('rewarded');
       if (showRes?.result === 'AD_REWARDED') {
-        const result = creditPiReward('QUICK_SPONSOR_AD', 'Visione certificata Pi Ads Rewarded');
-        if (result.success) {
-          setRewardsState(getPioneerRewardsState());
-          toast.success('🎉 Sponsor Pi Ads completato!', {
-            description: `Hai ricevuto +${result.piEarned.toFixed(3)} π sul tuo Wallet Pi.`,
-          });
-        }
+        toast.success('Supporto Pi Ads completato!', {
+          description: 'Uso gratuito della piattaforma confermato (ricavo destinato a PLATFORM_AD_REVENUE).',
+        });
       } else {
-        toast.info('Inserzione Pi Ads non completata: nessun accredito registrato.');
+        toast.info('Inserzione Pi Ads non completata.');
       }
     } catch (err) {
       console.error('Errore Pi Ads:', err);
@@ -397,25 +392,25 @@ export const PioneerRewardsHubModal: React.FC<PioneerRewardsHubModalProps> = ({
                       <PlayCircle className="w-4 h-4" />
                     </div>
                     <div>
-                      <h4 className="font-black text-white text-xs">Sponsor Istantaneo Partner (Pi Ads)</h4>
-                      <p className="text-[10px] text-zinc-400">Accredito diretto in Pi Coin</p>
+                      <h4 className="font-black text-white text-xs">Supporto Gratuito Piattaforma (Pi Ads)</h4>
+                      <p className="text-[10px] text-zinc-400">Ricavo pubblicitario piattaforma (zero premi monetari utente)</p>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 rounded-lg bg-zinc-800 text-amber-300 font-mono font-bold text-xs">
-                    +{REWARDS_CONFIG.PI_REWARDS.QUICK_SPONSOR_AD} π
+                  <span className="px-2 py-0.5 rounded-lg bg-zinc-800 text-emerald-300 font-mono font-bold text-xs">
+                    USO GRATUITO
                   </span>
                 </div>
                 <p className="text-zinc-400 text-[11px]">
-                  Guarda uno spot partner breve in Pi Browser per ricevere Pi Coin sul saldo.
+                  Guarda uno spot partner breve in Pi Browser per sbloccare gratuitamente pubblicazione e funzioni app senza accrediti monetari.
                 </p>
 
                 {isWatchingAd ? (
                   <div className="p-4 rounded-xl bg-zinc-950 border border-amber-500/50 text-center space-y-2">
                     <div className="text-xs text-amber-300 font-bold animate-pulse">
-                      📺 Verifica annuncio ufficiale Pi Ads in corso...
+                      Verifica annuncio ufficiale Pi Ads in corso...
                     </div>
                     <p className="text-[10px] text-zinc-400">
-                      In attesa di conferma AD_REWARDED da Pi SDK
+                      In attesa di conferma da Pi SDK
                     </p>
                   </div>
                 ) : (
@@ -428,7 +423,7 @@ export const PioneerRewardsHubModal: React.FC<PioneerRewardsHubModalProps> = ({
                     <PlayCircle className="w-3.5 h-3.5" />
                     <span>
                       {hasRealPiAdsSdk
-                        ? `Guarda Pi Ads Rewarded (+${REWARDS_CONFIG.PI_REWARDS.QUICK_SPONSOR_AD} π)`
+                        ? 'Guarda Spot Pi Ads (Supporto Piattaforma)'
                         : 'Pi Ads Reale disponibile solo in Pi Browser'}
                     </span>
                   </button>

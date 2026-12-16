@@ -2711,28 +2711,22 @@ export default function Urbano3D({
             </button>
 
             {/* TOGGLE GOOGLE PHOTOREALISTIC 3D TILES OPZIONALE (GATED DA CHIAVE API) */}
-            <button
-              id="btn-urbano-photorealistic"
-              type="button"
-              onClick={() => {
-                const hasKey = Boolean(getConfiguredGoogleMapsKey());
-                if (!useGooglePhotorealistic && !hasKey) {
-                  toast.info('Google Photorealistic 3D Tiles richiede VITE_GOOGLE_MAPS_API_KEY', {
-                    description: 'Apro l’informativa sicura a costo zero con fallback Open-Data 3D.',
-                  });
-                }
-                setUseGooglePhotorealistic((prev) => !prev);
-              }}
-              className={`w-10 h-10 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer transition-all border active:scale-90 font-black text-[8px] ${
-                useGooglePhotorealistic
-                  ? 'bg-[#00ff66] text-black border-[#00ff66] shadow-[#00ff66]/30'
-                  : 'bg-slate-900/90 text-amber-300 border-slate-700/80 hover:bg-slate-800'
-              }`}
-              title="Google Photorealistic 3D Tiles (Opzionale con API Key)"
-            >
-              <Building2 className="w-4 h-4" />
-              <span className="leading-none mt-0.5">FOTO3D</span>
-            </button>
+            {Boolean(getConfiguredGoogleMapsKey()) && (
+              <button
+                id="btn-urbano-photorealistic"
+                type="button"
+                onClick={() => setUseGooglePhotorealistic((prev) => !prev)}
+                className={`w-10 h-10 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer transition-all border active:scale-90 font-black text-[8px] ${
+                  useGooglePhotorealistic
+                    ? 'bg-[#00ff66] text-black border-[#00ff66] shadow-[#00ff66]/30'
+                    : 'bg-slate-900/90 text-amber-300 border-slate-700/80 hover:bg-slate-800'
+                }`}
+                title="Google Photorealistic 3D Tiles (Opzionale con API Key)"
+              >
+                <Building2 className="w-4 h-4" />
+                <span className="leading-none mt-0.5">FOTO3D</span>
+              </button>
+            )}
 
             {/* WEBCAM LIVE WINDY V3 */}
             <button
