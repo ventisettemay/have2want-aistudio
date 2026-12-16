@@ -5,7 +5,9 @@ import MarketplaceOrderModal, { MarketplaceOrderTarget } from './MarketplaceOrde
 import DisappearingAdBanner from './DisappearingAdBanner';
 import PageHeader from './PageHeader';
 import { toast } from 'sonner';
-import { X, Sprout, Navigation, Plus, Video, MessageCircle, MapPin, ShoppingBag, ChevronDown, ChevronUp } from 'lucide-react';
+import { saveKmZeroProductToCloud, subscribeToCloudKmZeroProducts } from '@/lib/firestoreService';
+import { resolveApiUrl } from '@/lib/apiConfig';
+import { X, Sprout, Navigation, Plus, Video, MessageCircle, MapPin, ShoppingBag, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
 
 interface VetrinaKmZeroProps {
   currentUser?: any;
@@ -35,6 +37,12 @@ export default function VetrinaKmZero({
   const [orderTarget, setOrderTarget] = useState<MarketplaceOrderTarget | null>(null);
   const [showOrdersHistory, setShowOrdersHistory] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Record<string | number, boolean>>({});
+  const [isMerchantAiRunning, setIsMerchantAiRunning] = useState(false);
+  const [km0AiReport, setKm0AiReport] = useState<{
+    missingFields: string[];
+    drawbacksOrRisks: string[];
+    transparencyNotices: string[];
+  } | null>(null);
 
   const [newProduct, setNewProduct] = useState({
     name: '',
@@ -48,56 +56,14 @@ export default function VetrinaKmZero({
     partNumber: '',
   });
 
-  const [products, setProducts] = useState<any[]>([
-    {
-      id: 1,
-      name: "Arance Rosse di Sicilia IGP",
-      description: "Raccolte direttamente dal campo al mattino, non trattate con buccia edibile, ideali per spremute.",
-      imageUrl: "https://images.unsplash.com/photo-1611080626919-7cf5a9dbab5b?w=600&auto=format&fit=crop&q=80",
-      category: "ORTOFRUTTA",
-      location: "Lentini (SR)",
-      lat: 37.2845,
-      lng: 14.9963,
-      pricePi: 0.8,
-      merchantId: "m_orto",
-      sku: "KM0-ORTO-001",
-      ean: "8001234000011",
-      partNumber: "LOT-SIC-AR1",
-      isDemo: true,
-    },
-    {
-      id: 2,
-      name: "Pescato Locale del Giorno",
-      description: "Sbarcato al porto canale all'alba. Consegna immediata al banco ittico di prossimità per i residenti.",
-      imageUrl: "https://images.unsplash.com/photo-1534948216015-843149f72be3?w=600&auto=format&fit=crop&q=80",
-      category: "PESCHERIA",
-      location: "Porto di Mazara del Vallo",
-      lat: 37.6513,
-      lng: 12.5917,
-      pricePi: 2.5,
-      merchantId: "m_porto",
-      sku: "KM0-PESC-002",
-      ean: "8001234000028",
-      partNumber: "LOT-MAZ-PS2",
-      isDemo: true,
-    },
-    {
-      id: 3,
-      name: "Caciocavallo Ragusano DOP di Masseria",
-      description: "Formaggio tipico a pasta filata prodotto con latte intero crudo di mucche al pascolo naturale.",
-      imageUrl: "https://images.unsplash.com/photo-1486297678162-eb2a19b0a32d?w=600&auto=format&fit=crop&q=80",
-      category: "CASEIFICIO",
-      location: "Ragusa",
-      lat: 36.9269,
-      lng: 14.7255,
-      pricePi: 1.8,
-      merchantId: "m_casaro",
-      sku: "KM0-CASE-003",
-      ean: "8001234000035",
-      partNumber: "LOT-RAG-CC3",
-      isDemo: true,
-    }
-  ]);
+  const [products, setProducts] = useState<any[]>([]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeToCloudKmZeroProducts((cloudProducts) => {
+      setProducts(cloudProducts.filter((item) => item && !item.isDemo));
+    });
+    return unsubscribe;
+  }, []);
 
   useEffect(() => {
     localStorage.setItem('h2w_share_location', String(shareLocation));
@@ -118,18 +84,63 @@ export default function VetrinaKmZero({
     const nowId = Date.now();
     const productToAdd = {
       ...newProduct,
-      id: nowId,
+      id: `km0_${nowId}`,
       pricePi: parseFloat(newProduct.pricePi) || 5,
       merchantId: currentUser?.id || "m_local",
       sku: newProduct.sku.trim() || `KM0-${String(nowId).slice(-6)}`,
       ean: newProduct.ean.trim() || `800${String(nowId).slice(-10)}`,
       partNumber: newProduct.partNumber.trim() || `PN-KM0-${String(nowId).slice(-4)}`,
+      createdAt: new Date().toISOString(),
       isDemo: false,
     };
     setProducts([productToAdd, ...products]);
+    void saveKmZeroProductToCloud(productToAdd);
     setShowUploadForm(false);
     setIsSubscribed(true);
     toast.success("Produzione agricola inserita nella Filiera Km 0!");
+  };
+
+  const handleRunKm0MerchantAi = async () => {
+    setIsMerchantAiRunning(true);
+    try {
+      const res = await fetch(resolveApiUrl('/api/merchant/ai'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          draft: {
+            title: newProduct.name,
+            description: newProduct.description,
+            pricePi: newProduct.pricePi ? Number(newProduct.pricePi) : null,
+            category: newProduct.category,
+            location: newProduct.location,
+            deliveryMode: 'Ritiro in azienda Km 0',
+          },
+          context: { channel: 'KM0' },
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (data?.success && data?.suggestion) {
+        setNewProduct((prev) => ({
+          ...prev,
+          name: prev.name.trim() || data.suggestion.title || prev.name,
+          description: prev.description.trim() || data.suggestion.description || prev.description,
+        }));
+        setKm0AiReport({
+          missingFields: Array.isArray(data.missingFields) ? data.missingFields : [],
+          drawbacksOrRisks: Array.isArray(data.drawbacksOrRisks) ? data.drawbacksOrRisks : [],
+          transparencyNotices: Array.isArray(data.transparencyNotices)
+            ? data.transparencyNotices
+            : [],
+        });
+        toast.success('Controllo Commerciante AI completato.');
+      } else {
+        toast.error('Commerciante AI non disponibile.');
+      }
+    } catch {
+      toast.error('Errore connessione Commerciante AI');
+    } finally {
+      setIsMerchantAiRunning(false);
+    }
   };
 
   if (!isOpen && !embedded) return null;
@@ -246,6 +257,31 @@ export default function VetrinaKmZero({
                 />
               </div>
 
+              <textarea
+                rows={2}
+                placeholder="Descrizione raccolta, origine e condizioni reali..."
+                value={newProduct.description}
+                onChange={e => setNewProduct({ ...newProduct, description: e.target.value })}
+                className="w-full p-2.5 rounded-xl text-xs bg-zinc-950 text-white border-0 focus:outline-none focus:ring-1 focus:ring-[#00ff66]"
+              />
+
+              {km0AiReport && (
+                <div className="p-3 rounded-xl bg-zinc-950 text-[11px] space-y-1">
+                  <div className="font-bold text-[#00ff66]">Verifica Commerciante AI</div>
+                  {km0AiReport.missingFields.length > 0 && (
+                    <div className="text-amber-300">
+                      Campi mancanti: {km0AiReport.missingFields.join(', ')}
+                    </div>
+                  )}
+                  {km0AiReport.drawbacksOrRisks.map((d, i) => (
+                    <div key={i} className="text-amber-200">• {d}</div>
+                  ))}
+                  {km0AiReport.transparencyNotices.slice(0, 2).map((t, i) => (
+                    <div key={i} className="text-zinc-400">• {t}</div>
+                  ))}
+                </div>
+              )}
+
               <div className="flex items-center justify-between py-2 text-xs">
                 <span className="font-bold text-zinc-300">Accetti pagamenti diretti in Pi Network? (Tariffa agevolata 50%)</span>
                 <input
@@ -256,7 +292,16 @@ export default function VetrinaKmZero({
                 />
               </div>
 
-              <div className="flex justify-end gap-2 text-xs font-bold pt-2">
+              <div className="flex flex-wrap justify-end gap-2 text-xs font-bold pt-2">
+                <button
+                  type="button"
+                  onClick={handleRunKm0MerchantAi}
+                  disabled={isMerchantAiRunning}
+                  className="px-3.5 py-2 rounded-xl bg-zinc-800 text-[#00ff66] hover:bg-zinc-700 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{isMerchantAiRunning ? 'Analisi...' : 'Commerciante AI'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setShowUploadForm(false)}

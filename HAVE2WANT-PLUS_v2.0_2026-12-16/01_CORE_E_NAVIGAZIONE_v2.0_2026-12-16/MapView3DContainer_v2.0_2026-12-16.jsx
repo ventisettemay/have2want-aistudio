@@ -1539,6 +1539,8 @@ export default function MapView3DContainer({
               externalSearchQuery={searchQuery}
               externalCategory={selectedCategory}
               countryName={selectedCountry?.name || ''}
+              countryCode={selectedCountry?.code || 'IT'}
+              internalMerchants={sponsoredBusinesses}
               onSelectListingForTrade={(listing) => {
                 if (onTriggerHandshake) onTriggerHandshake(listing);
               }}

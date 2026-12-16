@@ -105,6 +105,12 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
 
   const [isDictating, setIsDictating] = useState(false);
   const [isAiFilling, setIsAiFilling] = useState(false);
+  const [merchantAiReport, setMerchantAiReport] = useState<{
+    missingFields: string[];
+    drawbacksOrRisks: string[];
+    transparencyNotices: string[];
+    complianceNote?: string;
+  } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const activeRecognitionRef = useRef<any>(null);
@@ -179,19 +185,37 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
   };
 
   const handleAiAssist = async () => {
-    if (!newTitle.trim() && !imagePreview) return;
+    if (!newTitle.trim() && !newDescription.trim() && !imagePreview) return;
     setIsAiFilling(true);
     try {
-      const res = await fetch(resolveApiUrl("/api/ai/assist"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          targetSection: "LISTING",
-          textPrompt: newTitle.trim(),
-          imageBase64: imagePreview || "",
+      const [assistRes, merchantRes] = await Promise.all([
+        fetch(resolveApiUrl("/api/ai/assist"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            targetSection: "LISTING",
+            textPrompt: newTitle.trim(),
+            imageBase64: imagePreview || "",
+          }),
         }),
-      });
-      const data = await res.json();
+        fetch(resolveApiUrl("/api/merchant/ai"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            draft: {
+              title: newTitle.trim(),
+              description: newDescription.trim(),
+              pricePi: newIntent === "VENDO" && newPiPrice ? Number(newPiPrice) : null,
+              category: newCategory,
+              location: newCity.trim(),
+              deliveryMode: "Ritiro a mano o spedizione P2P",
+            },
+            context: { channel: "LISTING", merchantVerified: Boolean((currentUser as any)?.verified_pioneer) },
+          }),
+        }),
+      ]);
+
+      const data = await assistRes.json().catch(() => null);
       if (data?.success && data.suggestion) {
         const s = data.suggestion;
         if (s.title) setNewTitle(s.title);
@@ -200,6 +224,20 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
           setNewPiPrice(String(s.estimatedPiPrice));
         }
         if (s.category) setNewCategory(s.category as RealCategoryKey);
+      }
+
+      const merchantData = await merchantRes.json().catch(() => null);
+      if (merchantData?.success) {
+        setMerchantAiReport({
+          missingFields: Array.isArray(merchantData.missingFields) ? merchantData.missingFields : [],
+          drawbacksOrRisks: Array.isArray(merchantData.drawbacksOrRisks)
+            ? merchantData.drawbacksOrRisks
+            : [],
+          transparencyNotices: Array.isArray(merchantData.transparencyNotices)
+            ? merchantData.transparencyNotices
+            : [],
+          complianceNote: merchantData?.suggestion?.complianceNote,
+        });
       }
     } catch {
       // silent fallback
@@ -343,8 +381,13 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
         avatar:
           currentUser?.avatar ||
           "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
-        reputation: currentUser?.reputation || 5.0,
-        isPioneerVerified: true,
+        reputation:
+          typeof (currentUser as any)?.reputation === "number"
+            ? (currentUser as any).reputation
+            : typeof (currentUser as any)?.trust_rating === "number"
+            ? (currentUser as any).trust_rating
+            : null,
+        isPioneerVerified: Boolean((currentUser as any)?.verified_pioneer),
         city: newCity.trim(),
       },
       ...(hasValidCoord && isValidCoord(fuzzyLat, fuzzyLng) ? { lat: fuzzyLat, lng: fuzzyLng } : {}),
@@ -462,11 +505,11 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
                 <button
                   type="button"
                   onClick={handleAiAssist}
-                  disabled={isAiFilling || (!newTitle.trim() && !imagePreview)}
+                  disabled={isAiFilling || (!newTitle.trim() && !newDescription.trim() && !imagePreview)}
                   className="text-[11px] px-2.5 py-1 rounded-lg bg-zinc-900 text-[#00ff66] border border-zinc-800 hover:border-[#00ff66]/60 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
                 >
                   <Sparkles className="w-3 h-3" />
-                  <span>{isAiFilling ? "..." : "AI"}</span>
+                  <span>{isAiFilling ? "..." : "Commerciante AI"}</span>
                 </button>
                 <button
                   type="button"
@@ -660,6 +703,25 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
               </div>
             )}
           </div>
+
+          {merchantAiReport && (
+            <div className="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800 text-[11px] space-y-1">
+              <div className="font-bold text-[#00ff66]">
+                Analisi Commerciante AI (oggettiva e imparziale)
+              </div>
+              {merchantAiReport.missingFields.length > 0 && (
+                <div className="text-amber-300">
+                  Campi mancanti: {merchantAiReport.missingFields.join(", ")}
+                </div>
+              )}
+              {merchantAiReport.drawbacksOrRisks.map((d, i) => (
+                <div key={i} className="text-amber-200">• Limite rilevato: {d}</div>
+              ))}
+              {merchantAiReport.transparencyNotices.slice(0, 2).map((t, i) => (
+                <div key={i} className="text-zinc-400">• {t}</div>
+              ))}
+            </div>
+          )}
 
           <button
             type="submit"

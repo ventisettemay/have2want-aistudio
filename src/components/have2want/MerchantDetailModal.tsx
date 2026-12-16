@@ -18,8 +18,10 @@ import {
 import { toast } from 'sonner';
 import { classifyMerchantPin, MerchantPinCategory } from '@/lib/merchantPinClassifier';
 import { executePiSdkPayment } from '@/lib/piSdkService';
+import { computeSellerReputation } from '@/lib/verifiedReviewsService';
 import VideoBannerAndPin from './VideoBannerAndPin';
 import PageHeader from './PageHeader';
+import VerifiedReviewModal from './VerifiedReviewModal';
 
 export interface MerchantBusinessItem {
   id: string;
@@ -79,6 +81,7 @@ export default function MerchantDetailModal({
   const [filterCategory, setFilterCategory] = useState<CategoryFilter>('ALL');
   const [piAmount, setPiAmount] = useState<string>('0.5');
   const [isPayingPi, setIsPayingPi] = useState(false);
+  const [showReviewsModal, setShowReviewsModal] = useState(false);
 
   const enrichedBusinesses = useMemo(
     () =>
@@ -165,9 +168,25 @@ export default function MerchantDetailModal({
                 {visual.icon}
               </div>
               <div className="min-w-0">
-                <div className="text-[11px] font-bold text-amber-300">
-                  {visual.badgeLabel} · {(selectedBusiness.rating ?? 4.9).toFixed(1)} ★
-                </div>
+                {(() => {
+                  const rep = computeSellerReputation(selectedBusiness.id || selectedBusiness.name);
+                  const ratingLabel =
+                    rep.averageStars !== null
+                      ? `${rep.averageStars.toFixed(1)} ★ (${rep.totalReviews} verific.)`
+                      : 'Nessuna recensione verificata';
+                  return (
+                    <div className="flex items-center gap-2 flex-wrap text-[11px] font-bold text-amber-300">
+                      <span>{visual.badgeLabel} · {ratingLabel}</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowReviewsModal(true)}
+                        className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px] cursor-pointer"
+                      >
+                        Storico recensioni
+                      </button>
+                    </div>
+                  );
+                })()}
                 <h2 className="text-lg font-black text-white break-words">{selectedBusiness.name}</h2>
                 <p className="text-xs text-zinc-400">
                   {selectedBusiness.categoryLabel || selectedBusiness.category || 'Attività Locale'}
@@ -344,6 +363,11 @@ export default function MerchantDetailModal({
             </div>
           </div>
         </div>
+        <VerifiedReviewModal
+          isOpen={showReviewsModal}
+          onClose={() => setShowReviewsModal(false)}
+          sellerUsername={selectedBusiness.id || selectedBusiness.name}
+        />
       </div>
     );
   }

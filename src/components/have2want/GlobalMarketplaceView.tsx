@@ -13,6 +13,7 @@ import {
   Flag,
   MapPin,
   ExternalLink,
+  Scale,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -24,14 +25,17 @@ import {
   PartnerWalletConfig,
 } from '@/lib/globalProductsCatalog';
 import { AbuseReportPayload, HaveWantListing, PioneerUser } from '@/types';
+import { auth } from '@/lib/firebase';
 import MarketplaceOrderModal, { MarketplaceOrderTarget } from './MarketplaceOrderModal';
 import BachecaLavoroP2P from './BachecaLavoroP2P';
 import DisappearingAdBanner from './DisappearingAdBanner';
 import { TerritorialAdBanner } from './TerritorialAdBanner';
 import { ListingDetailModal, ListingDetailItem } from './ListingDetailModal';
 import PageHeader from './PageHeader';
+import UniversalComparatorPanel from './UniversalComparatorPanel';
+import CommercialPlansModal from './CommercialPlansModal';
 
-export type GlobalMarketSection = 'ANNUNCI_P2P' | 'CATALOGO' | 'BARATTO' | 'LAVORO';
+export type GlobalMarketSection = 'ANNUNCI_P2P' | 'CATALOGO' | 'COMPARATOR' | 'BARATTO' | 'LAVORO';
 export type MarketIntentFilter = 'ALL' | 'VENDO' | 'SCAMBIO' | 'CERCO';
 
 function normalizeIntentFilter(raw?: string | null): MarketIntentFilter {
@@ -54,6 +58,8 @@ interface GlobalMarketplaceViewProps {
   onSelectListingForTrade?: (listing: HaveWantListing) => void;
   onReportAbuse?: (payload: AbuseReportPayload) => void;
   countryName?: string;
+  countryCode?: string;
+  internalMerchants?: Record<string, any>[];
   embedded?: boolean;
 }
 
@@ -67,6 +73,8 @@ export function GlobalMarketplaceView({
   externalCategory = 'ALL',
   onSelectListingForTrade,
   onReportAbuse,
+  countryCode = 'IT',
+  internalMerchants = [],
   embedded = false,
 }: GlobalMarketplaceViewProps) {
   const [activeSection, setActiveSection] = useState<GlobalMarketSection>(initialSection);
@@ -86,6 +94,7 @@ export function GlobalMarketplaceView({
   const [reportTargetListing, setReportTargetListing] = useState<HaveWantListing | null>(null);
   const [reportReason, setReportReason] = useState<AbuseReportPayload['reason']>('categoria_illegale_proibita');
   const [reportDetails, setReportDetails] = useState('');
+  const [showPlansModal, setShowPlansModal] = useState(false);
 
   const catalogCarouselRef = useRef<HTMLDivElement>(null);
   const p2pCarouselRef = useRef<HTMLDivElement>(null);
@@ -204,6 +213,13 @@ export function GlobalMarketplaceView({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            onClick={() => setShowPlansModal(true)}
+            className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-amber-300 font-bold text-xs cursor-pointer"
+          >
+            Piani
+          </button>
+          <button
+            type="button"
             onClick={() => {
               setOrderTarget(null);
               setShowOrdersModal(true);
@@ -261,6 +277,17 @@ export function GlobalMarketplaceView({
         </button>
         <button
           type="button"
+          id="btn-market-tab-comparator"
+          onClick={() => setActiveSection('COMPARATOR')}
+          className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer ${
+            activeSection === 'COMPARATOR' ? 'bg-[#00ff66] text-black' : 'bg-zinc-900 text-zinc-300'
+          }`}
+        >
+          <Scale className="w-3.5 h-3.5" />
+          <span>Comparatore</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveSection('LAVORO')}
           className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer ${
             activeSection === 'LAVORO' ? 'bg-[#00ff66] text-black' : 'bg-zinc-900 text-zinc-300'
@@ -271,7 +298,21 @@ export function GlobalMarketplaceView({
         </button>
       </div>
 
-      {activeSection === 'ANNUNCI_P2P' ? (
+      {activeSection === 'COMPARATOR' ? (
+        <UniversalComparatorPanel
+          listings={listings}
+          internalMerchants={internalMerchants}
+          initialQuery={searchQuery}
+          countryCode={countryCode || 'IT'}
+          userUid={auth?.currentUser?.uid || currentUser?.username || 'guest'}
+          username={currentUser?.username}
+          onSelectOrderTarget={(target) => {
+            setShowOrdersModal(false);
+            setOrderTarget(target);
+          }}
+          onOpenListing={(item) => setSelectedListingDetail(item)}
+        />
+      ) : activeSection === 'ANNUNCI_P2P' ? (
         <div className="px-4 py-3 max-w-7xl mx-auto w-full space-y-3">
           <TerritorialAdBanner
             onOpenRewardsHub={() => {
@@ -738,6 +779,12 @@ export function GlobalMarketplaceView({
           </div>
         </div>
       )}
+      <CommercialPlansModal
+        isOpen={showPlansModal}
+        onClose={() => setShowPlansModal(false)}
+        userUid={auth?.currentUser?.uid || currentUser?.username || 'guest'}
+        username={currentUser?.username}
+      />
     </div>
   );
 }

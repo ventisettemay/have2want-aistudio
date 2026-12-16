@@ -11,6 +11,7 @@ import {
   Wallet,
   Clock,
   AlertCircle,
+  Star,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Order } from '@/types';
@@ -23,6 +24,9 @@ import {
   saveNonCustodialOrderWallet,
 } from '@/lib/marketplaceOrdersService';
 import { checkIsPiBrowser, executePiSdkPayment } from '@/lib/piSdkService';
+import { listVerifiedReviews } from '@/lib/verifiedReviewsService';
+import { getPiIdentitySnapshot } from '@/lib/piIdentityService';
+import VerifiedReviewModal from './VerifiedReviewModal';
 
 export interface MarketplaceOrderTarget {
   itemTitle: string;
@@ -89,6 +93,10 @@ export default function MarketplaceOrderModal({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [qrInputs, setQrInputs] = useState<Record<string, string>>({});
   const [trackingInputs, setTrackingInputs] = useState<Record<string, string>>({});
+  const [reviewOrderTarget, setReviewOrderTarget] = useState<Order | null>(null);
+  const [reviewedOrderIds, setReviewedOrderIds] = useState<Set<string>>(() => {
+    return new Set(listVerifiedReviews().map((r) => r.orderId));
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -113,6 +121,7 @@ export default function MarketplaceOrderModal({
 
   const refreshOrders = () => {
     setOrders(listMarketplaceOrders());
+    setReviewedOrderIds(new Set(listVerifiedReviews().map((r) => r.orderId)));
   };
 
   const handleSaveExternalWallet = () => {
@@ -527,6 +536,26 @@ export default function MarketplaceOrderModal({
                           <span>TX Non-Custodial: {ord.handshakeTxId}</span>
                         </div>
                       )}
+
+                      {(ord.status === 'completato_ritirato' || ord.qrPickupValidated) && (
+                        <div className="pt-1 flex items-center justify-between gap-2 border-t border-zinc-800/80">
+                          <span className="text-[11px] text-zinc-400">
+                            {reviewedOrderIds.has(ord.id)
+                              ? 'Recensione verificata già registrata per questo ordine (1/1)'
+                              : 'Consegna verificata: puoi lasciare 1 recensione (1–5 ★)'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setReviewOrderTarget(ord)}
+                            className="px-3 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-amber-300 font-bold text-[11px] flex items-center gap-1 cursor-pointer shrink-0"
+                          >
+                            <Star className="w-3.5 h-3.5" />
+                            <span>
+                              {reviewedOrderIds.has(ord.id) ? 'Vedi recensioni' : 'Valuta ordine'}
+                            </span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })
@@ -535,6 +564,18 @@ export default function MarketplaceOrderModal({
           )}
         </div>
       </div>
+
+      <VerifiedReviewModal
+        isOpen={Boolean(reviewOrderTarget)}
+        onClose={() => {
+          setReviewOrderTarget(null);
+          refreshOrders();
+        }}
+        order={reviewOrderTarget}
+        currentUsername={currentUsername}
+        piIdentityVerified={getPiIdentitySnapshot().piAccountAuthenticated}
+        onReviewSubmitted={() => refreshOrders()}
+      />
     </div>
   );
 }

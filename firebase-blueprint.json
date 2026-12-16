@@ -340,10 +340,112 @@
         "trickHeadline": { "type": "string", "maxLength": 200 },
         "watchHeadline": { "type": "string", "maxLength": 200 },
         "actHeadline": { "type": "string", "maxLength": 200 },
+        "trackHeadline": { "type": "string", "maxLength": 200 },
+        "certifiedHeadline": { "type": "string", "maxLength": 200 },
         "provider": { "type": "string", "maxLength": 40 },
         "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "ownerUid", "entityName", "summary", "riskScore"]
+    },
+    "VerifiedReview": {
+      "title": "VerifiedReview",
+      "description": "Recensione verificata collegata ad ordine reale consegnato con cinque verifiche indipendenti.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "buyerUsername": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sellerUsername": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 1000 },
+        "moderationStatus": { "type": "string", "enum": ["pubblicata", "richiesta_prove", "sospesa_abuso", "respinta_duplicato"] },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "orderId", "buyerUid", "sellerUsername", "rating", "moderationStatus"]
+    },
+    "ReviewDispute": {
+      "title": "ReviewDispute",
+      "description": "Contestazione, richiesta prove o segnalazione abuso su recensione.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reviewId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "openedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["report_abuse", "request_proof", "seller_appeal"] },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["aperta", "richiesta_prove", "risolta_confermata", "risolta_sospesa"] },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "reviewId", "orderId", "openedByUid", "type", "reason", "status"]
+    },
+    "ModerationLog": {
+      "title": "ModerationLog",
+      "description": "Registro audit trasparente delle azioni di moderazione e riesame.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetType": { "type": "string", "enum": ["review", "account", "dispute"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "nextStatus": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "justification": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "targetType", "targetId", "actorUid", "action", "nextStatus", "justification"]
+    },
+    "PiIdentity": {
+      "title": "PiIdentity",
+      "description": "Stato separato identità Pi SDK, stato KYC API e conteggio transazioni verificate per utente.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "piUid": { "type": "string", "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 120 },
+        "piAccountAuthenticated": { "type": "boolean" },
+        "kycAttestationStatus": { "type": "string", "enum": ["non_disponibile_via_api", "non_verificato_preview", "verificato_pi_api"] },
+        "transactionsVerifiedCount": { "type": "number" },
+        "isDemoSession": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "ownerUid", "piAccountAuthenticated", "kycAttestationStatus"]
+    },
+    "UserEntitlement": {
+      "title": "UserEntitlement",
+      "description": "Piano commerciale attivo dell'utente (FREE, BASE, VIP, PREMIUM) collegato a pagamento verificato.",
+      "type": "object",
+      "properties": {
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 120 },
+        "activePlan": { "type": "string", "enum": ["FREE", "BASE", "VIP", "PREMIUM"] },
+        "purchasedPlans": { "type": "array" },
+        "lastPaymentId": { "type": "string", "maxLength": 128 },
+        "lastTxId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["userUid", "activePlan"]
+    },
+    "PlanPurchase": {
+      "title": "PlanPurchase",
+      "description": "Ricevuta persistente di acquisto piano commerciale in Pi Coin (BASE 5, VIP 25, PREMIUM 50).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 120 },
+        "planId": { "type": "string", "enum": ["BASE", "VIP", "PREMIUM"] },
+        "amountPi": { "type": "number" },
+        "paymentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "txid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["completato", "in_sospeso_recupero", "errore"] },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userUid", "planId", "amountPi", "paymentId", "txid", "status"]
     }
   },
   "firestore": {
@@ -415,6 +517,10 @@
       "schema": { "$ref": "#/entities/Km0Listing" },
       "description": "Produzioni agricole Km 0 in vendita diretta dal produttore locale."
     },
+    "/km0_products/{productId}": {
+      "schema": { "$ref": "#/entities/Km0Listing" },
+      "description": "Prodotti della Filiera Agricola Locale Km 0 salvati su Firestore."
+    },
     "/p2p_jobs/{jobId}": {
       "schema": { "$ref": "#/entities/P2PJob" },
       "description": "Annunci diretti di lavoro e scambio merce per lavoro P2P."
@@ -422,7 +528,32 @@
     "/tracktrick_reports/{reportId}": {
       "schema": { "$ref": "#/entities/TrackTrickReport" },
       "description": "Segnalazioni e analisi private TrackTrick AI visibili solo al proprietario autenticato."
+    },
+    "/verified_reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/VerifiedReview" },
+      "description": "Recensioni verificate legate a ordini reali consegnati."
+    },
+    "/review_disputes/{disputeId}": {
+      "schema": { "$ref": "#/entities/ReviewDispute" },
+      "description": "Contestazioni e richieste prove su recensioni verificate."
+    },
+    "/moderation_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ModerationLog" },
+      "description": "Log audit delle decisioni di moderazione."
+    },
+    "/pi_identities/{uid}": {
+      "schema": { "$ref": "#/entities/PiIdentity" },
+      "description": "Snapshot identità Pi SDK, stato KYC e transazioni verificate."
+    },
+    "/user_entitlements/{uid}": {
+      "schema": { "$ref": "#/entities/UserEntitlement" },
+      "description": "Piano commerciale attivo dell'utente (BASE, VIP, PREMIUM)."
+    },
+    "/plan_purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/PlanPurchase" },
+      "description": "Storico acquisti verificati piani commerciali Pi."
     }
   }
 }
+
 

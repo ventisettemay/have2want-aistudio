@@ -31,8 +31,15 @@ import {
   recordPiPayment,
   type WalletSyncEnv,
 } from './server/firestoreWalletSync';
+import type { AiAssistEnv } from './server/aiAssist';
+import { runMerchantAi } from './server/merchantAi';
 
-export interface WorkerEnv extends FirebaseTokenEnv, IdempotencyEnv, PiA2uEnv, WalletSyncEnv {
+export interface WorkerEnv
+  extends FirebaseTokenEnv,
+    IdempotencyEnv,
+    PiA2uEnv,
+    WalletSyncEnv,
+    AiAssistEnv {
   PI_API_KEY?: string;
   VITE_PI_SANDBOX?: string;
   ALLOWED_ORIGINS?: string;
@@ -1961,6 +1968,23 @@ export async function handleWorkerRequest(
     } catch (err: any) {
       return jsonResponse({ success: false, error: err?.message || 'Errore upvote' }, 502, {}, piCors.headers);
     }
+  }
+
+  if (method === 'POST' && pathname === '/api/merchant/ai') {
+    const body = await parseJsonBody(request);
+    if (!body || typeof body.draft !== 'object' || body.draft === null) {
+      return jsonResponse(
+        { success: false, error: 'Campo obbligatorio: draft (oggetto con i dati del venditore).' },
+        400,
+        NO_CACHE_HEADERS
+      );
+    }
+    const result = await runMerchantAi(
+      body.draft,
+      body.context && typeof body.context === 'object' ? body.context : {},
+      env
+    );
+    return jsonResponse(result, 200, NO_CACHE_HEADERS);
   }
 
   return jsonResponse({ error: 'Not Found' }, 404);

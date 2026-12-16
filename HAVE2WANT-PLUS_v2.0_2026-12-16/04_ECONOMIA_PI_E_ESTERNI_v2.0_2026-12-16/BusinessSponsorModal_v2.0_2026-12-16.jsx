@@ -10,6 +10,7 @@ import {
 import { executePiSdkPayment } from '@/lib/piSdkService';
 import { findCountryByNameOrCode, WORLD_COUNTRIES } from '@/lib/worldAtlas';
 import { spendMerchantPiBalance } from '@/lib/communityRewardsService';
+import { HAVE2WANT_COMMERCIAL_CHARTER } from '@/data/commercialCharter';
 
 export default function BusinessSponsorModal({
   isOpen = false,
@@ -53,6 +54,7 @@ export default function BusinessSponsorModal({
   const [externalPiTx, setExternalPiTx] = useState('');
   const [isPaying, setIsPaying] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
+  const [showCharter, setShowCharter] = useState(false);
 
   // Auto-prefill dati utente / posizione
   useEffect(() => {
@@ -418,6 +420,49 @@ export default function BusinessSponsorModal({
                     className="w-full px-3 py-2 rounded-xl bg-black border border-zinc-800 font-mono text-[11px] text-white"
                   />
                 )}
+              </div>
+            )}
+          </div>
+
+          {/* Principi Fondanti & Regolamento Commerciale */}
+          <div className="pt-2 border-t border-zinc-800 space-y-2">
+            <div className="flex items-start justify-between gap-2 text-[11px] text-zinc-400 leading-relaxed">
+              <span>
+                <strong className="text-zinc-200">Regolamento Commerciale (Art. 3–7):</strong> la promozione è identificabile e offre visibilità, senza mai comprare posizioni migliori nel comparatore o valutazioni positive. Prezzi, provenienza e condizioni devono essere trasparenti.
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowCharter((v) => !v)}
+                className="text-[#00ff66] hover:underline font-bold shrink-0 cursor-pointer"
+              >
+                {showCharter ? 'Chiudi carta' : 'Leggi principi'}
+              </button>
+            </div>
+            {showCharter && (
+              <div className="max-h-48 overflow-y-auto p-3 rounded-xl bg-black/70 border border-zinc-800 space-y-2 text-[11px] text-zinc-300">
+                <div className="font-bold text-white">{HAVE2WANT_COMMERCIAL_CHARTER.heading}</div>
+                {HAVE2WANT_COMMERCIAL_CHARTER.articles.map((art) => (
+                  <div key={art.number} className="space-y-0.5">
+                    <div className="font-semibold text-zinc-100">
+                      {art.number}. {art.title}
+                    </div>
+                    {art.paragraphs.map((p, idx) => (
+                      <p key={idx} className="text-zinc-400">
+                        {p}
+                      </p>
+                    ))}
+                  </div>
+                ))}
+                <div className="pt-1 border-t border-zinc-800 space-y-0.5">
+                  <div className="font-bold text-[#00ff66]">
+                    {HAVE2WANT_COMMERCIAL_CHARTER.finalDeclaration.title}
+                  </div>
+                  {HAVE2WANT_COMMERCIAL_CHARTER.finalDeclaration.paragraphs.map((p, idx) => (
+                    <p key={idx} className="text-zinc-300">
+                      {p}
+                    </p>
+                  ))}
+                </div>
               </div>
             )}
           </div>

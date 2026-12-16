@@ -4,6 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
 import { runAiAssist } from './server/aiAssist';
+import { runMerchantAi } from './server/merchantAi';
 import {
   hasFirebaseServiceAccount,
   mintFirebaseCustomToken,
@@ -3753,6 +3754,29 @@ async function startServer() {
       }
     }
   );
+
+  // Commerciante AI (/api/merchant/ai): testo commerciale verificato e anti-allucinazione
+  app.post('/api/merchant/ai', async (req, res) => {
+    const body = req.body;
+    if (!body || typeof body.draft !== 'object' || body.draft === null) {
+      return res.status(400).json({
+        success: false,
+        error: 'Campo obbligatorio: draft (oggetto con i dati del venditore).',
+      });
+    }
+    try {
+      const result = await runMerchantAi(
+        body.draft,
+        body.context && typeof body.context === 'object' ? body.context : {}
+      );
+      return res.status(200).json(result);
+    } catch (err: any) {
+      return res.status(502).json({
+        success: false,
+        error: err?.message || 'Errore Commerciante AI',
+      });
+    }
+  });
 
   // Unified 3-AI Assist Route (/api/ai/assist): Gemini (gemini-2.5-flash) -> Groq -> Cloudflare -> local
   app.post('/api/ai/assist', async (req, res) => {

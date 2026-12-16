@@ -10,6 +10,13 @@ export type AiAssistSection =
   | 'AD'
   | 'TRACKTRICK';
 
+export interface AiAssistEnv {
+  GEMINI_API_KEY?: string;
+  GROQ_API_KEY?: string;
+  CF_ACCOUNT_ID?: string;
+  CF_API_TOKEN?: string;
+}
+
 export interface AiAssistInput {
   targetSection?: AiAssistSection | string;
   textPrompt?: string;
@@ -17,6 +24,7 @@ export interface AiAssistInput {
   mimeType?: string;
   mediaUrl?: string;
   context?: Record<string, unknown>;
+  rawJson?: boolean;
 }
 
 export interface AiListingSuggestion {
@@ -51,6 +59,14 @@ export interface TrackTrickAnalysis {
     points: string[];
   };
   act: {
+    headline: string;
+    points: string[];
+  };
+  track: {
+    headline: string;
+    points: string[];
+  };
+  certified: {
     headline: string;
     points: string[];
   };
@@ -97,7 +113,8 @@ function buildTrackTrickPrompt(input: AiAssistInput): string {
   const ctx = input.context ? JSON.stringify(input.context) : '{}';
   return `Sei TrackTrick AI di HAVE2WANT PLUS. Analizza in italiano con testi ultra-concisi questa entità, offerta, bolletta, abbonamento o documento:
 "${text}"
-Contesto: ${ctx}
+Contesto reale piattaforma HAVE2WANT (offerte comparatore, costi rilevati, dati mancanti, recensioni verificate): ${ctx}
+Regola fondamentale: usa ESCLUSIVAMENTE i dati presenti nel prompt e nel contesto reale sopra; non inventare mai prezzi, recensioni, sconti o certificazioni assenti. Se nel contesto ci sono offerte reali o dati mancanti, riportali nei rispettivi pilastri.
 Restituisci SOLO JSON valido con questa struttura esatta:
 {
   "entityName": "nome sintetico max 50 caratteri",
@@ -118,6 +135,14 @@ Restituisci SOLO JSON valido con questa struttura esatta:
   "act": {
     "headline": "Azioni immediate consigliate",
     "points": ["azione pratica max 80 caratteri", "azione 2"]
+  },
+  "track": {
+    "headline": "Andamento da seguire nel tempo",
+    "points": ["indicatore da monitorare max 80 caratteri", "indicatore 2"]
+  },
+  "certified": {
+    "headline": "Verifiche e certificazioni disponibili",
+    "points": ["verifica documentabile max 80 caratteri", "verifica 2"]
   }
 }`;
 }
@@ -223,7 +248,21 @@ function normalizeTrackTrickAnalysis(
   const hasHighRiskWords = /(rinnovo|automatico|penale|commissione|nascosto|abbonamento|rata|fattura)/i.test(
     rawQuery
   );
-  const defaultScore = hasHighRiskWords ? 68 : 42;
+
+  const ctx = (input.context && typeof input.context === 'object' ? input.context : {}) as Record<string, any>;
+  const matchedOffersCount = Number(ctx.matchedOffersCount || 0);
+  const lowestTotalPi =
+    typeof ctx.lowestTotalPi === 'number' && Number.isFinite(ctx.lowestTotalPi)
+      ? ctx.lowestTotalPi
+      : null;
+  const missingDataCount = Number(ctx.missingDataCount || 0);
+  const verifiedReviewTotal = Number(ctx.verifiedReviewTotal || 0);
+  const verifiedReviewAverage =
+    typeof ctx.verifiedReviewAverage === 'number' && Number.isFinite(ctx.verifiedReviewAverage)
+      ? ctx.verifiedReviewAverage
+      : null;
+
+  const defaultScore = hasHighRiskWords ? 68 : missingDataCount > 0 ? 52 : 42;
   const riskScoreRaw = Number(parsed?.riskScore);
   const riskScore = Number.isFinite(riskScoreRaw)
     ? Math.max(5, Math.min(98, Math.round(riskScoreRaw)))
@@ -241,20 +280,50 @@ function normalizeTrackTrickAnalysis(
         : fallbackPoints,
   });
 
+  const trueCostFallback =
+    lowestTotalPi !== null
+      ? [
+          `Prezzo totale minimo rilevato su HAVE2WANT: ${lowestTotalPi.toFixed(2)} π (${matchedOffersCount} offerte).`,
+          'Confronta sempre spedizione dichiarata, unità di misura e garanzie.',
+        ]
+      : [
+          'Verifica canone annuo effettivo vs tariffa promozionale iniziale.',
+          'Controlla costi di attivazione, recesso anticipato e spese incasso.',
+        ];
+
+  const trickFallback =
+    missingDataCount > 0
+      ? [
+          `Rilevati ${missingDataCount} annunci/offerte con dati incompleti (es. spedizione o codici assenti).`,
+          'Voci accessorie o condizioni non dichiarate richiedono conferma scritta.',
+        ]
+      : [
+          'Clausole di rinnovo tacito o variazioni unilaterali oltre il primo periodo.',
+          'Voci accessorie non incluse nel prezzo base pubblicizzato.',
+        ];
+
+  const certifiedFallback =
+    verifiedReviewTotal > 0 && verifiedReviewAverage !== null
+      ? [
+          `Recensioni verificate reali su HAVE2WANT: ${verifiedReviewAverage.toFixed(1)}/5 (${verifiedReviewTotal} ordini).`,
+          'Verifica sempre consegna, pagamento ed esperienza documentata distintamente.',
+        ]
+      : [
+          'Nessuna recensione verificata collegata ad ordini reali rilevata finora.',
+          'Verifica che eventuali certificazioni siano consultabili su fonte ufficiale.',
+        ];
+
   return {
     entityName: safeEntity,
     summary: String(
-      parsed?.summary || `Controllo rapido costi nascosti e clausole su ${safeEntity}.`
+      parsed?.summary ||
+        (matchedOffersCount > 0
+          ? `Trovate ${matchedOffersCount} offerte HAVE2WANT per ${safeEntity}; controllo costi e verifiche.`
+          : `Controllo rapido costi nascosti e clausole su ${safeEntity}.`)
     ).slice(0, 160),
     riskScore,
-    trueCost: ensureSection(parsed?.trueCost, 'Costi reali e spese accessorie', [
-      'Verifica canone annuo effettivo vs tariffa promozionale iniziale.',
-      'Controlla costi di attivazione, recesso anticipato e spese incasso.',
-    ]),
-    trick: ensureSection(parsed?.trick, 'Possibili anomalie / vincoli', [
-      'Clausole di rinnovo tacito o variazioni unilaterali oltre il primo periodo.',
-      'Voci accessorie non incluse nel prezzo base pubblicizzato.',
-    ]),
+    trueCost: ensureSection(parsed?.trueCost, 'Costi reali e spese accessorie', trueCostFallback),
+    trick: ensureSection(parsed?.trick, 'Possibili anomalie / vincoli', trickFallback),
     watch: ensureSection(parsed?.watch, 'Alert attivi da monitorare', [
       'Scadenza finestra di disdetta gratuita prima del rinnovo.',
       'Controllo estratti conto e variazioni tariffarie mensili.',
@@ -263,11 +332,26 @@ function normalizeTrackTrickAnalysis(
       'Richiedi prospetto costi scritto tutto-incluso prima della firma.',
       'Imposta promemoria 15 giorni prima della scadenza contrattuale.',
     ]),
+    track: ensureSection(parsed?.track, 'Andamento da seguire nel tempo', [
+      matchedOffersCount > 0
+        ? `Monitora l'andamento delle ${matchedOffersCount} offerte interne e l'aggiornamento prezzi.`
+        : 'Confronta il costo effettivo mese per mese con il preventivo iniziale.',
+      'Annota ogni variazione di prezzo o servizio con la data.',
+    ]),
+    certified: ensureSection(
+      parsed?.certified,
+      'Verifiche e certificazioni disponibili',
+      certifiedFallback
+    ),
   };
 }
 
-async function tryGemini(promptText: string, input: AiAssistInput): Promise<Record<string, any> | null> {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+async function tryGemini(
+  promptText: string,
+  input: AiAssistInput,
+  env?: AiAssistEnv
+): Promise<Record<string, any> | null> {
+  const apiKey = (env?.GEMINI_API_KEY ?? process.env.GEMINI_API_KEY ?? '').trim();
   if (!isConfiguredSecret(apiKey)) return null;
 
   const ai = new GoogleGenAI({
@@ -296,7 +380,7 @@ async function tryGemini(promptText: string, input: AiAssistInput): Promise<Reco
   const response = await ai.models.generateContent({
     model: 'gemini-2.5-flash',
     contents: parts,
-    config: isTrackTrick
+    config: isTrackTrick || input.rawJson
       ? {
           responseMimeType: 'application/json',
         }
@@ -326,8 +410,8 @@ async function tryGemini(promptText: string, input: AiAssistInput): Promise<Reco
   return safeJsonParse(response.text || '');
 }
 
-async function tryGroq(promptText: string): Promise<Record<string, any> | null> {
-  const groqKey = (process.env.GROQ_API_KEY || '').trim();
+async function tryGroq(promptText: string, env?: AiAssistEnv): Promise<Record<string, any> | null> {
+  const groqKey = (env?.GROQ_API_KEY ?? process.env.GROQ_API_KEY ?? '').trim();
   if (!isConfiguredSecret(groqKey)) return null;
 
   const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -353,9 +437,9 @@ async function tryGroq(promptText: string): Promise<Record<string, any> | null> 
   return safeJsonParse(content);
 }
 
-async function tryCloudflareAi(promptText: string): Promise<Record<string, any> | null> {
-  const accountId = (process.env.CF_ACCOUNT_ID || '').trim();
-  const apiToken = (process.env.CF_API_TOKEN || '').trim();
+async function tryCloudflareAi(promptText: string, env?: AiAssistEnv): Promise<Record<string, any> | null> {
+  const accountId = (env?.CF_ACCOUNT_ID ?? process.env.CF_ACCOUNT_ID ?? '').trim();
+  const apiToken = (env?.CF_API_TOKEN ?? process.env.CF_API_TOKEN ?? '').trim();
   if (!isConfiguredSecret(accountId) || !isConfiguredSecret(apiToken)) return null;
 
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(
@@ -383,9 +467,44 @@ async function tryCloudflareAi(promptText: string): Promise<Record<string, any> 
 }
 
 /**
+ * Esegue un prompt generico che deve restituire JSON usando la stessa catena
+ * Gemini -> Groq -> Cloudflare -> null.
+ */
+export async function runStructuredPrompt(
+  promptText: string,
+  env?: AiAssistEnv
+): Promise<{
+  parsed: Record<string, any> | null;
+  provider: AiAssistResult['provider'];
+}> {
+  try {
+    const geminiResult = await tryGemini(promptText, { rawJson: true }, env);
+    if (geminiResult) return { parsed: geminiResult, provider: 'gemini' };
+  } catch {
+    // passa al provider successivo
+  }
+
+  try {
+    const groqResult = await tryGroq(promptText, env);
+    if (groqResult) return { parsed: groqResult, provider: 'groq' };
+  } catch {
+    // passa al provider successivo
+  }
+
+  try {
+    const cfResult = await tryCloudflareAi(promptText, env);
+    if (cfResult) return { parsed: cfResult, provider: 'cloudflare' };
+  } catch {
+    // nessuna risposta valida
+  }
+
+  return { parsed: null, provider: 'local' };
+}
+
+/**
  * Catena fallback 3 AI: Gemini (gemini-2.5-flash) -> Groq -> Cloudflare Workers AI -> fallback locale.
  */
-export async function runAiAssist(input: AiAssistInput): Promise<AiAssistResult> {
+export async function runAiAssist(input: AiAssistInput, env?: AiAssistEnv): Promise<AiAssistResult> {
   const section = String(input.targetSection || 'LISTING').toUpperCase();
   const isTrackTrick = section === 'TRACKTRICK';
   const promptText = isTrackTrick ? buildTrackTrickPrompt(input) : buildGeneralAssistPrompt(input);
@@ -395,7 +514,7 @@ export async function runAiAssist(input: AiAssistInput): Promise<AiAssistResult>
 
   // 1. Gemini (gemini-2.5-flash)
   try {
-    const geminiResult = await tryGemini(promptText, input);
+    const geminiResult = await tryGemini(promptText, input, env);
     if (geminiResult) {
       parsed = geminiResult;
       provider = 'gemini';
@@ -407,7 +526,7 @@ export async function runAiAssist(input: AiAssistInput): Promise<AiAssistResult>
   // 2. Groq
   if (!parsed) {
     try {
-      const groqResult = await tryGroq(promptText);
+      const groqResult = await tryGroq(promptText, env);
       if (groqResult) {
         parsed = groqResult;
         provider = 'groq';
@@ -420,7 +539,7 @@ export async function runAiAssist(input: AiAssistInput): Promise<AiAssistResult>
   // 3. Cloudflare Workers AI
   if (!parsed) {
     try {
-      const cfResult = await tryCloudflareAi(promptText);
+      const cfResult = await tryCloudflareAi(promptText, env);
       if (cfResult) {
         parsed = cfResult;
         provider = 'cloudflare';

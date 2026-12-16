@@ -34,6 +34,8 @@ export interface TrackTrickAnalysisData {
   trick: TrackTrickSectionBlock;
   watch: TrackTrickSectionBlock;
   act: TrackTrickSectionBlock;
+  track: TrackTrickSectionBlock;
+  certified: TrackTrickSectionBlock;
 }
 
 interface TrackTrickPageProps {
@@ -103,6 +105,8 @@ export default function TrackTrickPage({
         trickHeadline: enriched.trick.headline,
         watchHeadline: enriched.watch.headline,
         actHeadline: enriched.act.headline,
+        trackHeadline: enriched.track.headline,
+        certifiedHeadline: enriched.certified.headline,
         provider: enriched.provider,
       });
     } catch {
@@ -223,7 +227,7 @@ export default function TrackTrickPage({
           </button>
         </div>
 
-        {/* Scheda Analisi 4 Pilastri */}
+        {/* Scheda Analisi 6 Pilastri */}
         {analysis && (
           <div className="space-y-3 pt-2">
             <div className="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800 flex items-center justify-between gap-3">
@@ -304,6 +308,34 @@ export default function TrackTrickPage({
                 <div className="text-xs font-bold text-white">{analysis.act.headline}</div>
                 <ul className="space-y-1 text-[11px] text-zinc-300">
                   {analysis.act.points.map((pt, i) => (
+                    <li key={i}>• {pt}</li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Track */}
+              <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-1.5">
+                <div className="flex items-center gap-1.5 text-xs font-black text-violet-300">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Track (Andamento Nel Tempo)</span>
+                </div>
+                <div className="text-xs font-bold text-white">{analysis.track.headline}</div>
+                <ul className="space-y-1 text-[11px] text-zinc-300">
+                  {analysis.track.points.map((pt, i) => (
+                    <li key={i}>• {pt}</li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Certified */}
+              <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-1.5">
+                <div className="flex items-center gap-1.5 text-xs font-black text-emerald-300">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Certified (Verifiche Documentabili)</span>
+                </div>
+                <div className="text-xs font-bold text-white">{analysis.certified.headline}</div>
+                <ul className="space-y-1 text-[11px] text-zinc-300">
+                  {analysis.certified.points.map((pt, i) => (
                     <li key={i}>• {pt}</li>
                   ))}
                 </ul>

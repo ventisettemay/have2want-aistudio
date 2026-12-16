@@ -13,6 +13,7 @@ import {
   Flag,
   MapPin,
   ExternalLink,
+  Scale,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -30,8 +31,9 @@ import DisappearingAdBanner from './DisappearingAdBanner';
 import { TerritorialAdBanner } from './TerritorialAdBanner';
 import { ListingDetailModal, ListingDetailItem } from './ListingDetailModal';
 import PageHeader from './PageHeader';
+import UniversalComparatorPanel from './UniversalComparatorPanel';
 
-export type GlobalMarketSection = 'ANNUNCI_P2P' | 'CATALOGO' | 'BARATTO' | 'LAVORO';
+export type GlobalMarketSection = 'ANNUNCI_P2P' | 'CATALOGO' | 'COMPARATOR' | 'BARATTO' | 'LAVORO';
 export type MarketIntentFilter = 'ALL' | 'VENDO' | 'SCAMBIO' | 'CERCO';
 
 function normalizeIntentFilter(raw?: string | null): MarketIntentFilter {
@@ -54,6 +56,8 @@ interface GlobalMarketplaceViewProps {
   onSelectListingForTrade?: (listing: HaveWantListing) => void;
   onReportAbuse?: (payload: AbuseReportPayload) => void;
   countryName?: string;
+  countryCode?: string;
+  internalMerchants?: Record<string, any>[];
   embedded?: boolean;
 }
 
@@ -67,6 +71,8 @@ export function GlobalMarketplaceView({
   externalCategory = 'ALL',
   onSelectListingForTrade,
   onReportAbuse,
+  countryCode = 'IT',
+  internalMerchants = [],
   embedded = false,
 }: GlobalMarketplaceViewProps) {
   const [activeSection, setActiveSection] = useState<GlobalMarketSection>(initialSection);
@@ -261,6 +267,17 @@ export function GlobalMarketplaceView({
         </button>
         <button
           type="button"
+          id="btn-market-tab-comparator"
+          onClick={() => setActiveSection('COMPARATOR')}
+          className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer ${
+            activeSection === 'COMPARATOR' ? 'bg-[#00ff66] text-black' : 'bg-zinc-900 text-zinc-300'
+          }`}
+        >
+          <Scale className="w-3.5 h-3.5" />
+          <span>Comparatore</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveSection('LAVORO')}
           className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer ${
             activeSection === 'LAVORO' ? 'bg-[#00ff66] text-black' : 'bg-zinc-900 text-zinc-300'
@@ -271,7 +288,19 @@ export function GlobalMarketplaceView({
         </button>
       </div>
 
-      {activeSection === 'ANNUNCI_P2P' ? (
+      {activeSection === 'COMPARATOR' ? (
+        <UniversalComparatorPanel
+          listings={listings}
+          internalMerchants={internalMerchants}
+          initialQuery={searchQuery}
+          countryCode={countryCode || 'IT'}
+          onSelectOrderTarget={(target) => {
+            setShowOrdersModal(false);
+            setOrderTarget(target);
+          }}
+          onOpenListing={(item) => setSelectedListingDetail(item)}
+        />
+      ) : activeSection === 'ANNUNCI_P2P' ? (
         <div className="px-4 py-3 max-w-7xl mx-auto w-full space-y-3">
           <TerritorialAdBanner
             onOpenRewardsHub={() => {

@@ -208,9 +208,9 @@ export function passesModerationFilter(listing) {
     return false;
   }
 
-  // Controllo etico e reputazione minima
-  const trustRating = listing.author?.reputation ?? listing.author?.trust_rating ?? 5.0;
-  if (trustRating < 2.5) {
+  // Controllo etico e reputazione minima (solo se esistono valutazioni reali numeriche)
+  const trustRating = listing.author?.reputation ?? listing.author?.trust_rating ?? null;
+  if (typeof trustRating === 'number' && trustRating < 2.5) {
     return false;
   }
 

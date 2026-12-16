@@ -500,6 +500,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'ownerUid', 'entityName', 'queryText', 'summary', 'riskScore',
           'trueCostHeadline', 'trickHeadline', 'watchHeadline', 'actHeadline',
+          'trackHeadline', 'certifiedHeadline',
           'provider', 'createdAt', 'serverTimestamp'
         ])
         && data.id == reportId
@@ -512,6 +513,8 @@ service cloud.firestore {
         && (!data.keys().hasAny(['trickHeadline']) || (data.trickHeadline is string && data.trickHeadline.size() <= 200))
         && (!data.keys().hasAny(['watchHeadline']) || (data.watchHeadline is string && data.watchHeadline.size() <= 200))
         && (!data.keys().hasAny(['actHeadline']) || (data.actHeadline is string && data.actHeadline.size() <= 200))
+        && (!data.keys().hasAny(['trackHeadline']) || (data.trackHeadline is string && data.trackHeadline.size() <= 200))
+        && (!data.keys().hasAny(['certifiedHeadline']) || (data.certifiedHeadline is string && data.certifiedHeadline.size() <= 200))
         && (!data.keys().hasAny(['provider']) || (data.provider is string && data.provider.size() <= 40))
         && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64));
     }
@@ -574,6 +577,291 @@ service cloud.firestore {
         && existing().buyerUid == request.auth.uid;
     }
 
+    // Prodotti Filiera Agricola Locale Km 0 (lettura pubblica vetrina, scrittura solo owner autenticato)
+    function isValidKm0Product(data, productId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'name', 'pricePi'])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'name', 'description', 'imageUrl', 'category',
+          'location', 'lat', 'lng', 'pricePi', 'merchantId',
+          'sku', 'ean', 'partNumber', 'isDemo',
+          'createdAt', 'updatedAt', 'serverTimestamp'
+        ])
+        && data.id == productId
+        && data.ownerUid == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.pricePi is number && data.pricePi >= 0 && data.pricePi <= 1000000
+        && (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 2000))
+        && (!data.keys().hasAny(['imageUrl']) || (data.imageUrl is string && data.imageUrl.size() <= 1024))
+        && (!data.keys().hasAny(['category']) || (data.category is string && data.category.size() <= 80))
+        && (!data.keys().hasAny(['location']) || (data.location is string && data.location.size() <= 160))
+        && (!data.keys().hasAny(['lat']) || (data.lat is number && data.lat >= -90 && data.lat <= 90))
+        && (!data.keys().hasAny(['lng']) || (data.lng is number && data.lng >= -180 && data.lng <= 180))
+        && (!data.keys().hasAny(['merchantId']) || (data.merchantId is string && data.merchantId.size() <= 128))
+        && (!data.keys().hasAny(['sku']) || (data.sku is string && data.sku.size() <= 80))
+        && (!data.keys().hasAny(['ean']) || (data.ean is string && data.ean.size() <= 80))
+        && (!data.keys().hasAny(['partNumber']) || (data.partNumber is string && data.partNumber.size() <= 80))
+        && (!data.keys().hasAny(['isDemo']) || data.isDemo is bool)
+        && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!data.keys().hasAny(['updatedAt']) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    match /km0_products/{productId} {
+      allow get, list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(productId)
+        && isValidKm0Product(incoming(), productId);
+
+      allow update: if isSignedIn()
+        && isValidId(productId)
+        && existing().ownerUid == request.auth.uid
+        && isValidKm0Product(incoming(), productId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id;
+
+      allow delete: if isSignedIn()
+        && isValidId(productId)
+        && existing().ownerUid == request.auth.uid;
+    }
+
+    // Recensioni Verificate sugli ordini reali (lettura pubblica reputazione verificata, 1 recensione per ordine)
+    function isValidVerifiedReview(data, reviewId) {
+      return data.keys().hasAll([
+          'id', 'orderId', 'buyerUid', 'buyerUsername', 'sellerUsername',
+          'rating', 'moderationStatus', 'verifications'
+        ])
+        && data.keys().hasOnly([
+          'id', 'orderId', 'listingId', 'targetType', 'targetName',
+          'buyerUid', 'buyerUsername', 'sellerUid', 'sellerUsername',
+          'rating', 'comment', 'proofSummary', 'verifications',
+          'antiFraudFlags', 'moderationStatus', 'isDemo',
+          'createdAt', 'updatedAt', 'serverTimestamp'
+        ])
+        && data.id == reviewId
+        && data.orderId is string && data.orderId.size() >= 1 && data.orderId.size() <= 128
+        && data.buyerUid is string && data.buyerUid.size() >= 1 && data.buyerUid.size() <= 128
+        && data.buyerUsername is string && data.buyerUsername.size() >= 1 && data.buyerUsername.size() <= 120
+        && data.sellerUsername is string && data.sellerUsername.size() >= 1 && data.sellerUsername.size() <= 120
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.moderationStatus in ['pubblicata', 'richiesta_prove', 'sospesa_abuso', 'respinta_duplicato']
+        && data.verifications is map
+        && (!data.keys().hasAny(['listingId']) || (data.listingId is string && data.listingId.size() <= 128))
+        && (!data.keys().hasAny(['targetType']) || data.targetType in ['seller', 'listing', 'merchant'])
+        && (!data.keys().hasAny(['targetName']) || (data.targetName is string && data.targetName.size() <= 200))
+        && (!data.keys().hasAny(['sellerUid']) || (data.sellerUid is string && data.sellerUid.size() <= 128))
+        && (!data.keys().hasAny(['comment']) || (data.comment is string && data.comment.size() <= 1000))
+        && (!data.keys().hasAny(['proofSummary']) || (data.proofSummary is string && data.proofSummary.size() <= 300))
+        && (!data.keys().hasAny(['antiFraudFlags']) || (data.antiFraudFlags is list && data.antiFraudFlags.size() <= 10))
+        && (!data.keys().hasAny(['isDemo']) || data.isDemo is bool)
+        && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!data.keys().hasAny(['updatedAt']) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    match /verified_reviews/{reviewId} {
+      allow get, list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(reviewId)
+        && isValidVerifiedReview(incoming(), reviewId)
+        && incoming().buyerUid == request.auth.uid
+        && incoming().moderationStatus in ['pubblicata', 'richiesta_prove'];
+
+      allow update: if isSignedIn()
+        && isValidId(reviewId)
+        && isValidVerifiedReview(incoming(), reviewId)
+        && existing().moderationStatus != 'sospesa_abuso'
+        && incoming().id == existing().id
+        && incoming().orderId == existing().orderId
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().rating == existing().rating
+        && incoming().diff(existing()).affectedKeys().hasOnly(['moderationStatus', 'updatedAt', 'serverTimestamp']);
+
+      allow delete: if false;
+    }
+
+    // Contestazioni e richieste prove su recensioni (audit pubblico trasparente)
+    function isValidReviewDispute(data, disputeId) {
+      return data.keys().hasAll(['id', 'reviewId', 'orderId', 'openedByUid', 'type', 'reason', 'status'])
+        && data.keys().hasOnly([
+          'id', 'reviewId', 'orderId', 'openedByUid', 'openedByUsername',
+          'type', 'reason', 'proofNote', 'status', 'resolutionNote',
+          'createdAt', 'updatedAt', 'serverTimestamp'
+        ])
+        && data.id == disputeId
+        && data.reviewId is string && data.reviewId.size() >= 1 && data.reviewId.size() <= 128
+        && data.orderId is string && data.orderId.size() >= 1 && data.orderId.size() <= 128
+        && data.openedByUid is string && data.openedByUid.size() >= 1 && data.openedByUid.size() <= 128
+        && data.type in ['report_abuse', 'request_proof', 'seller_appeal']
+        && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 500
+        && data.status in ['aperta', 'richiesta_prove', 'risolta_confermata', 'risolta_sospesa']
+        && (!data.keys().hasAny(['openedByUsername']) || (data.openedByUsername is string && data.openedByUsername.size() <= 120))
+        && (!data.keys().hasAny(['proofNote']) || (data.proofNote is string && data.proofNote.size() <= 500))
+        && (!data.keys().hasAny(['resolutionNote']) || (data.resolutionNote is string && data.resolutionNote.size() <= 500))
+        && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!data.keys().hasAny(['updatedAt']) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    match /review_disputes/{disputeId} {
+      allow get, list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(disputeId)
+        && isValidReviewDispute(incoming(), disputeId)
+        && incoming().openedByUid == request.auth.uid
+        && incoming().status in ['aperta', 'richiesta_prove'];
+
+      allow update: if isSignedIn()
+        && isValidId(disputeId)
+        && isValidReviewDispute(incoming(), disputeId)
+        && existing().status in ['aperta', 'richiesta_prove']
+        && incoming().id == existing().id
+        && incoming().reviewId == existing().reviewId
+        && incoming().orderId == existing().orderId
+        && incoming().openedByUid == existing().openedByUid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionNote', 'updatedAt', 'serverTimestamp']);
+
+      allow delete: if false;
+    }
+
+    // Registro audit moderazione append-only (immutabile in update/delete)
+    function isValidModerationLog(data, logId) {
+      return data.keys().hasAll(['id', 'targetType', 'targetId', 'actorUid', 'action', 'nextStatus', 'justification'])
+        && data.keys().hasOnly([
+          'id', 'targetType', 'targetId', 'actorUid', 'actorUsername',
+          'action', 'previousStatus', 'nextStatus', 'basis', 'justification',
+          'commercialPressureBlocked', 'createdAt', 'serverTimestamp'
+        ])
+        && data.id == logId
+        && data.targetType in ['review', 'account', 'dispute']
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 200
+        && data.nextStatus is string && data.nextStatus.size() >= 1 && data.nextStatus.size() <= 80
+        && data.justification is string && data.justification.size() >= 1 && data.justification.size() <= 1000
+        && (!data.keys().hasAny(['actorUsername']) || (data.actorUsername is string && data.actorUsername.size() <= 120))
+        && (!data.keys().hasAny(['previousStatus']) || (data.previousStatus is string && data.previousStatus.size() <= 80))
+        && (!data.keys().hasAny(['basis']) || data.basis in ['violazione_verificata', 'richiesta_prove', 'nessuna_violazione', 'procedura_riesame'])
+        && (!data.keys().hasAny(['commercialPressureBlocked']) || data.commercialPressureBlocked is bool)
+        && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    match /moderation_logs/{logId} {
+      allow get, list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && isValidModerationLog(incoming(), logId)
+        && incoming().actorUid == request.auth.uid;
+
+      allow update, delete: if false;
+    }
+
+    // Stato identità Pi SDK privata per utente (accesso esclusivo al titolare)
+    function isValidPiIdentity(data, uid) {
+      return data.keys().hasAll(['id', 'ownerUid', 'piAccountAuthenticated', 'kycAttestationStatus'])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'piUid', 'username', 'piAccountAuthenticated',
+          'kycAttestationStatus', 'transactionsVerifiedCount', 'antiDuplicateStatus',
+          'isDemoSession', 'updatedAt', 'serverTimestamp'
+        ])
+        && data.id == uid
+        && data.ownerUid == uid
+        && data.ownerUid == request.auth.uid
+        && data.piAccountAuthenticated is bool
+        && data.kycAttestationStatus in ['non_disponibile_via_api', 'non_verificato_preview', 'verificato_pi_api']
+        && (!data.keys().hasAny(['piUid']) || (data.piUid is string && data.piUid.size() <= 128))
+        && (!data.keys().hasAny(['username']) || (data.username is string && data.username.size() <= 120))
+        && (!data.keys().hasAny(['transactionsVerifiedCount']) || (data.transactionsVerifiedCount is number && data.transactionsVerifiedCount >= 0))
+        && (!data.keys().hasAny(['antiDuplicateStatus']) || data.antiDuplicateStatus in ['integra', 'duplicato_rilevato', 'non_verificabile'])
+        && (!data.keys().hasAny(['isDemoSession']) || data.isDemoSession is bool)
+        && (!data.keys().hasAny(['updatedAt']) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    match /pi_identities/{uid} {
+      allow list: if false;
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+
+      allow create, update: if isSignedIn()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidPiIdentity(incoming(), uid);
+
+      allow delete: if false;
+    }
+
+    // Diritti piani commerciali dell'utente (BASE 5 π / VIP 25 π / PREMIUM 50 π)
+    function isValidUserEntitlement(data, uid) {
+      return data.keys().hasAll(['userUid', 'activePlan'])
+        && data.keys().hasOnly([
+          'userUid', 'username', 'activePlan', 'purchasedPlans',
+          'lastPaymentId', 'lastTxId', 'updatedAt', 'serverTimestamp'
+        ])
+        && data.userUid == uid
+        && data.userUid == request.auth.uid
+        && data.activePlan in ['FREE', 'BASE', 'VIP', 'PREMIUM']
+        && (data.activePlan == 'FREE' || (
+          data.keys().hasAll(['lastPaymentId', 'lastTxId'])
+          && data.lastPaymentId is string && data.lastPaymentId.size() >= 3 && data.lastPaymentId.size() <= 128
+          && data.lastTxId is string && data.lastTxId.size() >= 3 && data.lastTxId.size() <= 128
+        ))
+        && (!data.keys().hasAny(['username']) || (data.username is string && data.username.size() <= 120))
+        && (!data.keys().hasAny(['purchasedPlans']) || (data.purchasedPlans is list && data.purchasedPlans.size() <= 5))
+        && (!data.keys().hasAny(['updatedAt']) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    match /user_entitlements/{uid} {
+      allow list: if false;
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+
+      allow create, update: if isSignedIn()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidUserEntitlement(incoming(), uid);
+
+      allow delete: if false;
+    }
+
+    // Ricevute acquisti piani commerciali Pi
+    function isValidPlanPurchase(data, purchaseId) {
+      return data.keys().hasAll(['id', 'userUid', 'planId', 'amountPi', 'paymentId', 'txid', 'status'])
+        && data.keys().hasOnly([
+          'id', 'userUid', 'username', 'planId', 'amountPi',
+          'paymentId', 'txid', 'status', 'verificationMode',
+          'createdAt', 'updatedAt', 'serverTimestamp'
+        ])
+        && data.id == purchaseId
+        && data.userUid == request.auth.uid
+        && data.planId in ['BASE', 'VIP', 'PREMIUM']
+        && data.amountPi is number
+        && ((data.planId == 'BASE' && data.amountPi == 5)
+          || (data.planId == 'VIP' && data.amountPi == 25)
+          || (data.planId == 'PREMIUM' && data.amountPi == 50))
+        && data.paymentId is string && data.paymentId.size() >= 3 && data.paymentId.size() <= 128
+        && data.txid is string && data.txid.size() >= 3 && data.txid.size() <= 128
+        && data.status in ['completato', 'in_sospeso_recupero', 'errore']
+        && (!data.keys().hasAny(['username']) || (data.username is string && data.username.size() <= 120))
+        && (!data.keys().hasAny(['verificationMode']) || data.verificationMode in ['live_pi_api', 'pending_server_check'])
+        && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!data.keys().hasAny(['updatedAt']) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    match /plan_purchases/{purchaseId} {
+      allow get, list: if isSignedIn() && resource.data.userUid == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isValidId(purchaseId)
+        && isValidPlanPurchase(incoming(), purchaseId);
+
+      allow update: if isSignedIn()
+        && isValidId(purchaseId)
+        && isValidPlanPurchase(incoming(), purchaseId)
+        && existing().userUid == request.auth.uid
+        && incoming().userUid == existing().userUid
+        && incoming().id == existing().id;
+
+      allow delete: if false;
+    }
+
     // Collezioni riservate esclusivamente a backend/Worker tramite Service Account
     match /pi_idempotency/{keyHash} {
       allow read, write: if false;
@@ -584,4 +872,3 @@ service cloud.firestore {
     }
   }
 }
-

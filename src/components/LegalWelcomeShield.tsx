@@ -42,12 +42,17 @@ import {
 import { useAuth } from "../lib/AuthContext";
 import { toast } from "sonner";
 
+import {
+  HAVE2WANT_COMMERCIAL_CHARTER,
+  REVIEW_VERIFICATION_DIMENSIONS,
+} from "../data/commercialCharter";
+
 interface LegalWelcomeShieldProps {
   onAcceptTerms: (agreement?: LegalShieldAgreement) => void;
   onClose?: () => void;
 }
 
-type ShieldTab = "intro" | "no_fiat" | "ads_credits" | "p2p_voice" | "commercial_pi" | "pi_sdk" | "legal_compliance";
+type ShieldTab = "intro" | "no_fiat" | "ads_credits" | "p2p_voice" | "commercial_pi" | "pi_sdk" | "charter" | "legal_compliance";
 
 export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
   onAcceptTerms,
@@ -331,6 +336,18 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
             </button>
 
             <button
+              onClick={() => setActiveTab("charter")}
+              className={`px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all shrink-0 cursor-pointer ${
+                activeTab === "charter"
+                  ? "bg-sky-400 text-slate-950 shadow-md font-extrabold"
+                  : "bg-slate-900/80 text-sky-300 hover:text-sky-200 border border-sky-500/30"
+              }`}
+            >
+              <Scale className="w-3.5 h-3.5" />
+              <span>7. Principi & Regolamento</span>
+            </button>
+
+            <button
               onClick={() => setActiveTab("legal_compliance")}
               className={`px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all shrink-0 cursor-pointer border-2 ${
                 activeTab === "legal_compliance"
@@ -341,7 +358,7 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>7. Leggi Mondiali & Spunte {canProceed ? "✓" : "(5 da spuntare)"}</span>
+              <span>8. Leggi Mondiali & Spunte {canProceed ? "✓" : "(5 da spuntare)"}</span>
             </button>
           </div>
 
@@ -596,9 +613,9 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
                         <span>Tariffario Trasparente in Pi (Zero Euro):</span>
                       </div>
                       <ul className="list-disc list-inside text-[11px] text-slate-400 space-y-0.5">
-                        <li><strong>6 π</strong>: Palazzo illuminato in 3D con bagliore dorato per <strong>7 giorni</strong>.</li>
-                        <li><strong>10 π</strong>: Palazzo illuminato con banner in rilievo per <strong>14 giorni</strong>.</li>
-                        <li><strong>18 π</strong>: Palazzo illuminato con priorità territoriale assoluta per <strong>30 giorni</strong>.</li>
+                        <li><strong>6 π</strong>: Palazzo illuminato in 3D con bagliore dorato per <strong>7 giorni</strong> (visibilità promozionale segnalata).</li>
+                        <li><strong>10 π</strong>: Palazzo illuminato con banner in rilievo per <strong>14 giorni</strong> (visibilità promozionale segnalata).</li>
+                        <li><strong>18 π</strong>: Palazzo illuminato in 3D per <strong>30 giorni</strong> — la sponsorizzazione offre visibilità territoriale e non influenza mai il comparatore né le valutazioni.</li>
                       </ul>
                     </div>
 
@@ -707,19 +724,97 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
                 </div>
 
                 <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 flex items-center justify-between text-xs">
-                  <span className="text-slate-400">Ora consulta e spunta le 5 clausole normative obbligatorie per accedere all'app.</span>
+                  <span className="text-slate-400">Consulta i Principi Fondanti e le 5 clausole normative obbligatorie prima di entrare.</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => setActiveTab("charter")}
+                      className="px-3 py-1.5 rounded-xl bg-sky-400/20 hover:bg-sky-400/30 text-sky-200 font-bold transition-all flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>Principi Commerciali</span>
+                    </button>
+                    <button
+                      onClick={() => setActiveTab("legal_compliance")}
+                      className="px-4 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black transition-all flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>Vai alle Leggi & Spunte</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 7: PRINCIPI FONDANTI E REGOLAMENTO COMMERCIALE */}
+            {activeTab === "charter" && (
+              <div className="space-y-5">
+                <div className="pb-3 border-b border-slate-800 space-y-1">
+                  <h3 className="text-sm sm:text-base font-black text-white">
+                    {HAVE2WANT_COMMERCIAL_CHARTER.heading}
+                  </h3>
+                  <p className="text-xs text-sky-300 font-semibold">
+                    {HAVE2WANT_COMMERCIAL_CHARTER.subheading}
+                  </p>
+                </div>
+
+                <div className="space-y-4">
+                  {HAVE2WANT_COMMERCIAL_CHARTER.articles.map((article) => (
+                    <section
+                      key={article.number}
+                      className="pb-3 border-b border-slate-800/80 space-y-1.5"
+                    >
+                      <h4 className="text-xs sm:text-sm font-bold text-white">
+                        {article.number}. {article.title}
+                      </h4>
+                      <div className="space-y-1 text-xs text-slate-300 leading-relaxed">
+                        {article.paragraphs.map((p, idx) => (
+                          <p key={idx}>{p}</p>
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-2">
+                  <h4 className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+                    Elementi distinti per la verifica delle recensioni (Art. 5)
+                  </h4>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-300">
+                    {REVIEW_VERIFICATION_DIMENSIONS.map((dim, idx) => (
+                      <span key={dim.key}>
+                        {dim.label}
+                        {idx < REVIEW_VERIFICATION_DIMENSIONS.length - 1 ? " ·" : ""}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-900/90 border border-sky-500/30 space-y-2">
+                  <h4 className="text-xs sm:text-sm font-black text-sky-300 uppercase tracking-wider">
+                    {HAVE2WANT_COMMERCIAL_CHARTER.finalDeclaration.title}
+                  </h4>
+                  <div className="space-y-1 text-xs text-slate-200 leading-relaxed">
+                    {HAVE2WANT_COMMERCIAL_CHARTER.finalDeclaration.paragraphs.map((p, idx) => (
+                      <p key={idx}>{p}</p>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pt-1 flex items-center justify-between text-xs">
+                  <span className="text-slate-400">
+                    Prosegui alle 5 spunte normative per completare l&apos;accesso alla piattaforma.
+                  </span>
                   <button
                     onClick={() => setActiveTab("legal_compliance")}
                     className="px-4 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black transition-all flex items-center gap-1 cursor-pointer shrink-0"
                   >
-                    <span>Vai alle Leggi & Spunte</span>
+                    <span>Vai alle Spunte</span>
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
               </div>
             )}
 
-            {/* TAB 7: SCUDO LEGALE, LEGGI NAZIONALI & SPUNTE OBBLIGATORIE */}
+            {/* TAB 8: SCUDO LEGALE, LEGGI NAZIONALI & SPUNTE OBBLIGATORIE */}
             {activeTab === "legal_compliance" && (
               <div className="space-y-4">
                 {/* Selettore Nazione per Quadro Giuridico Nazionale e Internazionale */}

@@ -707,6 +707,48 @@ export async function saveMarketplaceOrderToCloud(order: Record<string, any>): P
   }
 }
 
+const KM0_PRODUCTS_COLLECTION = 'km0_products';
+
+export async function saveKmZeroProductToCloud(product: Record<string, any>): Promise<boolean> {
+  const authenticatedUid = auth.currentUser?.uid;
+  const productId = String(product?.id || '').trim();
+  if (!authenticatedUid || !productId) return false;
+  try {
+    await setDoc(
+      doc(db, KM0_PRODUCTS_COLLECTION, productId),
+      cleanData({
+        ...product,
+        id: productId,
+        ownerUid: authenticatedUid,
+        createdAt: product?.createdAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        serverTimestamp: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${KM0_PRODUCTS_COLLECTION}/${productId}`, {
+      silentReturn: true,
+    });
+    return false;
+  }
+}
+
+export function subscribeToCloudKmZeroProducts(
+  callback: (products: Record<string, any>[]) => void
+): () => void {
+  try {
+    return onSnapshot(
+      query(collection(db, KM0_PRODUCTS_COLLECTION), orderBy('createdAt', 'desc'), limit(200)),
+      (snapshot) => callback(snapshot.docs.map((d) => ({ ...d.data(), id: d.id }))),
+      () => callback([])
+    );
+  } catch {
+    return () => {};
+  }
+}
+
 export async function updateMarketplaceOrderInCloud(
   orderId: string,
   updates: Record<string, any>
@@ -824,6 +866,8 @@ export async function saveTrackTrickReportToCloud(report: {
   trickHeadline?: string;
   watchHeadline?: string;
   actHeadline?: string;
+  trackHeadline?: string;
+  certifiedHeadline?: string;
   provider?: string;
 }): Promise<{ ok: boolean; id: string }> {
   const authenticatedUid = auth.currentUser?.uid;
@@ -852,6 +896,8 @@ export async function saveTrackTrickReportToCloud(report: {
         trickHeadline: String(report.trickHeadline || '').slice(0, 200),
         watchHeadline: String(report.watchHeadline || '').slice(0, 200),
         actHeadline: String(report.actHeadline || '').slice(0, 200),
+        trackHeadline: String(report.trackHeadline || '').slice(0, 200),
+        certifiedHeadline: String(report.certifiedHeadline || '').slice(0, 200),
         provider: String(report.provider || 'local').slice(0, 40),
         createdAt: new Date().toISOString(),
         serverTimestamp: serverTimestamp(),
