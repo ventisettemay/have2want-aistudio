@@ -289,9 +289,9 @@ function Have2WantPlusMain() {
     username: user?.username || "@utente_locale",
     avatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
     piBalance: typeof user?.credit_balance === 'number' ? user.credit_balance : 12.5,
-    reputation: typeof user?.trust_rating === 'number' ? user.trust_rating : 4.9,
+    reputation: typeof user?.trust_rating === 'number' ? user.trust_rating : null,
     city: user?.city || "Territorio Globale",
-    verifiedKYC: true,
+    verifiedKYC: Boolean(user?.verified_kyc),
   };
 
   // Gestione toggle filtri ed esigenze utente (VENDO, SCAMBIO, CERCO, TRASFERTE, SERVIZI, LIBRI)
@@ -431,7 +431,7 @@ function Have2WantPlusMain() {
       author: {
         id: 'usr-pioneer',
         name: trip.driverName || 'Pioniere Conducente',
-        trustRating: trip.driverRating || 5.0,
+        trustRating: typeof trip.driverRating === 'number' ? trip.driverRating : null,
         city: trip.originCity,
       },
       created_at: new Date().toISOString(),

@@ -25,6 +25,7 @@ import {
   PartnerWalletConfig,
 } from '@/lib/globalProductsCatalog';
 import { AbuseReportPayload, HaveWantListing, PioneerUser } from '@/types';
+import { auth } from '@/lib/firebase';
 import MarketplaceOrderModal, { MarketplaceOrderTarget } from './MarketplaceOrderModal';
 import BachecaLavoroP2P from './BachecaLavoroP2P';
 import DisappearingAdBanner from './DisappearingAdBanner';
@@ -32,6 +33,7 @@ import { TerritorialAdBanner } from './TerritorialAdBanner';
 import { ListingDetailModal, ListingDetailItem } from './ListingDetailModal';
 import PageHeader from './PageHeader';
 import UniversalComparatorPanel from './UniversalComparatorPanel';
+import CommercialPlansModal from './CommercialPlansModal';
 
 export type GlobalMarketSection = 'ANNUNCI_P2P' | 'CATALOGO' | 'COMPARATOR' | 'BARATTO' | 'LAVORO';
 export type MarketIntentFilter = 'ALL' | 'VENDO' | 'SCAMBIO' | 'CERCO';
@@ -92,6 +94,7 @@ export function GlobalMarketplaceView({
   const [reportTargetListing, setReportTargetListing] = useState<HaveWantListing | null>(null);
   const [reportReason, setReportReason] = useState<AbuseReportPayload['reason']>('categoria_illegale_proibita');
   const [reportDetails, setReportDetails] = useState('');
+  const [showPlansModal, setShowPlansModal] = useState(false);
 
   const catalogCarouselRef = useRef<HTMLDivElement>(null);
   const p2pCarouselRef = useRef<HTMLDivElement>(null);
@@ -210,6 +213,13 @@ export function GlobalMarketplaceView({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            onClick={() => setShowPlansModal(true)}
+            className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-amber-300 font-bold text-xs cursor-pointer"
+          >
+            Piani
+          </button>
+          <button
+            type="button"
             onClick={() => {
               setOrderTarget(null);
               setShowOrdersModal(true);
@@ -294,6 +304,8 @@ export function GlobalMarketplaceView({
           internalMerchants={internalMerchants}
           initialQuery={searchQuery}
           countryCode={countryCode || 'IT'}
+          userUid={auth?.currentUser?.uid || currentUser?.username || 'guest'}
+          username={currentUser?.username}
           onSelectOrderTarget={(target) => {
             setShowOrdersModal(false);
             setOrderTarget(target);
@@ -767,6 +779,12 @@ export function GlobalMarketplaceView({
           </div>
         </div>
       )}
+      <CommercialPlansModal
+        isOpen={showPlansModal}
+        onClose={() => setShowPlansModal(false)}
+        userUid={auth?.currentUser?.uid || currentUser?.username || 'guest'}
+        username={currentUser?.username}
+      />
     </div>
   );
 }

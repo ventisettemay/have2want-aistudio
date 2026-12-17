@@ -422,6 +422,11 @@ export async function handleWorkerRequest(
       }
 
       const firebaseUid = normalizePiFirebaseUid(meData.uid);
+      const hasKycClaim =
+        meData?.kyc_verified === true || meData?.credentials?.kyc === true;
+      const kycAttestationStatus = hasKycClaim
+        ? 'verificato_pi_api'
+        : 'non_disponibile_via_api';
       const customToken = await mintFirebaseCustomToken(serviceAccount, firebaseUid, {
         piUid: String(meData.uid),
         piUsername: String(meData.username || '@pioneer'),
@@ -435,6 +440,8 @@ export async function handleWorkerRequest(
           firebaseUid,
           piUid: meData.uid,
           username: meData.username || '@pioneer',
+          piAccountAuthenticated: true,
+          kycAttestationStatus,
         },
         200,
         NO_CACHE_HEADERS,
@@ -445,6 +452,235 @@ export async function handleWorkerRequest(
         { success: false, error: err?.message || 'Errore verifica sessione Pi/Firebase' },
         502,
         {},
+        piCors.headers
+      );
+    }
+  }
+
+  // 1c. POST /api/pi/identity
+  if (method === 'POST' && pathname === '/api/pi/identity') {
+    const body = await parseJsonBody(request);
+    const accessToken = extractBearerToken(request, body);
+    if (!accessToken) {
+      return jsonResponse(
+        {
+          success: false,
+          piAccountAuthenticated: false,
+          kycAttestationStatus: 'non_verificato_preview',
+          error: 'accessToken Pi Pioneer obbligatorio.',
+        },
+        401,
+        NO_CACHE_HEADERS,
+        piCors.headers
+      );
+    }
+
+    try {
+      const meRes = await fetch(`${PI_API_BASE}/me`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        redirect: 'error',
+      });
+      if (!meRes.ok) {
+        return jsonResponse(
+          {
+            success: false,
+            piAccountAuthenticated: false,
+            kycAttestationStatus: 'non_verificato_preview',
+            error: 'Token Pi Pioneer non valido o scaduto (/v2/me).',
+          },
+          401,
+          NO_CACHE_HEADERS,
+          piCors.headers
+        );
+      }
+      const meData: any = await meRes.json().catch(() => ({}));
+      if (!meData?.uid) {
+        return jsonResponse(
+          {
+            success: false,
+            piAccountAuthenticated: false,
+            kycAttestationStatus: 'non_verificato_preview',
+            error: 'Risposta /v2/me priva di uid valido.',
+          },
+          401,
+          NO_CACHE_HEADERS,
+          piCors.headers
+        );
+      }
+
+      const firebaseUid = normalizePiFirebaseUid(meData.uid);
+      const hasKycClaim =
+        meData?.kyc_verified === true || meData?.credentials?.kyc === true;
+      const kycAttestationStatus = hasKycClaim
+        ? 'verificato_pi_api'
+        : 'non_disponibile_via_api';
+
+      return jsonResponse(
+        {
+          success: true,
+          piUid: String(meData.uid),
+          firebaseUid,
+          username: String(meData.username || '@pioneer'),
+          piAccountAuthenticated: true,
+          kycAttestationStatus,
+          kycExplanation: hasKycClaim
+            ? 'Attestazione KYC confermata esplicitamente dalla risposta Pi API.'
+            : 'Account Pi autenticato su /v2/me (uid + username). L’attestazione KYC documentale non è esposta dalle API pubbliche standard /v2/me e non viene simulata.',
+        },
+        200,
+        NO_CACHE_HEADERS,
+        piCors.headers
+      );
+    } catch (err: any) {
+      return jsonResponse(
+        {
+          success: false,
+          piAccountAuthenticated: false,
+          error: err?.message || 'Errore verifica identità Pi',
+        },
+        502,
+        NO_CACHE_HEADERS,
+        piCors.headers
+      );
+    }
+  }
+
+  // 1d. POST /api/pi/plans/verify
+  if (method === 'POST' && pathname === '/api/pi/plans/verify') {
+    const body = await parseJsonBody(request);
+    if (!body) {
+      return jsonResponse(
+        { success: false, verified: false, error: 'Body JSON non valido' },
+        400,
+        NO_CACHE_HEADERS,
+        piCors.headers
+      );
+    }
+
+    const planPrices: Record<string, number> = { BASE: 5, VIP: 25, PREMIUM: 50 };
+    const planId = String(body.planId || '').toUpperCase().trim();
+    const expectedPricePi = planPrices[planId];
+    if (!expectedPricePi) {
+      return jsonResponse(
+        {
+          success: false,
+          verified: false,
+          error: 'Piano commerciale non valido (ammessi: BASE, VIP, PREMIUM).',
+        },
+        400,
+        NO_CACHE_HEADERS,
+        piCors.headers
+      );
+    }
+
+    if (body.expectedAmountPi !== undefined && Number(body.expectedAmountPi) !== expectedPricePi) {
+      return jsonResponse(
+        {
+          success: false,
+          verified: false,
+          error: `Importo non coerente con il listino ufficiale per il piano ${planId} (${expectedPricePi} π).`,
+        },
+        400,
+        NO_CACHE_HEADERS,
+        piCors.headers
+      );
+    }
+
+    const paymentId = typeof body.paymentId === 'string' ? body.paymentId.trim() : '';
+    const txid = typeof body.txid === 'string' ? body.txid.trim() : '';
+    if (!isValidPiIdentifier(paymentId) || !isValidPiIdentifier(txid)) {
+      return jsonResponse(
+        {
+          success: false,
+          verified: false,
+          error: 'paymentId e txid validi obbligatori per verificare l’attivazione del piano.',
+        },
+        400,
+        NO_CACHE_HEADERS,
+        piCors.headers
+      );
+    }
+
+    const apiKey = getConfiguredPiApiKey(env);
+    if (!apiKey) {
+      return jsonResponse(
+        {
+          success: false,
+          verified: false,
+          mode: 'unconfigured',
+          error:
+            'PI_API_KEY non configurata sul server: verifica pagamento reale non eseguibile.',
+        },
+        503,
+        NO_CACHE_HEADERS,
+        piCors.headers
+      );
+    }
+
+    try {
+      const upstream = await fetch(
+        `${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}`,
+        {
+          method: 'GET',
+          headers: { Authorization: `Key ${apiKey}` },
+          redirect: 'error',
+        }
+      );
+      const paymentData: any = await upstream.json().catch(() => ({}));
+      if (!upstream.ok) {
+        return jsonResponse(
+          {
+            success: false,
+            verified: false,
+            error: paymentData?.message || `Pi API HTTP ${upstream.status}`,
+          },
+          upstream.status,
+          NO_CACHE_HEADERS,
+          piCors.headers
+        );
+      }
+
+      const settledAmount = Number(paymentData?.amount ?? 0);
+      const isCompleted = Boolean(
+        paymentData?.status?.developer_completed || paymentData?.transaction?.txid
+      );
+      if (!isCompleted || settledAmount < expectedPricePi) {
+        return jsonResponse(
+          {
+            success: false,
+            verified: false,
+            error: `Pagamento non completato o importo inferiore (${settledAmount} π < ${expectedPricePi} π).`,
+          },
+          409,
+          NO_CACHE_HEADERS,
+          piCors.headers
+        );
+      }
+
+      return jsonResponse(
+        {
+          success: true,
+          verified: true,
+          planId,
+          amountPi: settledAmount,
+          paymentId,
+          txid,
+          verifiedAt: new Date().toISOString(),
+        },
+        200,
+        NO_CACHE_HEADERS,
+        piCors.headers
+      );
+    } catch (err: any) {
+      return jsonResponse(
+        {
+          success: false,
+          verified: false,
+          error: err?.message || 'Errore verifica pagamento piano su Pi Network',
+        },
+        502,
+        NO_CACHE_HEADERS,
         piCors.headers
       );
     }

@@ -23,6 +23,12 @@ const ABUSE_REPORTS_COLLECTION = 'abuse_reports';
 const ORDERS_COLLECTION = 'marketplace_orders';
 const DEFIANCE_POSTS_COLLECTION = 'defiance_posts';
 const TRACKTRICK_REPORTS_COLLECTION = 'tracktrick_reports';
+const VERIFIED_REVIEWS_COLLECTION = 'verified_reviews';
+const REVIEW_DISPUTES_COLLECTION = 'review_disputes';
+const MODERATION_LOGS_COLLECTION = 'moderation_logs';
+const PI_IDENTITIES_COLLECTION = 'pi_identities';
+const USER_ENTITLEMENTS_COLLECTION = 'user_entitlements';
+const PLAN_PURCHASES_COLLECTION = 'plan_purchases';
 
 const knownExistingCloudWallets = new Set<string>();
 
@@ -220,6 +226,264 @@ export function subscribeToCloudShops(
     return () => {};
   }
 }
+
+export async function saveVerifiedReviewToCloud(review: Record<string, any>): Promise<boolean> {
+  const authenticatedUid = auth.currentUser?.uid;
+  const reviewId = String(review?.id || '').trim();
+  if (!authenticatedUid || !reviewId) return false;
+  const path = `${VERIFIED_REVIEWS_COLLECTION}/${reviewId}`;
+  try {
+    await setDoc(
+      doc(db, VERIFIED_REVIEWS_COLLECTION, reviewId),
+      cleanData({
+        ...review,
+        id: reviewId,
+        buyerUid: authenticatedUid,
+        updatedAt: new Date().toISOString(),
+        serverTimestamp: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path, { silentReturn: true });
+    return false;
+  }
+}
+
+export function subscribeToVerifiedReviews(
+  onUpdate: (reviews: Record<string, any>[]) => void
+): () => void {
+  try {
+    const q = query(
+      collection(db, VERIFIED_REVIEWS_COLLECTION),
+      orderBy('createdAt', 'desc'),
+      limit(200)
+    );
+    return onSnapshot(
+      q,
+      (snap) => onUpdate(snap.docs.map((d) => ({ ...d.data(), id: d.id }))),
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, VERIFIED_REVIEWS_COLLECTION, {
+          silentReturn: true,
+        });
+      }
+    );
+  } catch {
+    return () => {};
+  }
+}
+
+export async function saveReviewDisputeToCloud(dispute: Record<string, any>): Promise<boolean> {
+  const authenticatedUid = auth.currentUser?.uid;
+  const disputeId = String(dispute?.id || '').trim();
+  if (!authenticatedUid || !disputeId) return false;
+  const path = `${REVIEW_DISPUTES_COLLECTION}/${disputeId}`;
+  try {
+    await setDoc(
+      doc(db, REVIEW_DISPUTES_COLLECTION, disputeId),
+      cleanData({
+        ...dispute,
+        id: disputeId,
+        openedByUid: dispute.openedByUid || authenticatedUid,
+        updatedAt: new Date().toISOString(),
+        serverTimestamp: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path, { silentReturn: true });
+    return false;
+  }
+}
+
+export function subscribeToReviewDisputes(
+  onUpdate: (disputes: Record<string, any>[]) => void
+): () => void {
+  const authenticatedUid = auth.currentUser?.uid;
+  if (!authenticatedUid) return () => {};
+  try {
+    const q = query(
+      collection(db, REVIEW_DISPUTES_COLLECTION),
+      orderBy('createdAt', 'desc'),
+      limit(100)
+    );
+    return onSnapshot(
+      q,
+      (snap) => onUpdate(snap.docs.map((d) => ({ ...d.data(), id: d.id }))),
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, REVIEW_DISPUTES_COLLECTION, {
+          silentReturn: true,
+        });
+      }
+    );
+  } catch {
+    return () => {};
+  }
+}
+
+export async function saveModerationLogToCloud(entry: Record<string, any>): Promise<boolean> {
+  const authenticatedUid = auth.currentUser?.uid;
+  const logId = String(entry?.id || '').trim();
+  if (!authenticatedUid || !logId) return false;
+  const path = `${MODERATION_LOGS_COLLECTION}/${logId}`;
+  try {
+    await setDoc(
+      doc(db, MODERATION_LOGS_COLLECTION, logId),
+      cleanData({
+        ...entry,
+        id: logId,
+        actorUid: entry.actorUid || authenticatedUid,
+        serverTimestamp: serverTimestamp(),
+      })
+    );
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path, { silentReturn: true });
+    return false;
+  }
+}
+
+export function subscribeToModerationLogs(
+  onUpdate: (logs: Record<string, any>[]) => void
+): () => void {
+  const authenticatedUid = auth.currentUser?.uid;
+  if (!authenticatedUid) return () => {};
+  try {
+    const q = query(
+      collection(db, MODERATION_LOGS_COLLECTION),
+      orderBy('createdAt', 'desc'),
+      limit(100)
+    );
+    return onSnapshot(
+      q,
+      (snap) => onUpdate(snap.docs.map((d) => ({ ...d.data(), id: d.id }))),
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, MODERATION_LOGS_COLLECTION, {
+          silentReturn: true,
+        });
+      }
+    );
+  } catch {
+    return () => {};
+  }
+}
+
+export async function savePiIdentityToCloud(identity: Record<string, any>): Promise<boolean> {
+  const authenticatedUid = auth.currentUser?.uid;
+  if (!authenticatedUid) return false;
+  const path = `${PI_IDENTITIES_COLLECTION}/${authenticatedUid}`;
+  try {
+    await setDoc(
+      doc(db, PI_IDENTITIES_COLLECTION, authenticatedUid),
+      cleanData({
+        ...identity,
+        id: authenticatedUid,
+        ownerUid: authenticatedUid,
+        updatedAt: new Date().toISOString(),
+        serverTimestamp: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path, { silentReturn: true });
+    return false;
+  }
+}
+
+export async function saveUserEntitlementToCloud(entitlement: Record<string, any>): Promise<boolean> {
+  const authenticatedUid = auth.currentUser?.uid;
+  if (!authenticatedUid) return false;
+  const path = `${USER_ENTITLEMENTS_COLLECTION}/${authenticatedUid}`;
+  try {
+    await setDoc(
+      doc(db, USER_ENTITLEMENTS_COLLECTION, authenticatedUid),
+      cleanData({
+        ...entitlement,
+        userUid: authenticatedUid,
+        updatedAt: new Date().toISOString(),
+        serverTimestamp: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path, { silentReturn: true });
+    return false;
+  }
+}
+
+export function subscribeToUserEntitlement(
+  onUpdate: (entitlement: Record<string, any> | null) => void
+): () => void {
+  const authenticatedUid = auth.currentUser?.uid;
+  if (!authenticatedUid) return () => {};
+  const path = `${USER_ENTITLEMENTS_COLLECTION}/${authenticatedUid}`;
+  try {
+    return onSnapshot(
+      doc(db, USER_ENTITLEMENTS_COLLECTION, authenticatedUid),
+      (snap) => onUpdate(snap.exists() ? { id: snap.id, ...snap.data() } : null),
+      (err) => {
+        handleFirestoreError(err, OperationType.GET, path, { silentReturn: true });
+      }
+    );
+  } catch {
+    return () => {};
+  }
+}
+
+export async function savePlanPurchaseToCloud(purchase: Record<string, any>): Promise<boolean> {
+  const authenticatedUid = auth.currentUser?.uid;
+  const purchaseId = String(purchase?.id || '').trim();
+  if (!authenticatedUid || !purchaseId) return false;
+  const path = `${PLAN_PURCHASES_COLLECTION}/${purchaseId}`;
+  try {
+    await setDoc(
+      doc(db, PLAN_PURCHASES_COLLECTION, purchaseId),
+      cleanData({
+        ...purchase,
+        id: purchaseId,
+        userUid: authenticatedUid,
+        updatedAt: new Date().toISOString(),
+        serverTimestamp: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path, { silentReturn: true });
+    return false;
+  }
+}
+
+export function subscribeToPlanPurchases(
+  onUpdate: (purchases: Record<string, any>[]) => void
+): () => void {
+  const authenticatedUid = auth.currentUser?.uid;
+  if (!authenticatedUid) return () => {};
+  try {
+    const q = query(
+      collection(db, PLAN_PURCHASES_COLLECTION),
+      where('userUid', '==', authenticatedUid),
+      orderBy('createdAt', 'desc'),
+      limit(50)
+    );
+    return onSnapshot(
+      q,
+      (snap) => onUpdate(snap.docs.map((d) => ({ ...d.data(), id: d.id }))),
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, PLAN_PURCHASES_COLLECTION, {
+          silentReturn: true,
+        });
+      }
+    );
+  } catch {
+    return () => {};
+  }
+}
+
 
 export interface CloudWalletPayload {
   walletId: string;

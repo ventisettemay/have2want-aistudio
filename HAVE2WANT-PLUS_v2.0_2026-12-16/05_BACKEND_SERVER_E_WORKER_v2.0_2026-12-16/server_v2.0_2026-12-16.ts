@@ -559,6 +559,11 @@ async function startServer() {
       }
 
       const firebaseUid = normalizePiFirebaseUid(meData.uid);
+      const hasKycClaim =
+        meData?.kyc_verified === true || meData?.credentials?.kyc === true;
+      const kycAttestationStatus = hasKycClaim
+        ? 'verificato_pi_api'
+        : 'non_disponibile_via_api';
       const customToken = await mintFirebaseCustomToken(serviceAccount, firebaseUid, {
         piUid: String(meData.uid),
         piUsername: String(meData.username || '@pioneer'),
@@ -571,11 +576,166 @@ async function startServer() {
         firebaseUid,
         piUid: meData.uid,
         username: meData.username || '@pioneer',
+        piAccountAuthenticated: true,
+        kycAttestationStatus,
       });
     } catch (err: any) {
       return res.status(502).json({
         success: false,
         error: err?.message || 'Errore verifica sessione Pi/Firebase',
+      });
+    }
+  });
+
+  // Verifica trasparente identità Pi Network & stato KYC (/api/pi/identity)
+  app.post('/api/pi/identity', async (req, res) => {
+    const accessToken = extractBearerToken(req);
+    if (!accessToken) {
+      return res.status(401).json({
+        success: false,
+        piAccountAuthenticated: false,
+        kycAttestationStatus: 'non_verificato_preview',
+        error: 'accessToken Pi Pioneer obbligatorio.',
+      });
+    }
+
+    try {
+      const meRes = await fetch(`${PI_API_BASE}/me`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        redirect: 'error',
+      });
+      if (!meRes.ok) {
+        return res.status(401).json({
+          success: false,
+          piAccountAuthenticated: false,
+          kycAttestationStatus: 'non_verificato_preview',
+          error: 'Token Pi Pioneer non valido o scaduto (/v2/me).',
+        });
+      }
+      const meData: any = await meRes.json().catch(() => ({}));
+      if (!meData?.uid) {
+        return res.status(401).json({
+          success: false,
+          piAccountAuthenticated: false,
+          kycAttestationStatus: 'non_verificato_preview',
+          error: 'Risposta /v2/me priva di uid valido.',
+        });
+      }
+
+      const firebaseUid = normalizePiFirebaseUid(meData.uid);
+      const hasKycClaim =
+        meData?.kyc_verified === true || meData?.credentials?.kyc === true;
+      const kycAttestationStatus = hasKycClaim
+        ? 'verificato_pi_api'
+        : 'non_disponibile_via_api';
+
+      return res.status(200).json({
+        success: true,
+        piUid: String(meData.uid),
+        firebaseUid,
+        username: String(meData.username || '@pioneer'),
+        piAccountAuthenticated: true,
+        kycAttestationStatus,
+        kycExplanation: hasKycClaim
+          ? 'Attestazione KYC confermata esplicitamente dalla risposta Pi API.'
+          : 'Account Pi autenticato su /v2/me (uid + username). L’attestazione KYC documentale non è esposta dalle API pubbliche standard /v2/me e non viene simulata.',
+      });
+    } catch (err: any) {
+      return res.status(502).json({
+        success: false,
+        piAccountAuthenticated: false,
+        error: err?.message || 'Errore verifica identità Pi',
+      });
+    }
+  });
+
+  // Verifica server-side acquisto piani commerciali BASE (5 π), VIP (25 π), PREMIUM (50 π)
+  const COMMERCIAL_PLAN_PRICES_PI: Record<string, number> = {
+    BASE: 5,
+    VIP: 25,
+    PREMIUM: 50,
+  };
+
+  app.post('/api/pi/plans/verify', async (req, res) => {
+    const planId = String(req.body?.planId || '').toUpperCase().trim();
+    const expectedPricePi = COMMERCIAL_PLAN_PRICES_PI[planId];
+    if (!expectedPricePi) {
+      return res.status(400).json({
+        success: false,
+        verified: false,
+        error: 'Piano commerciale non valido (ammessi: BASE, VIP, PREMIUM).',
+      });
+    }
+
+    if (req.body?.expectedAmountPi !== undefined && Number(req.body.expectedAmountPi) !== expectedPricePi) {
+      return res.status(400).json({
+        success: false,
+        verified: false,
+        error: `Importo non coerente con il listino ufficiale per il piano ${planId} (${expectedPricePi} π).`,
+      });
+    }
+
+    const paymentId = typeof req.body?.paymentId === 'string' ? req.body.paymentId.trim() : '';
+    const txid = typeof req.body?.txid === 'string' ? req.body.txid.trim() : '';
+    if (!isValidPiIdentifier(paymentId) || !isValidPiIdentifier(txid)) {
+      return res.status(400).json({
+        success: false,
+        verified: false,
+        error: 'paymentId e txid validi obbligatori per verificare l’attivazione del piano.',
+      });
+    }
+
+    const apiKey = getConfiguredPiApiKey();
+    if (!apiKey) {
+      return res.status(503).json({
+        success: false,
+        verified: false,
+        mode: 'unconfigured',
+        error:
+          'PI_API_KEY non configurata sul server: verifica pagamento reale non eseguibile.',
+      });
+    }
+
+    try {
+      const upstream = await fetch(`${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}`, {
+        method: 'GET',
+        headers: { Authorization: `Key ${apiKey}` },
+        redirect: 'error',
+      });
+      const paymentData: any = await upstream.json().catch(() => ({}));
+      if (!upstream.ok) {
+        return res.status(upstream.status).json({
+          success: false,
+          verified: false,
+          error: paymentData?.message || `Pi API HTTP ${upstream.status}`,
+        });
+      }
+
+      const settledAmount = Number(paymentData?.amount ?? 0);
+      const isCompleted = Boolean(paymentData?.status?.developer_completed || paymentData?.transaction?.txid);
+      if (!isCompleted || settledAmount < expectedPricePi) {
+        return res.status(409).json({
+          success: false,
+          verified: false,
+          error: `Pagamento non completato o importo inferiore (${settledAmount} π < ${expectedPricePi} π).`,
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        verified: true,
+        planId,
+        amountPi: settledAmount,
+        paymentId,
+        txid,
+        verifiedAt: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      return res.status(502).json({
+        success: false,
+        verified: false,
+        error: err?.message || 'Errore verifica pagamento piano su Pi Network',
       });
     }
   });

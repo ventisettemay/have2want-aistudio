@@ -1673,7 +1673,7 @@ export default function MapView3DContainer({
             </button>
             <StrettaDiMano
               listing={handshakeListing}
-              currentProfile={currentProfile || { id: 'pioneer_001', trust_rating: 4.9 }}
+              currentProfile={currentProfile || { id: 'pioneer_001', trust_rating: null }}
               onVerificationSuccess={() => {
                 toast.success('Stretta di mano registrata con successo!');
                 setHandshakeListing(null);

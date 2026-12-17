@@ -16,6 +16,12 @@ import {
 import { toast } from 'sonner';
 import { checkIsPiBrowser, initPiSdk, authenticateWithPiPortal } from '@/lib/piSdkService';
 import { useAuth } from '@/lib/AuthContext';
+import {
+  PiIdentitySnapshot,
+  getPiIdentitySnapshot,
+  syncPiIdentityWithServer,
+} from '@/lib/piIdentityService';
+import { listVerifiedReviews } from '@/lib/verifiedReviewsService';
 
 interface PiVerificationModalProps {
   isOpen: boolean;
@@ -29,6 +35,9 @@ export const PiVerificationModal: React.FC<PiVerificationModalProps> = ({ isOpen
   const [authUser, setAuthUser] = useState<{ uid: string; username: string; isSimulated?: boolean } | null>(null);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [identitySnapshot, setIdentitySnapshot] = useState<PiIdentitySnapshot>(() =>
+    getPiIdentitySnapshot()
+  );
 
   const APP_URL =
     typeof window !== 'undefined' && window.location?.origin
@@ -42,6 +51,7 @@ export const PiVerificationModal: React.FC<PiVerificationModalProps> = ({ isOpen
       setIsPiBrowser(inPi);
       const ready = initPiSdk();
       setSdkReady(ready);
+      setIdentitySnapshot(getPiIdentitySnapshot());
 
       const savedUser = localStorage.getItem('have2want_pioneer_user');
       if (savedUser) {
@@ -65,17 +75,28 @@ export const PiVerificationModal: React.FC<PiVerificationModalProps> = ({ isOpen
       const res = await authenticateWithPiPortal();
       if (res.success && res.user) {
         setAuthUser({ ...res.user, isSimulated: Boolean(res.isSimulated) });
+        const realTxCount = listVerifiedReviews().filter(
+          (r) => !r.isDemo && r.verifications?.paymentVerified?.verified
+        ).length;
+        const synced = await syncPiIdentityWithServer({
+          accessToken: res.isSimulated ? null : res.accessToken,
+          verifiedTransactionsCount: realTxCount,
+          fallbackUsername: res.user.username,
+        });
+        setIdentitySnapshot(synced);
         login({
           id: res.user.uid,
-          uid: res.firebaseUid || res.user.uid,
+          uid: synced.firebaseUid || res.firebaseUid || res.user.uid,
           name: res.user.username,
           username: res.user.username,
           accessToken: res.accessToken,
-          verified_pioneer: !res.isSimulated,
+          verified_pioneer: synced.piAccountAuthenticated,
+          verified_kyc: synced.kycAttestationStatus === 'verificato_pi_api',
+          is_demo_session: synced.isDemoSession,
         });
         toast.success(
           res.isSimulated
-            ? `Sessione Web Preview avviata: ${res.user.username}`
+            ? `Sessione Web Preview avviata: ${res.user.username} (KYC non dichiarato)`
             : `Autenticazione Pi SDK verificata: ${res.user.username}`
         );
       } else {
@@ -277,6 +298,33 @@ export const PiVerificationModal: React.FC<PiVerificationModalProps> = ({ isOpen
                 </>
               )}
             </button>
+
+            {/* Separazione netta Identità / KYC ufficiale vs Transazioni Verificate */}
+            <div className="p-3 rounded-xl bg-black/70 border border-zinc-800 space-y-1.5 text-[11px]">
+              <div className="flex justify-between">
+                <span className="text-zinc-400">Identità Account Pi (/v2/me):</span>
+                <span className={identitySnapshot.piAccountAuthenticated ? 'text-[#00ff66] font-bold' : 'text-amber-300 font-bold'}>
+                  {identitySnapshot.piAccountAuthenticated ? 'Verificata' : 'Solo preview locale (non verificata)'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-zinc-400">Attestazione KYC ufficiale Pi:</span>
+                <span className={identitySnapshot.kycAttestationStatus === 'verificato_pi_api' ? 'text-[#00ff66] font-bold' : 'text-zinc-300 font-bold'}>
+                  {identitySnapshot.kycAttestationStatus === 'verificato_pi_api'
+                    ? 'Verificata da Pi API'
+                    : identitySnapshot.kycAttestationStatus === 'non_disponibile_via_api'
+                    ? 'Non disponibile via /v2/me'
+                    : 'Non verificabile in Preview'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-zinc-400">Transazioni reali verificate:</span>
+                <span className="text-white font-mono font-bold">{identitySnapshot.transactionsVerifiedCount}</span>
+              </div>
+              <p className="text-[10px] text-zinc-400 leading-relaxed pt-1 border-t border-zinc-800">
+                {identitySnapshot.kycExplanation}
+              </p>
+            </div>
           </div>
         </div>
 

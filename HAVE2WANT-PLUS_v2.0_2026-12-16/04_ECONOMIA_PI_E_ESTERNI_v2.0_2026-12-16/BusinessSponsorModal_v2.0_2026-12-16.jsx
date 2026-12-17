@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Store, Megaphone, X, ChevronDown, ChevronUp } from 'lucide-react';
+import { Store, Megaphone, X, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   AD_PLACEMENT_CATALOG,
@@ -11,6 +11,7 @@ import { executePiSdkPayment } from '@/lib/piSdkService';
 import { findCountryByNameOrCode, WORLD_COUNTRIES } from '@/lib/worldAtlas';
 import { spendMerchantPiBalance } from '@/lib/communityRewardsService';
 import { HAVE2WANT_COMMERCIAL_CHARTER } from '@/data/commercialCharter';
+import { resolveApiUrl } from '@/lib/apiConfig';
 
 export default function BusinessSponsorModal({
   isOpen = false,
@@ -55,6 +56,8 @@ export default function BusinessSponsorModal({
   const [isPaying, setIsPaying] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [showCharter, setShowCharter] = useState(false);
+  const [isAiChecking, setIsAiChecking] = useState(false);
+  const [aiAuditResult, setAiAuditResult] = useState(null);
 
   // Auto-prefill dati utente / posizione
   useEffect(() => {
@@ -181,8 +184,8 @@ export default function BusinessSponsorModal({
         countryCode,
         lat: baseLat + (Math.random() - 0.5) * 0.004,
         lng: baseLng + (Math.random() - 0.5) * 0.004,
-        rating: 5.0,
-        reviewCount: 1,
+        rating: null,
+        reviewCount: 0,
         description: description.trim(),
         promo: effectivePromo,
         adHeadline: effectivePromo,
@@ -289,7 +292,48 @@ export default function BusinessSponsorModal({
           </div>
 
           <div className="space-y-1.5">
-            <label className="font-bold text-zinc-200 text-[11px] block">Descrizione</label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="font-bold text-zinc-200 text-[11px] block">Descrizione</label>
+              <button
+                type="button"
+                disabled={isAiChecking}
+                onClick={async () => {
+                  setIsAiChecking(true);
+                  try {
+                    const res = await fetch(resolveApiUrl('/api/merchant/ai'), {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        draft: {
+                          title: name.trim(),
+                          description: description.trim(),
+                          category,
+                          location: city.trim(),
+                          deliveryMode: hours ? `Orari: ${hours}` : '',
+                        },
+                        context: { channel: 'MERCHANT_AD' },
+                      }),
+                    });
+                    const data = await res.json().catch(() => null);
+                    if (data?.success) {
+                      setAiAuditResult(data);
+                      if (!description.trim() && data?.suggestion?.description) {
+                        setDescription(data.suggestion.description);
+                      }
+                      toast.success('Verifica trasparenza Commerciante AI completata');
+                    }
+                  } catch {
+                    toast.error('Commerciante AI non raggiungibile');
+                  } finally {
+                    setIsAiChecking(false);
+                  }
+                }}
+                className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-[#00ff66] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>{isAiChecking ? 'Verifica...' : 'Commerciante AI'}</span>
+              </button>
+            </div>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -298,6 +342,23 @@ export default function BusinessSponsorModal({
               className="w-full px-3.5 py-2.5 rounded-xl bg-black border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-[#00ff66]"
               required
             />
+            {aiAuditResult && (
+              <div className="p-3 rounded-xl bg-black border border-zinc-800 text-[11px] space-y-1">
+                {Array.isArray(aiAuditResult.missingFields) && aiAuditResult.missingFields.length > 0 && (
+                  <div className="text-amber-300 font-semibold">
+                    Campi commerciali mancanti: {aiAuditResult.missingFields.join(', ')}
+                  </div>
+                )}
+                {Array.isArray(aiAuditResult.drawbacksOrRisks) &&
+                  aiAuditResult.drawbacksOrRisks.map((line, i) => (
+                    <div key={i} className="text-amber-200">• {line}</div>
+                  ))}
+                {Array.isArray(aiAuditResult.transparencyNotices) &&
+                  aiAuditResult.transparencyNotices.slice(0, 2).map((line, i) => (
+                    <div key={i} className="text-zinc-400">• {line}</div>
+                  ))}
+              </div>
+            )}
           </div>
 
           {/* Telefono, sito, orari e opzioni dentro Dettagli */}

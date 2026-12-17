@@ -18,6 +18,7 @@ import {
   Flag
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { computeSellerReputation } from '@/lib/verifiedReviewsService';
 
 export interface ListingDetailItem {
   id: string;
@@ -321,9 +322,22 @@ export const ListingDetailModal: React.FC<ListingDetailModalProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 text-amber-300 text-xs font-bold font-mono">
-              ★ 5.0
-            </div>
+            {(() => {
+              const rep = computeSellerReputation(listing.authorUsername || listing.authorName || '');
+              const ratingVal =
+                rep.averageStars !== null
+                  ? rep.averageStars
+                  : typeof listing.authorRating === 'number' && !isSample
+                  ? listing.authorRating
+                  : null;
+              return (
+                <div className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 text-amber-300 text-xs font-bold font-mono">
+                  {ratingVal !== null
+                    ? `★ ${ratingVal.toFixed(1)} (${rep.totalReviews})`
+                    : 'Nessuna recensione'}
+                </div>
+              );
+            })()}
           </div>
         </div>
 

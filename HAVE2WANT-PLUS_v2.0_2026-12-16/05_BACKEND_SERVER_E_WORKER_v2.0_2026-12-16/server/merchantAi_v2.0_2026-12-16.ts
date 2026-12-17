@@ -66,6 +66,8 @@ export interface MerchantAiResult {
   missingFields: string[];
   suggestion: MerchantSuggestion;
   audit: MerchantAuditResult;
+  drawbacksOrRisks: string[];
+  transparencyNotices: string[];
   selfCritique: {
     checkedByModel: boolean;
     adjusted: boolean;
@@ -329,6 +331,39 @@ function buildGroundedFallbackSuggestion(
   };
 }
 
+function computeBalancedMerchantAlerts(
+  draft: MerchantDraft,
+  missingFields: string[],
+  context: MerchantContext
+): { drawbacksOrRisks: string[]; transparencyNotices: string[] } {
+  const drawbacksOrRisks: string[] = [];
+  const transparencyNotices: string[] = [];
+
+  if (missingFields.includes('price')) {
+    drawbacksOrRisks.push('Prezzo non dichiarato: l’acquirente non può confrontare il costo reale né il prezzo unitario.');
+  }
+  if (missingFields.includes('availability')) {
+    drawbacksOrRisks.push('Disponibilità/scorte non specificate: rischio di ritardi o indisponibilità alla conferma.');
+  }
+  if (missingFields.includes('deliveryMode')) {
+    drawbacksOrRisks.push('Modalità di consegna e costi accessori non dichiarati nella scheda.');
+  }
+  if (!String(draft.origin || '').trim()) {
+    transparencyNotices.push('Origine / provenienza del bene non indicata dal venditore.');
+  }
+  if (!normalizeCertificationsList(draft)) {
+    transparencyNotices.push('Nessuna certificazione documentata fornita in bozza.');
+  }
+  if (!context.merchantVerified) {
+    transparencyNotices.push('Stato commerciante da verificare direttamente su ordini e recensioni reali.');
+  }
+  transparencyNotices.push(
+    'Nota di neutralità HAVE2WANT: il supporto AI non privilegia il venditore nel comparatore né nasconde limiti o dati assenti.'
+  );
+
+  return { drawbacksOrRisks, transparencyNotices };
+}
+
 function buildMerchantGenerationPrompt(
   draft: MerchantDraft,
   context: MerchantContext,
@@ -336,8 +371,11 @@ function buildMerchantGenerationPrompt(
 ): string {
   return `${MERCHANT_AI_IDENTITY}
 
+${MERCHANT_AI_CHARTER_BINDING}
+
 REGOLE INDEROGABILI:
 ${MERCHANT_AI_RULES.join('\n')}
+- Segnala in modo oggettivo eventuali punti deboli, limiti dell'offerta o dati non verificabili senza favorire il commerciante.
 
 DATI BOZZA VENDITORE (unica fonte di verità):
 ${JSON.stringify(draft)}
@@ -465,6 +503,8 @@ export async function runMerchantAi(
     }
   }
 
+  const balanced = computeBalancedMerchantAlerts(safeDraft, missingFields, safeContext);
+
   return {
     success: true,
     provider,
@@ -473,6 +513,8 @@ export async function runMerchantAi(
     missingFields,
     suggestion: audit.sanitizedSuggestion,
     audit,
+    drawbacksOrRisks: balanced.drawbacksOrRisks,
+    transparencyNotices: balanced.transparencyNotices,
     selfCritique: {
       checkedByModel,
       adjusted: adjustedByModel || !audit.passed,

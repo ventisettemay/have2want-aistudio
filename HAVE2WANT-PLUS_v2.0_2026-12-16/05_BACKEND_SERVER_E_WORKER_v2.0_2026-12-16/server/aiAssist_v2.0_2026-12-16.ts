@@ -113,7 +113,8 @@ function buildTrackTrickPrompt(input: AiAssistInput): string {
   const ctx = input.context ? JSON.stringify(input.context) : '{}';
   return `Sei TrackTrick AI di HAVE2WANT PLUS. Analizza in italiano con testi ultra-concisi questa entità, offerta, bolletta, abbonamento o documento:
 "${text}"
-Contesto: ${ctx}
+Contesto reale piattaforma HAVE2WANT (offerte comparatore, costi rilevati, dati mancanti, recensioni verificate): ${ctx}
+Regola fondamentale: usa ESCLUSIVAMENTE i dati presenti nel prompt e nel contesto reale sopra; non inventare mai prezzi, recensioni, sconti o certificazioni assenti. Se nel contesto ci sono offerte reali o dati mancanti, riportali nei rispettivi pilastri.
 Restituisci SOLO JSON valido con questa struttura esatta:
 {
   "entityName": "nome sintetico max 50 caratteri",
@@ -247,7 +248,21 @@ function normalizeTrackTrickAnalysis(
   const hasHighRiskWords = /(rinnovo|automatico|penale|commissione|nascosto|abbonamento|rata|fattura)/i.test(
     rawQuery
   );
-  const defaultScore = hasHighRiskWords ? 68 : 42;
+
+  const ctx = (input.context && typeof input.context === 'object' ? input.context : {}) as Record<string, any>;
+  const matchedOffersCount = Number(ctx.matchedOffersCount || 0);
+  const lowestTotalPi =
+    typeof ctx.lowestTotalPi === 'number' && Number.isFinite(ctx.lowestTotalPi)
+      ? ctx.lowestTotalPi
+      : null;
+  const missingDataCount = Number(ctx.missingDataCount || 0);
+  const verifiedReviewTotal = Number(ctx.verifiedReviewTotal || 0);
+  const verifiedReviewAverage =
+    typeof ctx.verifiedReviewAverage === 'number' && Number.isFinite(ctx.verifiedReviewAverage)
+      ? ctx.verifiedReviewAverage
+      : null;
+
+  const defaultScore = hasHighRiskWords ? 68 : missingDataCount > 0 ? 52 : 42;
   const riskScoreRaw = Number(parsed?.riskScore);
   const riskScore = Number.isFinite(riskScoreRaw)
     ? Math.max(5, Math.min(98, Math.round(riskScoreRaw)))
@@ -265,20 +280,50 @@ function normalizeTrackTrickAnalysis(
         : fallbackPoints,
   });
 
+  const trueCostFallback =
+    lowestTotalPi !== null
+      ? [
+          `Prezzo totale minimo rilevato su HAVE2WANT: ${lowestTotalPi.toFixed(2)} π (${matchedOffersCount} offerte).`,
+          'Confronta sempre spedizione dichiarata, unità di misura e garanzie.',
+        ]
+      : [
+          'Verifica canone annuo effettivo vs tariffa promozionale iniziale.',
+          'Controlla costi di attivazione, recesso anticipato e spese incasso.',
+        ];
+
+  const trickFallback =
+    missingDataCount > 0
+      ? [
+          `Rilevati ${missingDataCount} annunci/offerte con dati incompleti (es. spedizione o codici assenti).`,
+          'Voci accessorie o condizioni non dichiarate richiedono conferma scritta.',
+        ]
+      : [
+          'Clausole di rinnovo tacito o variazioni unilaterali oltre il primo periodo.',
+          'Voci accessorie non incluse nel prezzo base pubblicizzato.',
+        ];
+
+  const certifiedFallback =
+    verifiedReviewTotal > 0 && verifiedReviewAverage !== null
+      ? [
+          `Recensioni verificate reali su HAVE2WANT: ${verifiedReviewAverage.toFixed(1)}/5 (${verifiedReviewTotal} ordini).`,
+          'Verifica sempre consegna, pagamento ed esperienza documentata distintamente.',
+        ]
+      : [
+          'Nessuna recensione verificata collegata ad ordini reali rilevata finora.',
+          'Verifica che eventuali certificazioni siano consultabili su fonte ufficiale.',
+        ];
+
   return {
     entityName: safeEntity,
     summary: String(
-      parsed?.summary || `Controllo rapido costi nascosti e clausole su ${safeEntity}.`
+      parsed?.summary ||
+        (matchedOffersCount > 0
+          ? `Trovate ${matchedOffersCount} offerte HAVE2WANT per ${safeEntity}; controllo costi e verifiche.`
+          : `Controllo rapido costi nascosti e clausole su ${safeEntity}.`)
     ).slice(0, 160),
     riskScore,
-    trueCost: ensureSection(parsed?.trueCost, 'Costi reali e spese accessorie', [
-      'Verifica canone annuo effettivo vs tariffa promozionale iniziale.',
-      'Controlla costi di attivazione, recesso anticipato e spese incasso.',
-    ]),
-    trick: ensureSection(parsed?.trick, 'Possibili anomalie / vincoli', [
-      'Clausole di rinnovo tacito o variazioni unilaterali oltre il primo periodo.',
-      'Voci accessorie non incluse nel prezzo base pubblicizzato.',
-    ]),
+    trueCost: ensureSection(parsed?.trueCost, 'Costi reali e spese accessorie', trueCostFallback),
+    trick: ensureSection(parsed?.trick, 'Possibili anomalie / vincoli', trickFallback),
     watch: ensureSection(parsed?.watch, 'Alert attivi da monitorare', [
       'Scadenza finestra di disdetta gratuita prima del rinnovo.',
       'Controllo estratti conto e variazioni tariffarie mensili.',
@@ -288,13 +333,16 @@ function normalizeTrackTrickAnalysis(
       'Imposta promemoria 15 giorni prima della scadenza contrattuale.',
     ]),
     track: ensureSection(parsed?.track, 'Andamento da seguire nel tempo', [
-      'Confronta il costo effettivo mese per mese con il preventivo iniziale.',
+      matchedOffersCount > 0
+        ? `Monitora l'andamento delle ${matchedOffersCount} offerte interne e l'aggiornamento prezzi.`
+        : 'Confronta il costo effettivo mese per mese con il preventivo iniziale.',
       'Annota ogni variazione di prezzo o servizio con la data.',
     ]),
-    certified: ensureSection(parsed?.certified, 'Verifiche e certificazioni disponibili', [
-      'Chiedi quali certificazioni esistono e chi le ha rilasciate.',
-      'Verifica che le certificazioni siano consultabili su fonte ufficiale.',
-    ]),
+    certified: ensureSection(
+      parsed?.certified,
+      'Verifiche e certificazioni disponibili',
+      certifiedFallback
+    ),
   };
 }
 
