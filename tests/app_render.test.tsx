@@ -58,4 +58,53 @@ describe('App Render Integrity', () => {
     const html = renderToString(React.createElement(AutoTutorPill, { currentView: 'URBANO_3D' }));
     expect(typeof html).toBe('string');
   });
+
+  it('Full App, InvertedTPages, DefiancePulseHub, DisappearingAdBanner, CreativeStudio, and VideoCreator render without runtime crashes', async () => {
+    const { renderToString } = await import('react-dom/server');
+    const CreativeStudioMod = await import('../src/components/have2want/CreativeStudio');
+    const VideoCreatorMod = await import('../src/components/have2want/VideoCreator');
+    const DefiancePulseMod = await import('../src/components/have2want/DefiancePulseHub');
+    const DisappearingAdMod = await import('../src/components/have2want/DisappearingAdBanner');
+    const InvertedTMod = await import('../src/components/have2want/InvertedTPages');
+
+    const appHtml = renderToString(
+      React.createElement(H2WProvider, null, React.createElement(App))
+    );
+    expect(appHtml).toContain('HAVE2WANT');
+
+    const csHtml = renderToString(
+      React.createElement(AuthProvider, null, React.createElement(CreativeStudioMod.default, { embedded: true }))
+    );
+    expect(csHtml).toContain('Creative Studio');
+
+    const vcHtml = renderToString(
+      React.createElement(
+        AuthProvider,
+        null,
+        React.createElement(VideoCreatorMod.default, { isOpen: true, onClose: () => {}, embedded: true })
+      )
+    );
+    expect(vcHtml).toContain('Video Creator AI');
+
+    const dpHtml = renderToString(
+      React.createElement(DefiancePulseMod.default, { isOpen: true, onClose: () => {}, embedded: true })
+    );
+    expect(dpHtml).toContain('DEFIANCE PULSE HUB');
+
+    const adHtml = renderToString(React.createElement(DisappearingAdMod.default, { placement: 'test' }));
+    expect(adHtml).toContain('disappearing-ad-banner-1plus1');
+
+    const pubHtml = renderToString(
+      React.createElement(
+        AuthProvider,
+        null,
+        React.createElement(InvertedTMod.PubblicitaPage, {
+          onAddSponsoredBusiness: () => {},
+          onAddCommercialAd: () => {},
+          initialSubTab: 'STUDIO',
+        })
+      )
+    );
+    expect(pubHtml).toContain('Creative Studio');
+  });
 });

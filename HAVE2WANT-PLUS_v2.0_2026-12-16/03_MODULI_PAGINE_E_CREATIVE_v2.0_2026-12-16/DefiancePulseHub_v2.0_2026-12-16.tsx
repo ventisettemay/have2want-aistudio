@@ -234,6 +234,26 @@ export default function DefiancePulseHub({
   const [videoProgressPct, setVideoProgressPct] = useState(0);
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
   const [heartBurst, setHeartBurst] = useState(false);
+  const [isHeaderVisible, setIsHeaderVisible] = useState(true);
+
+  useEffect(() => {
+    if (section !== 'VIDEO') {
+      setIsHeaderVisible(true);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setIsHeaderVisible(false);
+    }, 4200);
+    return () => clearTimeout(timer);
+  }, [section, activeVideoIdx]);
+
+  useEffect(() => {
+    const onReveal = () => {
+      setIsHeaderVisible(true);
+    };
+    window.addEventListener('h2w:reveal-video-header', onReveal);
+    return () => window.removeEventListener('h2w:reveal-video-header', onReveal);
+  }, []);
 
   // Interazioni TikTok persistenti (Like, Commenti, Salva, Segui, Condivisioni)
   const [likedIds, setLikedIds] = useState<Record<string, boolean>>(() =>
@@ -577,6 +597,7 @@ export default function DefiancePulseHub({
   const handleStageClick = () => {
     if (!currentVideo) return;
     const now = Date.now();
+    setIsHeaderVisible((prev) => !prev);
     if (now - lastTapAtRef.current < 280) {
       if (!likedIds[currentVideo.id]) {
         toggleLikeVideo(currentVideo.id);
@@ -788,11 +809,30 @@ export default function DefiancePulseHub({
     >
       <span className="sr-only">DEFIANCE PULSE HUB</span>
 
+      {/* Top pull handle when header is hidden in video mode */}
+      {section === 'VIDEO' && !isHeaderVisible && (
+        <button
+          type="button"
+          aria-label="Mostra barra pagine DefiancePulse"
+          onClick={() => {
+            setIsHeaderVisible(true);
+            handleRevealRotaryBar();
+          }}
+          onMouseEnter={() => setIsHeaderVisible(true)}
+          className="absolute top-0 left-0 right-0 h-6 z-30 flex items-start justify-center pt-1 bg-transparent border-0 cursor-pointer focus:outline-none"
+        >
+          <span className="w-12 h-1 rounded-full bg-white/50" />
+        </button>
+      )}
+
       {/* Top overlay controls floating cleanly inside DefiancePulse (Video full-screen friendly) */}
       <div
+        onMouseEnter={() => setIsHeaderVisible(true)}
         className={
           section === 'VIDEO'
-            ? 'absolute top-2 left-0 right-0 z-20 px-3 sm:px-5 pt-1 pb-3 bg-gradient-to-b from-black/75 via-black/30 to-transparent flex items-center justify-between gap-2 pointer-events-none'
+            ? `absolute top-0 left-0 right-0 z-20 px-3 sm:px-5 pt-2 pb-3 bg-gradient-to-b from-black/85 via-black/45 to-transparent flex items-center justify-between gap-2 transition-all duration-300 ease-out ${
+                isHeaderVisible ? 'translate-y-0 opacity-100 pointer-events-auto' : '-translate-y-full opacity-0 pointer-events-none'
+              }`
             : 'relative z-20 px-4 pt-16 pb-2 bg-zinc-950 flex items-center justify-between gap-2 shrink-0'
         }
       >

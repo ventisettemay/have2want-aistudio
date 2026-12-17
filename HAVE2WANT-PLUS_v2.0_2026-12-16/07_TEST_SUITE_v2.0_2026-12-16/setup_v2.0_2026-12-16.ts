@@ -35,6 +35,26 @@ if (typeof (global.window as any).addEventListener === 'undefined') {
   (global.window as any).removeEventListener = () => {};
 }
 
+if (typeof (global.window as any).getComputedStyle !== 'function') {
+  (global.window as any).getComputedStyle = () => ({
+    direction: 'ltr',
+    getPropertyValue: () => '',
+  });
+}
+
+if (typeof (global.window as any).matchMedia !== 'function') {
+  (global.window as any).matchMedia = () => ({
+    matches: false,
+    media: '',
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  });
+}
+
 (global as any).localStorage = mockLocalStorage;
 (global.window as any).localStorage = mockLocalStorage;
 (global as any).sessionStorage = mockLocalStorage;
