@@ -95,6 +95,10 @@ export function GlobalMarketplaceView({
   const [reportReason, setReportReason] = useState<AbuseReportPayload['reason']>('categoria_illegale_proibita');
   const [reportDetails, setReportDetails] = useState('');
   const [showPlansModal, setShowPlansModal] = useState(false);
+  const [pendingExternalTarget, setPendingExternalTarget] = useState<{
+    url: string;
+    storeName: string;
+  } | null>(null);
 
   const catalogCarouselRef = useRef<HTMLDivElement>(null);
   const p2pCarouselRef = useRef<HTMLDivElement>(null);
@@ -207,14 +211,18 @@ export function GlobalMarketplaceView({
     <div
       className={`w-full ${embedded ? 'h-full overflow-y-auto' : 'min-h-screen pt-14'} bg-black text-white flex flex-col`}
     >
-      {/* Header pulito: icona + titolo */}
-      <div className="flex items-center justify-between pr-4">
-        <PageHeader icon={<ShoppingBag className="w-4 h-4" />} title="Mercato Globale" />
-        <div className="flex items-center gap-1.5">
+      {/* Controlli superiori senza cornici né bottoni ingombranti */}
+      <div className="flex items-center justify-between px-4 pt-2 pb-1">
+        {!embedded ? (
+          <PageHeader icon={<ShoppingBag className="w-4 h-4" />} title="Mercato Globale" className="p-0" />
+        ) : (
+          <span className="text-xs font-bold text-zinc-400">Market interno P2P &amp; Catalogo</span>
+        )}
+        <div className="flex items-center gap-3.5">
           <button
             type="button"
             onClick={() => setShowPlansModal(true)}
-            className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-amber-300 font-bold text-xs cursor-pointer"
+            className="bg-transparent border-0 p-0 text-amber-300 hover:text-white font-bold text-xs cursor-pointer"
           >
             Piani
           </button>
@@ -224,14 +232,14 @@ export function GlobalMarketplaceView({
               setOrderTarget(null);
               setShowOrdersModal(true);
             }}
-            className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-[#00ff66] font-bold text-xs cursor-pointer"
+            className="bg-transparent border-0 p-0 text-[#00ff66] hover:text-white font-bold text-xs cursor-pointer"
           >
             Ordini
           </button>
           <button
             type="button"
             onClick={() => setShowWalletModal(true)}
-            className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
+            className="p-1 bg-transparent border-0 text-zinc-300 hover:text-white cursor-pointer"
             aria-label="Impostazioni Wallet"
           >
             <Settings className="w-4 h-4" />
@@ -239,14 +247,14 @@ export function GlobalMarketplaceView({
         </div>
       </div>
 
-      {/* Selettore sezioni compatto */}
-      <div className="px-4 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+      {/* Barra sezioni senza bottoni né cornici (solo testo e underline attivo) */}
+      <div className="px-4 py-1.5 flex items-center gap-5 overflow-x-auto no-scrollbar shrink-0">
         <button
           type="button"
           id="btn-market-tab-annunci"
           onClick={() => setActiveSection('ANNUNCI_P2P')}
-          className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer ${
-            activeSection === 'ANNUNCI_P2P' ? 'bg-[#00ff66] text-black' : 'bg-zinc-900 text-zinc-300'
+          className={`bg-transparent border-0 p-0 pb-1 text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer border-b-2 ${
+            activeSection === 'ANNUNCI_P2P' ? 'text-[#00ff66] border-[#00ff66]' : 'text-zinc-400 hover:text-white border-transparent'
           }`}
         >
           <Repeat className="w-3.5 h-3.5" />
@@ -255,8 +263,8 @@ export function GlobalMarketplaceView({
         <button
           type="button"
           onClick={() => setActiveSection('CATALOGO')}
-          className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer ${
-            activeSection === 'CATALOGO' ? 'bg-[#00ff66] text-black' : 'bg-zinc-900 text-zinc-300'
+          className={`bg-transparent border-0 p-0 pb-1 text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer border-b-2 ${
+            activeSection === 'CATALOGO' ? 'text-[#00ff66] border-[#00ff66]' : 'text-zinc-400 hover:text-white border-transparent'
           }`}
         >
           <ShoppingBag className="w-3.5 h-3.5" />
@@ -268,8 +276,8 @@ export function GlobalMarketplaceView({
             setActiveSection('ANNUNCI_P2P');
             setIntentFilter('SCAMBIO');
           }}
-          className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer ${
-            activeSection === 'BARATTO' ? 'bg-[#00ff66] text-black' : 'bg-zinc-900 text-zinc-300'
+          className={`bg-transparent border-0 p-0 pb-1 text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer border-b-2 ${
+            activeSection === 'BARATTO' ? 'text-[#00ff66] border-[#00ff66]' : 'text-zinc-400 hover:text-white border-transparent'
           }`}
         >
           <Handshake className="w-3.5 h-3.5" />
@@ -279,8 +287,8 @@ export function GlobalMarketplaceView({
           type="button"
           id="btn-market-tab-comparator"
           onClick={() => setActiveSection('COMPARATOR')}
-          className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer ${
-            activeSection === 'COMPARATOR' ? 'bg-[#00ff66] text-black' : 'bg-zinc-900 text-zinc-300'
+          className={`bg-transparent border-0 p-0 pb-1 text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer border-b-2 ${
+            activeSection === 'COMPARATOR' ? 'text-[#00ff66] border-[#00ff66]' : 'text-zinc-400 hover:text-white border-transparent'
           }`}
         >
           <Scale className="w-3.5 h-3.5" />
@@ -289,8 +297,8 @@ export function GlobalMarketplaceView({
         <button
           type="button"
           onClick={() => setActiveSection('LAVORO')}
-          className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer ${
-            activeSection === 'LAVORO' ? 'bg-[#00ff66] text-black' : 'bg-zinc-900 text-zinc-300'
+          className={`bg-transparent border-0 p-0 pb-1 text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer border-b-2 ${
+            activeSection === 'LAVORO' ? 'text-[#00ff66] border-[#00ff66]' : 'text-zinc-400 hover:text-white border-transparent'
           }`}
         >
           <Briefcase className="w-3.5 h-3.5" />
@@ -314,6 +322,7 @@ export function GlobalMarketplaceView({
         />
       ) : activeSection === 'ANNUNCI_P2P' ? (
         <div className="px-4 py-3 max-w-7xl mx-auto w-full space-y-3">
+          <DisappearingAdBanner placement="market_p2p" onOpenRewardsHub={() => setShowOrdersModal(true)} />
           <TerritorialAdBanner
             onOpenRewardsHub={() => {
               if (onBack) onBack();
@@ -321,7 +330,7 @@ export function GlobalMarketplaceView({
           />
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-4 overflow-x-auto no-scrollbar">
               {([
                 { id: 'ALL', label: 'Tutti' },
                 { id: 'VENDO', label: 'VENDO' },
@@ -333,8 +342,8 @@ export function GlobalMarketplaceView({
                   type="button"
                   id={`btn-market-intent-${pill.id.toLowerCase()}`}
                   onClick={() => setIntentFilter(pill.id)}
-                  className={`px-3 py-1 rounded-xl text-xs font-black cursor-pointer ${
-                    intentFilter === pill.id ? 'bg-[#00ff66] text-black' : 'bg-zinc-900 text-zinc-300'
+                  className={`bg-transparent border-0 p-0 pb-0.5 text-xs font-black cursor-pointer border-b-2 ${
+                    intentFilter === pill.id ? 'text-[#00ff66] border-[#00ff66]' : 'text-zinc-400 hover:text-white border-transparent'
                   }`}
                 >
                   {pill.label}
@@ -347,7 +356,7 @@ export function GlobalMarketplaceView({
                 type="button"
                 onClick={() => rotateCarousel(p2pCarouselRef, -1)}
                 aria-label="Schede precedenti"
-                className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 hover:text-[#00ff66] cursor-pointer"
+                className="p-1.5 bg-transparent border-0 text-zinc-300 hover:text-[#00ff66] cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -355,53 +364,53 @@ export function GlobalMarketplaceView({
                 type="button"
                 onClick={() => rotateCarousel(p2pCarouselRef, 1)}
                 aria-label="Schede successive"
-                className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 hover:text-[#00ff66] cursor-pointer"
+                className="p-1.5 bg-transparent border-0 text-zinc-300 hover:text-[#00ff66] cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          <div className="relative w-full rounded-xl bg-zinc-950 border border-zinc-900">
+          <div className="relative w-full bg-zinc-900/70 border-0">
             <Search className="w-4 h-4 text-[#00ff66] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               placeholder="Cerca annunci o città..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-8 py-2.5 bg-transparent text-white text-xs focus:outline-none"
+              className="w-full pl-9 pr-8 py-2.5 bg-transparent border-0 text-white text-xs focus:outline-none"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
 
-          {/* Carosello orizzontale schede dentro la pagina */}
+          {/* Layout fotografico P2P senza cornici: foto pura sopra, testo e spiegazione sotto */}
           {filteredP2PListings.length === 0 ? (
-            <div className="p-8 text-center rounded-2xl bg-zinc-950 text-xs text-zinc-400">
-              Nessun annuncio trovato. Usa il pulsante + per pubblicare.
+            <div className="p-8 text-center bg-zinc-900/40 text-xs text-zinc-400">
+              Nessun annuncio trovato. Usa Pubblica per inserire un annuncio.
             </div>
           ) : (
             <div
               ref={p2pCarouselRef}
               data-no-swipe="true"
-              className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 no-scrollbar"
+              className="flex gap-3.5 overflow-x-auto snap-x snap-mandatory pb-2 no-scrollbar"
             >
               {filteredP2PListings.map((item: any) => (
                 <div
                   key={item.id}
-                  className="w-60 sm:w-64 shrink-0 snap-start rounded-2xl bg-zinc-950 border border-zinc-900 overflow-hidden flex flex-col justify-between"
+                  className="w-60 sm:w-64 shrink-0 snap-start bg-zinc-900/55 border-0 overflow-hidden flex flex-col justify-between"
                 >
                   <button
                     type="button"
                     onClick={() => setSelectedListingDetail(item)}
-                    className="relative h-36 w-full bg-zinc-900 overflow-hidden cursor-pointer text-left"
+                    className="h-40 w-full bg-zinc-900 overflow-hidden cursor-pointer border-0 p-0 text-left block"
                   >
                     {item.imageUrl || item.image ? (
                       <img
@@ -415,40 +424,47 @@ export function GlobalMarketplaceView({
                         <ShoppingBag className="w-8 h-8" />
                       </div>
                     )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
-                    <span className="absolute bottom-2 left-2.5 right-2.5 text-xs font-black text-white line-clamp-1">
-                      {item.title}
-                    </span>
                   </button>
 
-                  <div className="p-2.5 flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-zinc-400 flex items-center gap-1 truncate">
-                      <MapPin className="w-3 h-3 text-[#00ff66] shrink-0" />
-                      <span className="truncate">{item.city || 'Locale'}</span>
-                    </span>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {(item.piPrice || item.price) ? (
-                        <span className="font-mono font-black text-xs text-[#00ff66] mr-1">
-                          {item.piPrice ?? item.price} π
-                        </span>
-                      ) : null}
-                      <button
-                        type="button"
-                        onClick={() => onSelectListingForTrade && onSelectListingForTrade(item)}
-                        className="px-2.5 py-1 rounded-lg bg-[#00ff66] text-black text-[11px] font-black cursor-pointer"
-                      >
-                        Apri
-                      </button>
-                      {onReportAbuse && (
+                  <div className="p-3 space-y-1.5 flex-1 flex flex-col justify-between">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className="text-xs font-black text-white line-clamp-1">{item.title}</h4>
+                        {(item.piPrice || item.price) ? (
+                          <span className="font-mono font-black text-xs text-[#00ff66] shrink-0">
+                            {item.piPrice ?? item.price} π
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="text-[11px] text-zinc-300 leading-snug line-clamp-2">
+                        {item.description || item.have_description || item.want_description || `Annuncio diretto nella categoria ${item.category || 'P2P'}.`}
+                      </p>
+                    </div>
+
+                    <div className="pt-1.5 flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-zinc-400 flex items-center gap-1 truncate">
+                        <MapPin className="w-3 h-3 text-[#00ff66] shrink-0" />
+                        <span className="truncate">{item.city || 'Locale'}</span>
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
-                          onClick={() => setReportTargetListing(item)}
-                          className="p-1.5 rounded-lg bg-zinc-900 text-zinc-400 hover:text-red-400 cursor-pointer"
-                          aria-label="Segnala"
+                          onClick={() => onSelectListingForTrade && onSelectListingForTrade(item)}
+                          className="px-2.5 py-1 bg-[#00ff66] hover:bg-[#00e65c] border-0 text-black text-[11px] font-black cursor-pointer"
                         >
-                          <Flag className="w-3 h-3" />
+                          Apri
                         </button>
-                      )}
+                        {onReportAbuse && (
+                          <button
+                            type="button"
+                            onClick={() => setReportTargetListing(item)}
+                            className="p-1 bg-transparent border-0 text-zinc-400 hover:text-red-400 cursor-pointer"
+                            aria-label="Segnala"
+                          >
+                            <Flag className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -462,22 +478,22 @@ export function GlobalMarketplaceView({
         </div>
       ) : (
         <div className="px-4 py-3 max-w-7xl mx-auto w-full space-y-3">
-          <DisappearingAdBanner onOpenRewardsHub={() => setShowOrdersModal(true)} />
+          <DisappearingAdBanner placement="market_catalogo" onOpenRewardsHub={() => setShowOrdersModal(true)} />
 
-          <div className="relative w-full rounded-xl bg-zinc-950 border border-zinc-900">
+          <div className="relative w-full bg-zinc-900/70 border-0">
             <Search className="w-4 h-4 text-[#00ff66] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               placeholder="Cerca prodotti..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-8 py-2.5 bg-transparent text-white text-xs focus:outline-none"
+              className="w-full pl-9 pr-8 py-2.5 bg-transparent border-0 text-white text-xs focus:outline-none"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -485,14 +501,14 @@ export function GlobalMarketplaceView({
           </div>
 
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-4 overflow-x-auto no-scrollbar">
               {categories.map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
                   onClick={() => setSelectedCategory(cat.id)}
-                  className={`px-3 py-1 rounded-xl text-xs font-bold shrink-0 cursor-pointer ${
-                    selectedCategory === cat.id ? 'bg-[#00ff66] text-black' : 'bg-zinc-900 text-zinc-300'
+                  className={`bg-transparent border-0 p-0 pb-0.5 text-xs font-bold shrink-0 cursor-pointer border-b-2 ${
+                    selectedCategory === cat.id ? 'text-[#00ff66] border-[#00ff66]' : 'text-zinc-400 hover:text-white border-transparent'
                   }`}
                 >
                   {cat.label}
@@ -505,7 +521,7 @@ export function GlobalMarketplaceView({
                 type="button"
                 onClick={() => rotateCarousel(catalogCarouselRef, -1)}
                 aria-label="Ruota indietro"
-                className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 hover:text-[#00ff66] cursor-pointer"
+                className="p-1.5 bg-transparent border-0 text-zinc-300 hover:text-[#00ff66] cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -513,33 +529,33 @@ export function GlobalMarketplaceView({
                 type="button"
                 onClick={() => rotateCarousel(catalogCarouselRef, 1)}
                 aria-label="Ruota avanti"
-                className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 hover:text-[#00ff66] cursor-pointer"
+                className="p-1.5 bg-transparent border-0 text-zinc-300 hover:text-[#00ff66] cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {/* Barra/Carosello orizzontale pulita senza testi ingombranti sotto le foto */}
+          {/* Layout fotografico Catalogo senza cornici: foto pura sopra e testo + spiegazione sotto */}
           {products.length === 0 ? (
-            <div className="p-8 text-center rounded-2xl bg-zinc-950 text-xs text-zinc-400">
+            <div className="p-8 text-center bg-zinc-900/40 text-xs text-zinc-400">
               Nessun prodotto trovato
             </div>
           ) : (
             <div
               ref={catalogCarouselRef}
               data-no-swipe="true"
-              className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 no-scrollbar"
+              className="flex gap-3.5 overflow-x-auto snap-x snap-mandatory pb-2 no-scrollbar"
             >
               {products.map((item) => (
                 <div
                   key={item.id}
-                  className="w-52 sm:w-56 shrink-0 snap-start rounded-2xl bg-zinc-950 border border-zinc-900 overflow-hidden flex flex-col"
+                  className="w-56 sm:w-60 shrink-0 snap-start bg-zinc-900/55 border-0 overflow-hidden flex flex-col justify-between"
                 >
                   <button
                     type="button"
                     onClick={() => setSelectedProductDetail(item)}
-                    className="relative h-40 w-full bg-zinc-900 overflow-hidden cursor-pointer text-left"
+                    className="h-40 w-full bg-zinc-900 overflow-hidden cursor-pointer border-0 p-0 text-left block"
                   >
                     <img
                       src={item.imageUrl}
@@ -548,41 +564,55 @@ export function GlobalMarketplaceView({
                       className="w-full h-full object-cover"
                       loading="lazy"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-transparent" />
-                    <div className="absolute bottom-2 left-2.5 right-2.5 flex items-end justify-between gap-2">
-                      <span className="text-xs font-black text-white line-clamp-1">{item.title}</span>
-                      <span className="text-xs font-mono font-black text-[#00ff66] shrink-0">
-                        {item.formattedPrice}
-                      </span>
-                    </div>
                   </button>
 
-                  <div className="p-2 flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowOrdersModal(false);
-                        setOrderTarget({
-                          itemTitle: item.title,
-                          sellerUsername: item.store || 'global_partner',
-                          itemPricePi: item.pricePi,
-                          defaultKmZeroPickup: false,
-                          defaultShippingFeePi: 3.0,
-                        });
-                      }}
-                      className="flex-1 py-1.5 rounded-lg bg-[#00ff66] hover:bg-[#00e65c] text-black font-black text-[11px] cursor-pointer"
-                    >
-                      Ordina
-                    </button>
-                    <a
-                      href={buildMonetizedProductUrl(item, walletConfig)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 hover:text-white"
-                      aria-label="Apri partner"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
+                  <div className="p-3 space-y-2 flex-1 flex flex-col justify-between">
+                    <div className="space-y-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-xs font-black text-white line-clamp-1">{item.title}</span>
+                        <span className="text-xs font-mono font-black text-[#00ff66] shrink-0">
+                          {item.formattedPrice}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-400 leading-snug line-clamp-2">
+                        {item.store || 'Partner catalogo'} · {item.category} · SKU {item.sku} · Ordine diretto in Pi nell&apos;app
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowOrdersModal(false);
+                          setOrderTarget({
+                            itemTitle: item.title,
+                            sellerUsername: item.store || 'global_partner',
+                            itemPricePi: item.pricePi,
+                            defaultKmZeroPickup: false,
+                            defaultShippingFeePi: 3.0,
+                          });
+                        }}
+                        className="flex-1 py-1.5 bg-[#00ff66] hover:bg-[#00e65c] border-0 text-black font-black text-[11px] cursor-pointer"
+                      >
+                        Ordina
+                      </button>
+                      <a
+                        href={buildMonetizedProductUrl(item, walletConfig)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setPendingExternalTarget({
+                            url: buildMonetizedProductUrl(item, walletConfig),
+                            storeName: item.store || 'Store esterno',
+                          });
+                        }}
+                        className="p-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white"
+                        aria-label="Apri partner"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -785,6 +815,67 @@ export function GlobalMarketplaceView({
         userUid={auth?.currentUser?.uid || currentUser?.username || 'guest'}
         username={currentUser?.username}
       />
+
+      {pendingExternalTarget && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="global-market-external-confirm-title"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-zinc-950 border border-zinc-800 p-5 text-white space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 flex items-center justify-center shrink-0">
+                  <ExternalLink className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 id="global-market-external-confirm-title" className="text-sm font-black text-white">
+                    Stai uscendo da HAVE2WANT PLUS
+                  </h3>
+                  <p className="text-[11px] text-amber-300 font-semibold">
+                    Store esterno: {pendingExternalTarget.storeName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingExternalTarget(null)}
+                className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+                aria-label="Chiudi conferma"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              Stai per aprire <strong className="text-white">{pendingExternalTarget.storeName}</strong> al di fuori di{' '}
+              <strong className="text-white">HAVE2WANT PLUS</strong>. L&apos;eventuale acquisto avviene fuori
+              dall&apos;app, direttamente sul sito terzo e alle condizioni del sito terzo.
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingExternalTarget(null)}
+                className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-bold cursor-pointer"
+              >
+                Annulla
+              </button>
+              <a
+                href={pendingExternalTarget.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setPendingExternalTarget(null)}
+                className="px-4 py-2 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black text-xs font-black inline-flex items-center gap-1.5"
+              >
+                <span>Apri sito esterno</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

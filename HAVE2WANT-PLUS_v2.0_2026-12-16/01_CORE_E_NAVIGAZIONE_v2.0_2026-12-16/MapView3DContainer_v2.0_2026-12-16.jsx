@@ -1410,7 +1410,7 @@ export default function MapView3DContainer({
         {visitedPages.has(0) && (
           <div
             id="inverted-t-page-soccorso"
-            className={horizontalIndex === 0 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 0 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
           >
             <WorldEmergencyModal
               isOpen={true}
@@ -1427,7 +1427,7 @@ export default function MapView3DContainer({
         {visitedPages.has(1) && (
           <div
             id="inverted-t-page-vetrina-pin"
-            className={horizontalIndex === 1 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 1 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
           >
             <MerchantDetailModal
               isOpen={true}
@@ -1461,7 +1461,7 @@ export default function MapView3DContainer({
         {visitedPages.has(2) && (
           <div
             id="inverted-t-page-pubblicita"
-            className={horizontalIndex === 2 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 2 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
           >
             <PubblicitaPage
               initialSubTab={pubblicitaSubTab}
@@ -1486,7 +1486,7 @@ export default function MapView3DContainer({
         {visitedPages.has(3) && (
           <div
             id="inverted-t-page-defiance"
-            className={horizontalIndex === 3 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 3 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-black' : 'hidden'}
           >
             <DefiancePage
               initialSubTab={defianceSubTab}
@@ -1507,7 +1507,7 @@ export default function MapView3DContainer({
         {visitedPages.has(4) && (
           <div
             id="inverted-t-page-chat"
-            className={horizontalIndex === 4 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 4 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
           >
             <PiChatUnifiedHub
               isOpen={true}
@@ -1529,7 +1529,7 @@ export default function MapView3DContainer({
         {visitedPages.has(6) && (
           <div
             id="inverted-t-page-marketplace"
-            className={horizontalIndex === 6 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-black' : 'hidden'}
+            className={horizontalIndex === 6 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-black' : 'hidden'}
           >
             <GlobalMarketplaceView
               embedded={true}
@@ -1562,7 +1562,7 @@ export default function MapView3DContainer({
         {visitedPages.has(7) && (
           <div
             id="inverted-t-page-market-esterni"
-            className={horizontalIndex === 7 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 7 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
           >
             <MarketEsterniPage
               externalSearchQuery={externalSearchQuery}
@@ -1579,7 +1579,7 @@ export default function MapView3DContainer({
         {visitedPages.has(8) && (
           <div
             id="inverted-t-page-km0"
-            className={horizontalIndex === 8 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 8 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
           >
             <VetrinaKmZero
               isOpen={true}
@@ -1604,7 +1604,7 @@ export default function MapView3DContainer({
         {visitedPages.has(9) && (
           <div
             id="inverted-t-page-actionflow"
-            className={horizontalIndex === 9 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 9 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
           >
             <ActionFlowHubModal
               isOpen={true}
@@ -1620,7 +1620,7 @@ export default function MapView3DContainer({
         {visitedPages.has(10) && (
           <div
             id="inverted-t-page-profilo"
-            className={horizontalIndex === 10 ? 'absolute inset-0 z-10 overflow-hidden pt-14 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 10 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
           >
             <ProfileWalletModal
               isOpen={true}

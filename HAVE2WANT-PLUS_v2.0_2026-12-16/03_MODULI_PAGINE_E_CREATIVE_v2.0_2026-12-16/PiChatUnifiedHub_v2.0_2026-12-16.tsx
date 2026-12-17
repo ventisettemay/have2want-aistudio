@@ -4,6 +4,7 @@ import VoiceNoteChat from './VoiceNoteChat';
 import { VideoChatModal } from './VideoChatModal';
 import { GOOGLE_PUBLIC_STUN_SERVERS, IceServerEntry } from '@/lib/freeServicesConfig';
 import { getDynamicIceServers } from '@/lib/turnService';
+import DisappearingAdBanner from './DisappearingAdBanner';
 
 const VoiceNoteChatComponent = VoiceNoteChat as React.ComponentType<Record<string, any>>;
 
@@ -65,45 +66,49 @@ export default function PiChatUnifiedHub({
           : 'fixed inset-0 z-50 flex flex-col bg-black/80 backdrop-blur-md'
       }
     >
-      {/* Barra superiore unificata Chat / Videochiamata */}
-      <div className="relative z-[60] w-full max-w-2xl mx-auto mt-2 px-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1 p-1 rounded-2xl bg-zinc-950 border border-zinc-800 shadow-xl">
-          <button
-            type="button"
-            onClick={() => setActiveTab('CHAT')}
-            className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors ${
-              activeTab === 'CHAT'
-                ? 'bg-[#00ff66] text-black'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-900'
-            }`}
-          >
-            <MessageCircle className="w-3.5 h-3.5" />
-            <span>Chat &amp; Vocali</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('VIDEO')}
-            className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors ${
-              activeTab === 'VIDEO'
-                ? 'bg-[#00ff66] text-black'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-900'
-            }`}
-          >
-            <Video className="w-3.5 h-3.5" />
-            <span>Videochiamata</span>
-          </button>
+      {/* Barra superiore unificata Chat / Videochiamata senza bottoni né cornici */}
+      <div className="relative z-[60] w-full max-w-2xl mx-auto mt-2 px-3 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('CHAT')}
+              className={`bg-transparent border-0 p-0 pb-1 text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors border-b-2 ${
+                activeTab === 'CHAT'
+                  ? 'text-[#00ff66] border-[#00ff66]'
+                  : 'text-zinc-400 hover:text-white border-transparent'
+              }`}
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>Chat &amp; Vocali</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('VIDEO')}
+              className={`bg-transparent border-0 p-0 pb-1 text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors border-b-2 ${
+                activeTab === 'VIDEO'
+                  ? 'text-[#00ff66] border-[#00ff66]'
+                  : 'text-zinc-400 hover:text-white border-transparent'
+              }`}
+            >
+              <Video className="w-3.5 h-3.5" />
+              <span>Videochiamata</span>
+            </button>
+          </div>
+
+          {!embedded && onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 bg-transparent border-0 text-zinc-300 hover:text-white cursor-pointer flex items-center justify-center"
+              aria-label="Chiudi Chat Unificata"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
-        {!embedded && onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white cursor-pointer flex items-center justify-center shadow-xl"
-            aria-label="Chiudi Chat Unificata"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
+        <DisappearingAdBanner placement="chat_hub" />
       </div>
 
       <div className="flex-1 relative min-h-0 flex flex-col">

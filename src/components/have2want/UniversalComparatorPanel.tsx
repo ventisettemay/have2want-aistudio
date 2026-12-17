@@ -45,6 +45,13 @@ import {
 import { MarketplaceOrderTarget } from './MarketplaceOrderModal';
 import CommercialPlansModal from './CommercialPlansModal';
 import VerifiedReviewModal from './VerifiedReviewModal';
+import DisappearingAdBanner from './DisappearingAdBanner';
+
+const COMPARATOR_EXT_PHOTOS = [
+  'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?w=500&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1472851294608-062f824d29cc?w=500&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=500&auto=format&fit=crop&q=80',
+];
 
 interface UniversalComparatorPanelProps {
   listings?: HaveWantListing[];
@@ -81,20 +88,20 @@ function getClassificationMeta(classification: ProductMatchClassification) {
   if (classification === 'IDENTICO_CONFORME') {
     return {
       label: 'Prodotto identico',
-      borderClass: 'border-emerald-500/40 bg-emerald-950/20',
+      borderClass: 'border-0 bg-emerald-950/30',
       textClass: 'text-emerald-300',
     };
   }
   if (classification === 'EQUIVALENTE') {
     return {
       label: 'Prodotto equivalente',
-      borderClass: 'border-sky-500/40 bg-sky-950/20',
+      borderClass: 'border-0 bg-sky-950/30',
       textClass: 'text-sky-300',
     };
   }
   return {
     label: 'Alternativa differente',
-    borderClass: 'border-amber-500/40 bg-amber-950/20',
+    borderClass: 'border-0 bg-amber-950/30',
     textClass: 'text-amber-300',
   };
 }
@@ -116,6 +123,10 @@ export default function UniversalComparatorPanel({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showPlansModal, setShowPlansModal] = useState(false);
   const [reviewSellerTarget, setReviewSellerTarget] = useState<string | null>(null);
+  const [pendingExternalTarget, setPendingExternalTarget] = useState<{
+    url: string;
+    storeName: string;
+  } | null>(null);
 
   const [cloudKmZero, setCloudKmZero] = useState<Record<string, any>[]>([]);
   const [cloudShops, setCloudShops] = useState<Record<string, any>[]>([]);
@@ -237,6 +248,13 @@ export default function UniversalComparatorPanel({
           href={offer.sourceUrl}
           target="_blank"
           rel="noopener noreferrer"
+          onClick={(e) => {
+            e.preventDefault();
+            setPendingExternalTarget({
+              url: offer.sourceUrl!,
+              storeName: offer.sourceName || 'Fonte esterna',
+            });
+          }}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-semibold text-xs"
         >
           <span>Fonte esterna</span>
@@ -249,8 +267,10 @@ export default function UniversalComparatorPanel({
 
   return (
     <div className="px-4 py-3 max-w-7xl mx-auto w-full space-y-4">
+      <DisappearingAdBanner placement="comparator" />
+
       {/* Intestazione indipendenza comparatore */}
-      <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-4 space-y-3">
+      <div className="bg-zinc-950/80 border-0 p-4 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 text-[#00ff66] font-black text-sm">
@@ -262,14 +282,14 @@ export default function UniversalComparatorPanel({
               Nessun pagamento o sponsorizzazione influenza l&apos;ordine o il giudizio.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="text-[11px] font-mono text-zinc-400 bg-black border border-zinc-800 rounded-lg px-3 py-1.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="text-[11px] font-mono text-zinc-400 bg-black border-0 px-3 py-1.5">
               Fonti attive: {unifiedOffers.length} · Rilevato: {formatDate(report.generatedAt)}
             </div>
             <button
               type="button"
               onClick={() => setShowPlansModal(true)}
-              className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-[#00ff66]/40 text-xs font-bold text-[#00ff66] flex items-center gap-1.5 cursor-pointer"
+              className="bg-transparent border-0 p-0 text-xs font-bold text-[#00ff66] hover:text-white flex items-center gap-1.5 cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>Piano: {getPlanLabel(entitlement.activePlan)}</span>
@@ -278,7 +298,7 @@ export default function UniversalComparatorPanel({
         </div>
 
         {/* Barra stato piani commerciali trasparenti */}
-        <div className="rounded-lg bg-black border border-zinc-900 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div className="bg-black/80 border-0 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <div className="text-zinc-400">
             Livello attivo: <strong className="text-white">{getPlanLabel(entitlement.activePlan)}</strong> ·{' '}
             {caps.hasDeepPremiumAudit
@@ -292,7 +312,7 @@ export default function UniversalComparatorPanel({
           <button
             type="button"
             onClick={() => setShowPlansModal(true)}
-            className="text-xs font-bold text-amber-300 hover:text-amber-200 underline cursor-pointer"
+            className="text-xs font-bold text-amber-300 hover:text-amber-200 underline cursor-pointer bg-transparent border-0"
           >
             Confronta Piani (5 π · 25 π · 50 π)
           </button>
@@ -300,7 +320,7 @@ export default function UniversalComparatorPanel({
 
         {/* Barra ricerca EAN / SKU / Prodotto + Criterio + Settore */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-          <div className="md:col-span-5 relative rounded-lg bg-black border border-zinc-800">
+          <div className="md:col-span-5 relative bg-zinc-900/70 border-0">
             <Search className="w-4 h-4 text-[#00ff66] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
@@ -311,7 +331,7 @@ export default function UniversalComparatorPanel({
               }}
               placeholder="Cerca prodotto, marca, EAN, SKU o Part Number..."
               aria-label="Cerca nel comparatore universale"
-              className="w-full pl-9 pr-8 py-2.5 bg-transparent text-white text-xs focus:outline-none"
+              className="w-full pl-9 pr-8 py-2.5 bg-transparent border-0 text-white text-xs focus:outline-none"
             />
             {query && (
               <button
@@ -320,7 +340,7 @@ export default function UniversalComparatorPanel({
                   setQuery('');
                   setReferenceOfferId(undefined);
                 }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
                 aria-label="Svuota ricerca"
               >
                 <X className="w-3.5 h-3.5" />
@@ -336,7 +356,7 @@ export default function UniversalComparatorPanel({
                 setReferenceOfferId(undefined);
               }}
               aria-label="Settore merceologico"
-              className="w-full px-3 py-2.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-100 focus:outline-none"
+              className="w-full px-3 py-2.5 bg-zinc-900/70 border-0 text-xs text-zinc-100 focus:outline-none"
             >
               {SECTORS.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -351,7 +371,7 @@ export default function UniversalComparatorPanel({
               value={criterion}
               onChange={(e) => setCriterion(e.target.value as ComparisonCriterion)}
               aria-label="Criterio di valutazione"
-              className="w-full px-3 py-2.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-100 focus:outline-none"
+              className="w-full px-3 py-2.5 bg-zinc-900/70 border-0 text-xs text-zinc-100 focus:outline-none"
             >
               {CRITERIA.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -364,19 +384,19 @@ export default function UniversalComparatorPanel({
 
         {/* Riepilogo numerico */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-xs">
-          <div className="rounded-lg bg-black border border-zinc-900 px-3 py-2">
+          <div className="bg-black/70 border-0 px-3 py-2">
             <div className="text-zinc-500 text-[11px]">Offerte analizzate</div>
             <div className="font-mono font-bold text-white">{report.counts.totalConsidered}</div>
           </div>
-          <div className="rounded-lg bg-black border border-zinc-900 px-3 py-2">
+          <div className="bg-black/70 border-0 px-3 py-2">
             <div className="text-zinc-500 text-[11px]">Identici al riferimento</div>
             <div className="font-mono font-bold text-emerald-400">{report.counts.identical}</div>
           </div>
-          <div className="rounded-lg bg-black border border-zinc-900 px-3 py-2">
+          <div className="bg-black/70 border-0 px-3 py-2">
             <div className="text-zinc-500 text-[11px]">Equivalenti</div>
             <div className="font-mono font-bold text-sky-400">{report.counts.equivalent}</div>
           </div>
-          <div className="rounded-lg bg-black border border-zinc-900 px-3 py-2">
+          <div className="bg-black/70 border-0 px-3 py-2">
             <div className="text-zinc-500 text-[11px]">Alternative differenti</div>
             <div className="font-mono font-bold text-amber-400">{report.counts.differentAlternatives}</div>
           </div>
@@ -385,7 +405,7 @@ export default function UniversalComparatorPanel({
 
       {/* Avvisi globali trasparenza e dati mancanti */}
       {report.globalWarnings.length > 0 && (
-        <div className="rounded-xl bg-amber-950/20 border border-amber-800/40 px-4 py-3 space-y-1">
+        <div className="bg-amber-950/20 border-0 px-4 py-3 space-y-1">
           {report.globalWarnings.map((warn, idx) => (
             <div key={idx} className="flex items-start gap-2 text-xs text-amber-200">
               <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
@@ -397,7 +417,7 @@ export default function UniversalComparatorPanel({
 
       {/* Offerta di riferimento attuale */}
       {report.referenceOffer && (
-        <div className="rounded-xl bg-zinc-950 border border-zinc-800 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="bg-zinc-900/50 border-0 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 min-w-0">
             <GitCompare className="w-4 h-4 text-[#00ff66] shrink-0" />
             <span className="text-zinc-400 shrink-0">Riferimento confronto:</span>
@@ -417,7 +437,7 @@ export default function UniversalComparatorPanel({
 
       {/* Risultati comparazione */}
       {report.results.length === 0 ? (
-        <div className="rounded-xl bg-zinc-950 border border-zinc-900 p-8 text-center text-xs text-zinc-400">
+        <div className="bg-zinc-900/40 border-0 p-8 text-center text-xs text-zinc-400">
           Nessuna offerta interna corrisponde ai criteri selezionati. Prova a cambiare settore, criterio o parola chiave.
         </div>
       ) : (
@@ -431,30 +451,30 @@ export default function UniversalComparatorPanel({
             return (
               <article
                 key={offer.id}
-                className="rounded-xl bg-zinc-950 border border-zinc-800 p-4 space-y-3"
+                className="bg-zinc-900/55 border-0 p-4 space-y-3"
               >
                 {/* Riga superiore: titolo, provenienza, classificazione e prezzo */}
                 <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
                   <div className="space-y-1.5 min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                      <span className={`px-2 py-0.5 rounded border font-bold ${meta.borderClass} ${meta.textClass}`}>
+                      <span className={`px-2 py-0.5 font-bold ${meta.borderClass} ${meta.textClass}`}>
                         {res.classificationLabel}
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300 font-medium">
+                      <span className="px-2 py-0.5 bg-zinc-900 border-0 text-zinc-300 font-medium">
                         {offer.channelLabel} · {offer.sourceName}
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400">
+                      <span className="px-2 py-0.5 bg-zinc-900 border-0 text-zinc-400">
                         {offer.condition}
                       </span>
                       {offer.brandStatus === 'SENZA_MARCHIO' && (
-                        <span className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-300">
+                        <span className="px-2 py-0.5 bg-zinc-900 border-0 text-zinc-300">
                           Senza marchio / generico
                         </span>
                       )}
                       <button
                         type="button"
                         onClick={() => setReviewSellerTarget(offer.sourceName || 'venditore')}
-                        className="px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[#00ff66] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        className="px-2 py-0.5 bg-zinc-900 hover:bg-zinc-800 border-0 text-[#00ff66] font-semibold inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Award className="w-3 h-3" />
                         <span>
@@ -468,7 +488,7 @@ export default function UniversalComparatorPanel({
                     <h3 className="text-sm font-black text-white">{offer.title}</h3>
 
                     {offer.sponsorNotice && (
-                      <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 bg-zinc-900/70 border border-zinc-800 rounded px-2.5 py-1">
+                      <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 bg-zinc-900/70 border-0 rounded px-2.5 py-1">
                         <Info className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                         <span>{offer.sponsorNotice}</span>
                       </div>
@@ -532,7 +552,7 @@ export default function UniversalComparatorPanel({
 
                 {/* Motivazione confronto e differenze (VIP+) */}
                 {caps.hasComparisonAndQP ? (
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs bg-black/70 border border-zinc-900 rounded-lg p-3">
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs bg-black/70 border-0 rounded-lg p-3">
                     <div className="space-y-1">
                       <div className="font-bold text-zinc-200 flex items-center gap-1.5">
                         <CheckCircle2 className="w-3.5 h-3.5 text-[#00ff66]" />
@@ -568,7 +588,7 @@ export default function UniversalComparatorPanel({
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-lg bg-black/70 border border-zinc-900 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div className="rounded-lg bg-black/70 border-0 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                     <div className="space-y-0.5">
                       <div className="font-bold text-zinc-200 flex items-center gap-1.5">
                         <Lock className="w-3.5 h-3.5 text-amber-300" />
@@ -590,7 +610,7 @@ export default function UniversalComparatorPanel({
 
                 {/* Dati mancanti o non verificabili */}
                 {offer.datiMancanti.length > 0 && (
-                  <div className="rounded-lg bg-zinc-900/60 border border-zinc-800 px-3 py-2 text-[11px] text-zinc-300 flex items-start gap-2">
+                  <div className="rounded-lg bg-zinc-900/60 border-0 px-3 py-2 text-[11px] text-zinc-300 flex items-start gap-2">
                     <ShieldAlert className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
                     <div>
                       <span className="font-bold text-amber-300">Dati mancanti / da verificare: </span>
@@ -606,7 +626,7 @@ export default function UniversalComparatorPanel({
                       <button
                         type="button"
                         onClick={() => setReferenceOfferId(offer.id)}
-                        className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-xs font-semibold cursor-pointer"
+                        className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border-0 text-zinc-300 text-xs font-semibold cursor-pointer"
                       >
                         Imposta come riferimento
                       </button>
@@ -614,7 +634,7 @@ export default function UniversalComparatorPanel({
                     <button
                       type="button"
                       onClick={() => setExpandedId(isExpanded ? null : offer.id)}
-                      className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-xs font-semibold cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border-0 text-zinc-300 text-xs font-semibold cursor-pointer"
                     >
                       {isExpanded ? 'Nascondi specifiche e codici' : 'Confronta caratteristiche tecniche'}
                     </button>
@@ -625,7 +645,7 @@ export default function UniversalComparatorPanel({
 
                 {isExpanded && (
                   caps.hasDeepPremiumAudit ? (
-                    <div className="rounded-lg bg-black border border-zinc-800 p-3 space-y-2 text-xs">
+                    <div className="rounded-lg bg-black border-0 p-3 space-y-2 text-xs">
                       <div className="font-mono text-[11px] text-zinc-400 flex flex-wrap gap-4">
                         <span>SKU: {offer.sku || 'Non dichiarato'}</span>
                         <span>EAN: {offer.ean || 'Non dichiarato'}</span>
@@ -637,7 +657,7 @@ export default function UniversalComparatorPanel({
                         <div className="overflow-x-auto">
                           <table className="w-full text-left text-[11px] border-collapse">
                             <thead>
-                              <tr className="border-b border-zinc-800 text-zinc-400">
+                              <tr className="border-b border-zinc-900 text-zinc-400">
                                 <th className="py-1.5 pr-3">Caratteristica</th>
                                 <th className="py-1.5 pr-3">Riferimento</th>
                                 <th className="py-1.5 pr-3">Questa offerta</th>
@@ -646,7 +666,7 @@ export default function UniversalComparatorPanel({
                             </thead>
                             <tbody>
                               {res.attributeDiffs.map((row, idx) => (
-                                <tr key={idx} className="border-b border-zinc-900">
+                                <tr key={idx} className="border-b border-zinc-900/60">
                                   <td className="py-1.5 pr-3 font-semibold text-zinc-300">{row.attribute}</td>
                                   <td className="py-1.5 pr-3 text-zinc-400">{row.referenceValue}</td>
                                   <td className="py-1.5 pr-3 text-zinc-200">{row.candidateValue}</td>
@@ -667,7 +687,7 @@ export default function UniversalComparatorPanel({
                       )}
                     </div>
                   ) : (
-                    <div className="rounded-lg bg-black border border-zinc-800 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div className="rounded-lg bg-black border-0 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                       <div className="text-zinc-300 text-[11px]">
                         <strong className="text-[#00ff66]">Audit Completo PREMIUM (50 π):</strong>{' '}
                         verifica codici SKU/EAN/Part Number, certificazioni, garanzia e tabella differenze complete.
@@ -688,9 +708,9 @@ export default function UniversalComparatorPanel({
         </div>
       )}
 
-      {/* Fonti esterne: solo collegamenti di ricerca, nessuna quotazione inventata */}
+      {/* Fonti esterne fotografiche: immagine sopra e dettagli/spiegazione sotto, zero cornici */}
       {report.externalSearchReferences.length > 0 && (
-        <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-4 space-y-2.5">
+        <div className="bg-zinc-950/70 border-0 p-4 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-black text-zinc-200 uppercase tracking-wider">
               Fonti commerciali esterne (solo ricerca diretta)
@@ -699,23 +719,41 @@ export default function UniversalComparatorPanel({
               Nessuna quotazione effettiva rilevata automaticamente
             </span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {report.externalSearchReferences.map((ext) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {report.externalSearchReferences.map((ext, idx) => (
               <a
                 key={ext.id}
                 href={ext.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="rounded-lg bg-black border border-zinc-800 hover:border-zinc-700 p-3 flex items-start justify-between gap-2 text-xs"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setPendingExternalTarget({
+                    url: ext.url,
+                    storeName: ext.marketplaceName || 'Marketplace esterno',
+                  });
+                }}
+                className="bg-zinc-900/60 hover:bg-zinc-900 border-0 overflow-hidden flex flex-col text-xs transition-colors"
               >
-                <div className="min-w-0">
-                  <div className="font-bold text-white truncate">
-                    {ext.flag} {ext.marketplaceName}
-                  </div>
-                  <div className="text-[11px] text-zinc-400 truncate">{ext.title}</div>
-                  <div className="text-[10px] text-amber-400 mt-1">{ext.statusLabel}</div>
+                <div className="w-full h-24 bg-zinc-900 overflow-hidden">
+                  <img
+                    src={COMPARATOR_EXT_PHOTOS[idx % COMPARATOR_EXT_PHOTOS.length]}
+                    alt={ext.marketplaceName}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                    loading="lazy"
+                  />
                 </div>
-                <ExternalLink className="w-3.5 h-3.5 text-zinc-400 shrink-0 mt-0.5" />
+                <div className="p-3 flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-bold text-white truncate">
+                      {ext.flag} {ext.marketplaceName}
+                    </div>
+                    <div className="text-[11px] text-zinc-400 truncate">{ext.title}</div>
+                    <div className="text-[10px] text-amber-400 mt-1">{ext.statusLabel}</div>
+                  </div>
+                  <ExternalLink className="w-3.5 h-3.5 text-zinc-400 shrink-0 mt-0.5" />
+                </div>
               </a>
             ))}
           </div>
@@ -736,6 +774,67 @@ export default function UniversalComparatorPanel({
           currentUsername={username || 'pioneer_me'}
           currentUid={userUid}
         />
+      )}
+
+      {pendingExternalTarget && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="comparator-external-confirm-title"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-zinc-950 border border-zinc-800 p-5 text-white space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 flex items-center justify-center shrink-0">
+                  <ExternalLink className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 id="comparator-external-confirm-title" className="text-sm font-black text-white">
+                    Stai uscendo da HAVE2WANT PLUS
+                  </h3>
+                  <p className="text-[11px] text-amber-300 font-semibold">
+                    Store esterno: {pendingExternalTarget.storeName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingExternalTarget(null)}
+                className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+                aria-label="Chiudi conferma"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              Stai per aprire <strong className="text-white">{pendingExternalTarget.storeName}</strong> al di fuori di{' '}
+              <strong className="text-white">HAVE2WANT PLUS</strong>. L&apos;eventuale acquisto avviene fuori
+              dall&apos;app, direttamente sul sito terzo e alle condizioni del sito terzo.
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingExternalTarget(null)}
+                className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-bold cursor-pointer"
+              >
+                Annulla
+              </button>
+              <a
+                href={pendingExternalTarget.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setPendingExternalTarget(null)}
+                className="px-4 py-2 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black text-xs font-black inline-flex items-center gap-1.5"
+              >
+                <span>Apri sito esterno</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

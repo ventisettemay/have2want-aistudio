@@ -41,14 +41,14 @@ export const HORIZONTAL_PAGES: readonly HorizontalPageDef[] = [
   { index: 0, id: 'soccorso', label: 'Soccorso', shortLabel: 'Soccorso', accentColor: '#ef4444', satelliteId: 'SOCCORSO_SAT' },
   { index: 1, id: 'vetrina_pin', label: 'Vetrina PIN', shortLabel: 'Vetrina PIN', accentColor: '#8b5cf6', satelliteId: 'PUBLISH_STORE_SAT' },
   { index: 2, id: 'pubblicita', label: 'Pubblicità', shortLabel: 'Pubblicità', accentColor: '#ffd700', satelliteId: 'CREATOR_ADS_SAT' },
-  { index: 3, id: 'defiance', label: 'Defiance', shortLabel: 'Defiance', accentColor: '#ec4899', satelliteId: 'DEFIANCE_PULSE_SAT' },
+  { index: 3, id: 'defiance', label: 'DefiancePulse', shortLabel: 'DefiancePulse', accentColor: '#ec4899', satelliteId: 'DEFIANCE_PULSE_SAT' },
   { index: 4, id: 'chat', label: 'Chat', shortLabel: 'Chat', accentColor: '#06b6d4', satelliteId: 'PI_CHAT_SAT' },
   { index: 5, id: 'home', label: 'HOME', shortLabel: 'HOME', accentColor: '#00ff66' },
   { index: 6, id: 'marketplace', label: 'Marketplace', shortLabel: 'Marketplace', accentColor: '#10b981', satelliteId: 'GLOBAL_MARKET_SAT' },
   { index: 7, id: 'market_esterni', label: 'Market Esterni', shortLabel: 'Esterni', accentColor: '#f97316', satelliteId: 'EXTERNAL_MARKET_SAT' },
   { index: 8, id: 'km0', label: 'Km0', shortLabel: 'Km0', accentColor: '#22c55e', satelliteId: 'KM0_SAT' },
-  { index: 9, id: 'actionflow', label: 'ActionFlow', shortLabel: 'ActionFlow', accentColor: '#84cc16', satelliteId: 'ACTIONFLOW_SAT' },
-  { index: 10, id: 'profilo', label: 'Profilo', shortLabel: 'Profilo', accentColor: '#a855f7' },
+  { index: 9, id: 'actionflow', label: 'ActionFlow Hub', shortLabel: 'ActionFlow Hub', accentColor: '#84cc16', satelliteId: 'ACTIONFLOW_SAT' },
+  { index: 10, id: 'profilo', label: 'Wallet', shortLabel: 'Wallet', accentColor: '#a855f7' },
 ] as const;
 
 // Disposizione dal basso (0) verso l'alto (3)

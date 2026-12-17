@@ -10,6 +10,7 @@ import {
 } from '@/lib/actionFlowAppsConfig';
 import PageHeader from './PageHeader';
 import TrackTrickPage from './TrackTrickPage';
+import DisappearingAdBanner from './DisappearingAdBanner';
 
 interface ActionFlowHubModalProps {
   isOpen: boolean;
@@ -65,32 +66,56 @@ export default function ActionFlowHubModal({ isOpen, onClose, embedded = false }
         <div
           className={
             embedded
-              ? 'relative w-full max-w-4xl bg-zinc-950 rounded-3xl overflow-hidden flex flex-col text-white'
-              : 'relative w-full max-w-3xl max-h-[90vh] bg-zinc-950 rounded-3xl overflow-hidden flex flex-col text-white'
+              ? 'relative w-full max-w-4xl bg-black border-0 overflow-hidden flex flex-col text-white'
+              : 'relative w-full max-w-3xl max-h-[90vh] bg-zinc-950 border-0 overflow-hidden flex flex-col text-white'
           }
         >
-          {/* PageHeader pulito: icona + titolo */}
-          <div className="flex items-center justify-between pr-4">
-            <div>
-              <PageHeader icon={<Layers className="w-4 h-4" />} title="ActionFlow" />
-              <div className="px-4 pb-1 text-[10px] font-mono uppercase tracking-widest text-zinc-500">
-                ACTIONFLOW HUB
-              </div>
+          {/* Testata dedicata ActionFlow Hub senza cornici né bottoni */}
+          <div className="flex items-center justify-between px-4 py-2 border-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <svg
+                viewBox="0 0 24 24"
+                className="w-4 h-4 shrink-0 text-lime-400"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M12 3L4 7.5 12 12l8-4.5L12 3z"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M4 12l8 4.5 8-4.5M4 16.5L12 21l8-4.5"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span className="text-sm font-black tracking-wide text-lime-300 truncate">
+                ActionFlow <span className="text-white">Hub</span>
+              </span>
+              <span className="sr-only">ACTIONFLOW HUB</span>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-3.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowTrackTrick(true)}
-                className="px-3 py-1.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                className="bg-transparent border-0 p-0 text-[#00ff66] hover:text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
               >
-                <Radar className="w-3.5 h-3.5" />
-                <span>TrackTrick AI</span>
+                <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" fill="none" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2" opacity="0.65" />
+                  <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="2" />
+                  <path d="M12 12l6-5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+                </svg>
+                <span>TrackTrick</span>
               </button>
               <button
                 type="button"
                 onClick={handleResetAll}
-                className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
+                className="p-1 bg-transparent border-0 text-zinc-300 hover:text-white cursor-pointer"
                 title="Ripristina"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -99,7 +124,7 @@ export default function ActionFlowHubModal({ isOpen, onClose, embedded = false }
                 <button
                   type="button"
                   onClick={onClose}
-                  className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+                  className="p-1 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -107,87 +132,91 @@ export default function ActionFlowHubModal({ isOpen, onClose, embedded = false }
             </div>
           </div>
 
-          <div className="p-4 sm:p-5 overflow-y-auto grid grid-cols-1 md:grid-cols-3 gap-3.5">
-            {slots.map((slot, index) => {
-              const isEditing = editingSlotId === slot.slotId && draftSlot;
-              return (
-                <div
-                  key={slot.slotId}
-                  className="rounded-2xl bg-zinc-900/75 border border-zinc-800 p-4 flex flex-col justify-between gap-3"
-                >
-                  {isEditing ? (
-                    <form onSubmit={handleSaveEdit} className="space-y-2 text-xs">
-                      <input
-                        type="text"
-                        value={draftSlot.name}
-                        onChange={(e) => setDraftSlot({ ...draftSlot, name: e.target.value })}
-                        placeholder="Nome App"
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 text-white text-xs"
-                        required
-                      />
-                      <input
-                        type="url"
-                        value={draftSlot.targetUrl}
-                        onChange={(e) => setDraftSlot({ ...draftSlot, targetUrl: e.target.value })}
-                        placeholder="https://..."
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-700 text-white text-xs font-mono"
-                        required
-                      />
-                      <div className="flex items-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingSlotId(null);
-                            setDraftSlot(null);
-                          }}
-                          className="flex-1 py-1.5 rounded-lg bg-zinc-800 text-zinc-300 font-bold cursor-pointer"
-                        >
-                          Chiudi
-                        </button>
-                        <button
-                          type="submit"
-                          className="flex-1 py-1.5 rounded-lg bg-lime-400 text-black font-black flex items-center justify-center gap-1 cursor-pointer"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Salva</span>
-                        </button>
-                      </div>
-                    </form>
-                  ) : (
-                    <>
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xl">{slot.icon}</span>
-                          <span className="text-[10px] font-mono text-zinc-500">Slot {index + 1}</span>
-                        </div>
-                        <h3 className="text-sm font-black text-white">{slot.name}</h3>
-                        <p className="text-xs text-zinc-400 line-clamp-2">{slot.tagline}</p>
-                      </div>
+          <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+            <DisappearingAdBanner placement="actionflow_hub" />
 
-                      <div className="flex items-center gap-2 pt-2 border-t border-zinc-800">
-                        <a
-                          href={slot.targetUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex-1 py-2 px-3 rounded-xl bg-lime-400 hover:bg-lime-300 text-black font-black text-xs flex items-center justify-center gap-1.5"
-                        >
-                          <span>Apri App</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => handleStartEdit(slot)}
-                          className="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white cursor-pointer"
-                          title="Configura slot"
-                        >
-                          <Settings className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              );
-            })}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              {slots.map((slot, index) => {
+                const isEditing = editingSlotId === slot.slotId && draftSlot;
+                return (
+                  <div
+                    key={slot.slotId}
+                    className="bg-zinc-900/60 border-0 p-4 flex flex-col justify-between gap-3"
+                  >
+                    {isEditing ? (
+                      <form onSubmit={handleSaveEdit} className="space-y-2 text-xs">
+                        <input
+                          type="text"
+                          value={draftSlot.name}
+                          onChange={(e) => setDraftSlot({ ...draftSlot, name: e.target.value })}
+                          placeholder="Nome App"
+                          className="w-full px-2.5 py-1.5 bg-black border-0 text-white text-xs focus:outline-none"
+                          required
+                        />
+                        <input
+                          type="url"
+                          value={draftSlot.targetUrl}
+                          onChange={(e) => setDraftSlot({ ...draftSlot, targetUrl: e.target.value })}
+                          placeholder="https://..."
+                          className="w-full px-2.5 py-1.5 bg-black border-0 text-white text-xs font-mono focus:outline-none"
+                          required
+                        />
+                        <div className="flex items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingSlotId(null);
+                              setDraftSlot(null);
+                            }}
+                            className="flex-1 py-1.5 bg-zinc-800 border-0 text-zinc-300 font-bold cursor-pointer"
+                          >
+                            Chiudi
+                          </button>
+                          <button
+                            type="submit"
+                            className="flex-1 py-1.5 bg-lime-400 border-0 text-black font-black flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Salva</span>
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xl">{slot.icon}</span>
+                            <span className="text-[10px] font-mono text-zinc-500">Slot {index + 1}</span>
+                          </div>
+                          <h3 className="text-sm font-black text-white">{slot.name}</h3>
+                          <p className="text-xs text-zinc-400 line-clamp-2">{slot.tagline}</p>
+                        </div>
+
+                        <div className="flex items-center gap-2 pt-2">
+                          <a
+                            href={slot.targetUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex-1 py-2 px-3 bg-lime-400 hover:bg-lime-300 text-black font-black text-xs flex items-center justify-center gap-1.5"
+                          >
+                            <span>Apri App</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleStartEdit(slot)}
+                            className="p-2 bg-zinc-800 hover:bg-zinc-700 border-0 text-zinc-300 hover:text-white cursor-pointer"
+                            title="Configura slot"
+                          >
+                            <Settings className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>

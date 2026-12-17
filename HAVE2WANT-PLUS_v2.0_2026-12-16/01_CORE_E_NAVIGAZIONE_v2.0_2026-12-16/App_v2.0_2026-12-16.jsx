@@ -19,6 +19,7 @@ import AutoTutorPill from '@/components/have2want/AutoTutorPill';
 import ProfileWalletModal from '@/components/have2want/ProfileWalletModal';
 import {
   HOME_HORIZONTAL_INDEX,
+  HORIZONTAL_PAGES,
   getHorizontalPage,
   getVerticalLevelDef,
   wrapHorizontalIndex,
@@ -72,6 +73,8 @@ import {
   Wrench,
   ExternalLink,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Radar,
 } from 'lucide-react';
 import TrackTrickPage from './components/have2want/TrackTrickPage';
@@ -271,6 +274,41 @@ function Have2WantPlusMain() {
   const [verticalLevel, setVerticalLevel] = useState(0);
   const [showSearchBarPanel, setShowSearchBarPanel] = useState(false);
   const [openMarketIntentCount, setOpenMarketIntentCount] = useState(0);
+  const rotaryBarRef = useRef(null);
+  const [isVideoHeaderVisible, setIsVideoHeaderVisible] = useState(true);
+
+  useEffect(() => {
+    const activeBtn = rotaryBarRef.current?.querySelector(`[data-rotary-index="${horizontalIndex}"]`);
+    if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+      activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }, [horizontalIndex]);
+
+  useEffect(() => {
+    if (horizontalIndex !== 3) {
+      setIsVideoHeaderVisible(true);
+      return;
+    }
+    setIsVideoHeaderVisible(true);
+  }, [horizontalIndex]);
+
+  useEffect(() => {
+    if (horizontalIndex !== 3 || !isVideoHeaderVisible || showSearchBarPanel || showCategoryDropdown) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setIsVideoHeaderVisible(false);
+    }, 4200);
+    return () => clearTimeout(timer);
+  }, [horizontalIndex, isVideoHeaderVisible, showSearchBarPanel, showCategoryDropdown]);
+
+  useEffect(() => {
+    const onReveal = () => {
+      setIsVideoHeaderVisible((prev) => !prev);
+    };
+    window.addEventListener('h2w:reveal-video-header', onReveal);
+    return () => window.removeEventListener('h2w:reveal-video-header', onReveal);
+  }, []);
 
   const handleHorizontalIndexChange = (nextIdx) => {
     const wrapped = wrapHorizontalIndex(nextIdx);
@@ -634,14 +672,39 @@ function Have2WantPlusMain() {
   return (
     <div className="w-full flex-1 min-h-0 relative overflow-hidden bg-black text-white select-none flex flex-col font-sans">
       {/* =================================================================
-          SEZIONE SUPERIORE: MINI-BARRA FLOATING TRASPARENTE (LOGO • PAESE • + PUBBLICA)
+          SEZIONE SUPERIORE: TESTATA PULITA SENZA CORNICI + BARRA ROTANTE PAGINE
+          - Logo HAVE2WANT PLUS visibile SOLO in HOME, Wallet (10) e Soccorso (0)
+          - DefiancePulse, ActionFlow Hub e TrackTrick con logo dedicato senza bottoni/cornici
+          - Tutte le altre pagine mostrano il nome della pagina al posto del logo
           ================================================================= */}
+      {horizontalIndex === 3 && !isVideoHeaderVisible && !hasActiveModal && (
+        <button
+          type="button"
+          aria-label="Mostra barra rotante pagine"
+          onClick={() => setIsVideoHeaderVisible(true)}
+          onMouseEnter={() => setIsVideoHeaderVisible(true)}
+          className="fixed top-0 left-0 right-0 h-5 z-40 flex items-start justify-center pt-1 bg-transparent border-0 cursor-pointer focus:outline-none"
+        >
+          <span className="w-12 h-1 rounded-full bg-white/45" />
+        </button>
+      )}
       <header
         id="main-app-header"
-        className="fixed top-0 left-0 right-0 z-40 flex flex-col bg-transparent pointer-events-none"
+        onMouseEnter={() => {
+          if (horizontalIndex === 3) setIsVideoHeaderVisible(true);
+        }}
+        className={`fixed top-0 left-0 right-0 z-40 flex flex-col transition-all duration-300 ease-out ${
+          horizontalIndex === 3
+            ? 'bg-gradient-to-b from-black/85 via-black/55 to-transparent backdrop-blur-sm'
+            : 'bg-black/75 backdrop-blur-md'
+        } ${
+          horizontalIndex === 3 && !isVideoHeaderVisible && !showSearchBarPanel
+            ? '-translate-y-full opacity-0 pointer-events-none'
+            : 'translate-y-0 opacity-100 pointer-events-none'
+        }`}
       >
-        <div className="flex items-center justify-between gap-2 px-3 py-2">
-          {/* Logo: riporta sempre al centro HOME (indice 5, livello 0 Globo 3D) */}
+        <div className="flex items-center justify-between gap-2 px-3 pt-1.5 pb-1">
+          {/* Slot sinistra: Logo HAVE2WANT PLUS solo su HOME / Wallet / Soccorso; altrove nome pagina o logo dedicato */}
           <button
             type="button"
             id="btn-brand-home"
@@ -651,50 +714,107 @@ function Have2WantPlusMain() {
               setVerticalLevel(0);
               setViewMode('GLOBO');
             }}
-            className="pointer-events-auto flex items-center gap-2 min-w-0 max-w-[62vw] sm:max-w-md cursor-pointer group text-left px-2.5 py-1 rounded-xl bg-black/65 backdrop-blur-md border border-zinc-800/80 focus:outline-none focus-visible:ring-1 focus-visible:ring-[#00ff66]/40"
+            className="pointer-events-auto flex items-center gap-2 min-w-0 max-w-[56vw] sm:max-w-md cursor-pointer group text-left bg-transparent border-0 p-0 focus:outline-none"
             title="Torna al centro HOME · Globo 3D"
           >
-            <Globe className="w-4 h-4 text-[#00ff66] stroke-[2.5] shrink-0" />
-            <span className="text-xs sm:text-sm font-black tracking-wider text-white group-hover:text-[#00ff66] transition-colors whitespace-nowrap shrink-0">
-              HAVE2WANT <span className="text-[#00ff66]">PLUS</span>
-            </span>
-            <span
-              className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider truncate min-w-0 max-w-[110px] ${
-                horizontalIndex === HOME_HORIZONTAL_INDEX && verticalLevel === 0
-                  ? 'bg-[#00ff66] text-black'
-                  : 'bg-zinc-900 text-zinc-300 group-hover:text-[#00ff66]'
-              }`}
-            >
-              {horizontalIndex === HOME_HORIZONTAL_INDEX
-                ? verticalLevel === 0
-                  ? 'HOME'
-                  : `HOME · ${getVerticalLevelDef(verticalLevel).shortLabel}`
-                : `HOME · ${getHorizontalPage(horizontalIndex).label}`}
-            </span>
+            {(horizontalIndex === HOME_HORIZONTAL_INDEX && verticalLevel === 0) ||
+            horizontalIndex === 0 ||
+            horizontalIndex === 10 ? (
+              <>
+                <Globe className="w-4 h-4 text-[#00ff66] stroke-[2.5] shrink-0" />
+                <span className="text-xs sm:text-sm font-black tracking-wider text-white group-hover:text-[#00ff66] transition-colors whitespace-nowrap shrink-0">
+                  HAVE2WANT <span className="text-[#00ff66]">PLUS</span>
+                </span>
+                {horizontalIndex !== HOME_HORIZONTAL_INDEX && (
+                  <span className="text-[11px] font-bold text-zinc-400 truncate">
+                    · {getHorizontalPage(horizontalIndex).label}
+                  </span>
+                )}
+              </>
+            ) : horizontalIndex === 3 ? (
+              <span className="flex items-center gap-1.5 min-w-0">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="w-4 h-4 shrink-0 text-pink-400"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M3 13h4l2.2-6 3.6 10 2.5-6.5L17 13h4"
+                    stroke="currentColor"
+                    strokeWidth="2.3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className="text-xs sm:text-sm font-black tracking-wide bg-gradient-to-r from-pink-400 via-rose-300 to-amber-300 bg-clip-text text-transparent truncate">
+                  DefiancePulse
+                </span>
+              </span>
+            ) : horizontalIndex === 9 ? (
+              <span className="flex items-center gap-1.5 min-w-0">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="w-4 h-4 shrink-0 text-lime-400"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M12 3L4 7.5 12 12l8-4.5L12 3z"
+                    stroke="currentColor"
+                    strokeWidth="2.1"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M4 12l8 4.5 8-4.5M4 16.5L12 21l8-4.5"
+                    stroke="currentColor"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className="text-xs sm:text-sm font-black tracking-wide text-lime-300 truncate">
+                  ActionFlow <span className="text-white">Hub</span>
+                </span>
+              </span>
+            ) : (
+              <span className="text-xs sm:text-sm font-black tracking-wide text-white group-hover:text-[#00ff66] transition-colors truncate">
+                {horizontalIndex === HOME_HORIZONTAL_INDEX
+                  ? getVerticalLevelDef(verticalLevel).label
+                  : getHorizontalPage(horizontalIndex).label}
+              </span>
+            )}
           </button>
 
-          {/* Controlli Essenziali a Destra: TRACKTRICK™ + Paese + Pubblica */}
-          <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+          {/* Controlli essenziali a destra senza cornici/bottoni: Logo TrackTrick + Stato + Pubblica */}
+          <div className="pointer-events-auto flex items-center gap-3 shrink-0">
             <button
               type="button"
               id="btn-header-tracktrick"
               onClick={() => setShowTrackTrickPage(true)}
-              className="min-h-[44px] px-2.5 py-1.5 rounded-xl text-xs font-black bg-zinc-950/85 hover:bg-zinc-900 text-[#00ff66] border border-[#00ff66]/40 flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 shadow-md"
-              title="TRACKTRICK™ — Radar antifrode, svelamento trucchi e costi nascosti"
+              className="flex items-center gap-1.5 bg-transparent border-0 p-0 text-xs font-black cursor-pointer group focus:outline-none"
+              title="TrackTrick — Radar antifrode, svelamento trucchi e costi nascosti"
             >
-              <Radar className="w-3.5 h-3.5 text-[#00ff66] animate-pulse" />
-              <span className="font-mono tracking-tight font-black hidden xs:inline">TRACKTRICK™</span>
+              <svg
+                viewBox="0 0 24 24"
+                className="w-4 h-4 shrink-0 text-[#00ff66]"
+                fill="none"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2" opacity="0.65" />
+                <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="2" />
+                <path d="M12 12l6-5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+              </svg>
+              <span className="font-mono tracking-tight font-black text-white group-hover:text-[#00ff66] hidden xs:inline">
+                Track<span className="text-[#00ff66]">Trick</span>
+              </span>
             </button>
 
             <button
               type="button"
               id="btn-open-country-selector"
               onClick={() => setShowCountrySelector(true)}
-              className={`min-h-[44px] px-2.5 py-1.5 rounded-xl text-[11px] font-black uppercase flex items-center gap-1 cursor-pointer transition-colors backdrop-blur-md ${
-                selectedCountry
-                  ? 'bg-emerald-950/85 text-emerald-300'
-                  : 'bg-black/60 hover:bg-black/80 text-zinc-100'
-              }`}
+              className="flex items-center gap-1 bg-transparent border-0 p-0 text-[11px] font-black uppercase text-zinc-200 hover:text-[#00ff66] cursor-pointer focus:outline-none"
               title="Scegli Stato / Territorio"
             >
               <span>{selectedCountry ? selectedCountry.flag : '🌍'}</span>
@@ -708,14 +828,76 @@ function Have2WantPlusMain() {
               type="button"
               id="btn-create-listing"
               onClick={() => setShowCreateModal(true)}
-              className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-black bg-[#00ff66] hover:bg-[#00e65c] text-black flex items-center gap-1 cursor-pointer transition-colors active:scale-95 shadow-lg"
+              className="flex items-center gap-1 bg-transparent border-0 p-0 text-xs font-black text-[#00ff66] hover:text-white cursor-pointer focus:outline-none"
               title="Pubblica un nuovo annuncio (Privato · Commerciante · Creator)"
             >
               <Plus className="w-4 h-4 stroke-[3]" />
-              <span>+ Pubblica</span>
+              <span>Pubblica</span>
             </button>
           </div>
         </div>
+
+        {/* Barra superiore rotante senza cornici né bottoni: tutte le pagine scorrono in alto */}
+        <nav
+          id="top-pages-rotary-bar"
+          aria-label="Barra pagine rotante"
+          className="pointer-events-auto flex items-center gap-1 px-2 pb-1.5"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              ensureGlobeMountedForAction();
+              handleHorizontalIndexChange(wrapHorizontalIndex(horizontalIndex - 1));
+            }}
+            aria-label="Ruota pagina precedente"
+            className="p-0.5 text-zinc-400 hover:text-[#00ff66] bg-transparent border-0 cursor-pointer shrink-0"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
+
+          <div
+            ref={rotaryBarRef}
+            className="flex-1 flex items-center gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory px-1"
+          >
+            {HORIZONTAL_PAGES.map((page) => {
+              const isActive = horizontalIndex === page.index;
+              return (
+                <button
+                  key={page.id}
+                  type="button"
+                  data-rotary-index={page.index}
+                  onClick={() => {
+                    ensureGlobeMountedForAction();
+                    handleHorizontalIndexChange(page.index);
+                    if (page.index === HOME_HORIZONTAL_INDEX) {
+                      setViewMode('GLOBO');
+                    }
+                  }}
+                  className={`snap-center shrink-0 bg-transparent border-0 p-0 pb-0.5 text-[11px] tracking-wide whitespace-nowrap cursor-pointer transition-colors border-b-2 ${
+                    isActive
+                      ? 'font-black text-white'
+                      : 'font-semibold text-zinc-400 hover:text-zinc-200 border-transparent'
+                  }`}
+                  style={isActive ? { borderBottomColor: page.accentColor, color: page.accentColor } : undefined}
+                >
+                  {page.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              ensureGlobeMountedForAction();
+              handleHorizontalIndexChange(wrapHorizontalIndex(horizontalIndex + 1));
+            }}
+            aria-label="Ruota pagina successiva"
+            className="p-0.5 text-zinc-400 hover:text-[#00ff66] bg-transparent border-0 cursor-pointer shrink-0"
+          >
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </nav>
 
         {/* PANNELLO RICERCA & CATEGORIE ESPANDIBILE ON-DEMAND (Aperto dal Profilo -> Strumenti) */}
         {showSearchBarPanel && (

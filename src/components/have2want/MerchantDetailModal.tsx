@@ -22,6 +22,7 @@ import { computeSellerReputation } from '@/lib/verifiedReviewsService';
 import VideoBannerAndPin from './VideoBannerAndPin';
 import PageHeader from './PageHeader';
 import VerifiedReviewModal from './VerifiedReviewModal';
+import DisappearingAdBanner from './DisappearingAdBanner';
 
 export interface MerchantBusinessItem {
   id: string;
@@ -152,19 +153,13 @@ export default function MerchantDetailModal({
         <div
           className={
             embedded
-              ? 'relative w-full max-w-3xl bg-zinc-950 border border-zinc-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col text-white'
-              : 'relative w-full max-w-2xl bg-zinc-950 border border-zinc-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-white'
+              ? 'relative w-full max-w-3xl bg-black border-0 overflow-hidden flex flex-col text-white'
+              : 'relative w-full max-w-2xl bg-zinc-950 border-0 rounded-2xl overflow-hidden flex flex-col max-h-[92vh] text-white'
           }
         >
-          <div className="px-5 py-4 border-b border-zinc-800 flex items-start justify-between gap-3 bg-zinc-900/70">
+          <div className="px-5 py-4 border-b border-zinc-900 flex items-start justify-between gap-3 bg-black">
             <div className="flex items-start gap-3 min-w-0">
-              <div
-                className="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shrink-0 border-2"
-                style={{
-                  borderColor: visual.outerRingColor,
-                  backgroundColor: 'rgba(0,0,0,0.65)',
-                }}
-              >
+              <div className="w-12 h-12 rounded-xl bg-zinc-950 flex items-center justify-center text-2xl shrink-0">
                 {visual.icon}
               </div>
               <div className="min-w-0">
@@ -180,7 +175,7 @@ export default function MerchantDetailModal({
                       <button
                         type="button"
                         onClick={() => setShowReviewsModal(true)}
-                        className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px] cursor-pointer"
+                        className="text-zinc-300 hover:text-white hover:underline text-[10px] cursor-pointer"
                       >
                         Storico recensioni
                       </button>
@@ -196,7 +191,7 @@ export default function MerchantDetailModal({
             {!embedded && onClose && (
               <button
                 onClick={onClose}
-                className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-700 cursor-pointer shrink-0 flex items-center justify-center"
+                className="min-h-[40px] min-w-[40px] p-2 bg-zinc-950 hover:bg-zinc-900 text-zinc-300 hover:text-white cursor-pointer shrink-0 flex items-center justify-center"
                 title="Chiudi scheda"
               >
                 <X className="w-4 h-4" />
@@ -205,6 +200,7 @@ export default function MerchantDetailModal({
           </div>
 
           <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+            <DisappearingAdBanner placement="vetrina_pin" />
             {(activeVideoUrl || selectedBusiness.hasAd || selectedBusiness.isAd) && (
               <VideoBannerAndPin
                 mode="BANNER"
@@ -234,7 +230,7 @@ export default function MerchantDetailModal({
             )}
 
             {visual.hasPi ? (
-              <div className="p-4 rounded-2xl bg-purple-950/30 border border-purple-500/40 space-y-3">
+              <div className="p-4 rounded-xl bg-zinc-950 border-0 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Coins className="w-4 h-4 text-purple-300" />
@@ -250,26 +246,26 @@ export default function MerchantDetailModal({
                     min="0.01"
                     value={piAmount}
                     onChange={(e) => setPiAmount(e.target.value)}
-                    className="w-28 px-3 py-2 rounded-xl bg-black border border-purple-500/40 text-white font-mono font-bold tabular-nums focus:outline-none focus:border-amber-400"
+                    className="w-28 px-3 py-2 rounded-lg bg-black border-0 text-white font-mono font-bold tabular-nums focus:outline-none"
                     aria-label="Importo in Pi"
                   />
                   <button
                     onClick={() => handlePayWithPi(selectedBusiness)}
                     disabled={isPayingPi}
-                    className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-purple-600 to-amber-500 hover:from-purple-500 hover:to-amber-400 text-white font-black text-xs cursor-pointer transition-all active:scale-95 disabled:opacity-50"
+                    className="flex-1 py-2.5 px-4 rounded-lg bg-gradient-to-r from-purple-600 to-amber-500 hover:from-purple-500 hover:to-amber-400 text-white font-black text-xs cursor-pointer transition-all active:scale-95 disabled:opacity-50"
                   >
                     {isPayingPi ? 'Connessione Pi Wallet...' : `Paga ${piAmount} π in Negozio`}
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="py-2.5 border-y border-zinc-800 text-amber-200 font-semibold">
+              <div className="py-2.5 border-y border-zinc-900 text-amber-200 font-semibold">
                 Vetrina commerciale promozionale · pagamento diretto in sede.
               </div>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <div className="flex items-center gap-2.5 py-2 border-b border-zinc-800/80">
+              <div className="flex items-center gap-2.5 py-2 border-b border-zinc-900">
                 <MapPin className="w-4 h-4 text-[#00ff66] shrink-0" />
                 <div>
                   <span className="text-[10px] text-zinc-400 block uppercase font-bold">Territorio</span>
@@ -279,7 +275,7 @@ export default function MerchantDetailModal({
                   </span>
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center gap-2.5">
+              <div className="p-3 rounded-xl bg-zinc-950 border-0 flex items-center gap-2.5">
                 <Clock className="w-4 h-4 text-sky-400 shrink-0" />
                 <div className="min-w-0">
                   <span className="text-[10px] text-zinc-400 block uppercase font-bold">Orari</span>
@@ -289,7 +285,7 @@ export default function MerchantDetailModal({
                 </div>
               </div>
               {selectedBusiness.phone && (
-                <div className="p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center gap-2.5">
+                <div className="p-3 rounded-xl bg-zinc-950 border-0 flex items-center gap-2.5">
                   <Phone className="w-4 h-4 text-emerald-400 shrink-0" />
                   <div className="min-w-0">
                     <span className="text-[10px] text-zinc-400 block uppercase font-bold">Contatto</span>
@@ -300,7 +296,7 @@ export default function MerchantDetailModal({
                 </div>
               )}
               {selectedBusiness.website && (
-                <div className="p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center gap-2.5">
+                <div className="p-3 rounded-xl bg-zinc-950 border-0 flex items-center gap-2.5">
                   <Globe className="w-4 h-4 text-purple-400 shrink-0" />
                   <div className="min-w-0">
                     <span className="text-[10px] text-zinc-400 block uppercase font-bold">Sito Web</span>
@@ -317,20 +313,20 @@ export default function MerchantDetailModal({
           <div className="px-6 py-4 bg-black border-t border-zinc-900 flex flex-wrap items-center justify-between gap-2">
             <button
               onClick={() => onSelectBusiness(null)}
-              className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="py-1.5 text-zinc-300 hover:text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
               <span>Tutti i Commercianti</span>
             </button>
 
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-3 flex-wrap">
               {onNavigateToBusiness && (
                 <button
                   onClick={() => {
                     onNavigateToBusiness(selectedBusiness);
                     if (!embedded && onClose) onClose();
                   }}
-                  className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-lg shadow-sky-500/20"
+                  className="px-3.5 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
                 >
                   <Navigation className="w-3.5 h-3.5" />
                   <span>Avvia Navigazione</span>
@@ -342,7 +338,7 @@ export default function MerchantDetailModal({
                     onFlyToBusiness(selectedBusiness);
                     if (!embedded && onClose) onClose();
                   }}
-                  className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-[#00ff66] border border-[#00ff66]/40 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-2 text-[#00ff66] hover:underline text-xs font-black flex items-center gap-1.5 cursor-pointer"
                 >
                   <Navigation className="w-3.5 h-3.5" />
                   <span>Vai in Urbano 3D</span>
@@ -354,7 +350,7 @@ export default function MerchantDetailModal({
                     if (!embedded && onClose) onClose();
                     onOpenVoiceChat(selectedBusiness);
                   }}
-                  className="px-4 py-2 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-[#00ff66] hover:bg-[#00e65c] text-black text-xs font-black flex items-center gap-1.5 cursor-pointer"
                 >
                   <Mic className="w-3.5 h-3.5" />
                   <span>Chat Vocale</span>
@@ -384,56 +380,68 @@ export default function MerchantDetailModal({
       <div
         className={
           embedded
-            ? 'relative w-full max-w-4xl bg-zinc-950 border border-amber-500/40 rounded-3xl shadow-2xl overflow-hidden flex flex-col text-white'
-            : 'relative w-full max-w-3xl bg-zinc-950 border border-amber-500/40 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] text-white'
+            ? 'relative w-full max-w-4xl bg-black border-0 overflow-hidden flex flex-col text-white'
+            : 'relative w-full max-w-3xl bg-zinc-950 border-0 rounded-2xl overflow-hidden flex flex-col max-h-[90vh] text-white'
         }
       >
-        {/* Header essenziale PageHeader */}
-        <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-3">
-          <PageHeader icon={<Store className="w-5 h-5" />} title="Vetrina Commercianti & Convenzioni Pi" className="p-0" />
-
-          <div className="flex items-center gap-2 shrink-0">
-            {onOpenPromoteModal && (
+        {!embedded ? (
+          <div className="px-4 py-3 border-b border-zinc-900 flex items-center justify-between gap-3">
+            <PageHeader icon={<Store className="w-5 h-5" />} title="Vetrina Commercianti & Convenzioni Pi" className="p-0" />
+            <div className="flex items-center gap-2 shrink-0">
+              {onOpenPromoteModal && (
+                <button
+                  onClick={() => {
+                    onClose?.();
+                    onOpenPromoteModal();
+                  }}
+                  className="px-3 py-1.5 text-[#00ff66] hover:underline text-xs font-black flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Promuovi Attività</span>
+                </button>
+              )}
+              {onClose && (
+                <button
+                  onClick={onClose}
+                  className="p-2 text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          onOpenPromoteModal && (
+            <div className="px-4 py-2 flex items-center justify-end border-b border-zinc-900">
               <button
-                onClick={() => {
-                  if (!embedded && onClose) onClose();
-                  onOpenPromoteModal();
-                }}
-                className="px-3 py-1.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black text-xs font-black flex items-center gap-1 cursor-pointer"
+                onClick={onOpenPromoteModal}
+                className="text-[#00ff66] hover:underline text-xs font-black flex items-center gap-1 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Promuovi Attività</span>
+                <span>Promuovi Attività</span>
               </button>
-            )}
-            {!embedded && onClose && (
-              <button
-                onClick={onClose}
-                className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-        </div>
+            </div>
+          )
+        )}
 
-        {/* Filtri Categoria Pin */}
-        <div className="px-6 py-3 border-b border-zinc-900 flex flex-wrap items-center gap-2 bg-black/50">
+        {/* Filtri Categoria Pin senza cornici */}
+        <div className="px-4 sm:px-6 py-2.5 border-b border-zinc-900 flex flex-wrap items-center gap-5 bg-black">
           <button
             onClick={() => setFilterCategory('ALL')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer border transition-colors ${
+            className={`pb-1 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
               filterCategory === 'ALL'
-                ? 'bg-white text-black border-white'
-                : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-600'
+                ? 'border-white text-white'
+                : 'border-transparent text-zinc-400 hover:text-white'
             }`}
           >
             Tutti ({counts.ALL})
           </button>
           <button
             onClick={() => setFilterCategory('DOUBLE_RING')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer border transition-colors flex items-center gap-1.5 ${
+            className={`pb-1 text-xs font-bold cursor-pointer border-b-2 transition-colors flex items-center gap-1.5 ${
               filterCategory === 'DOUBLE_RING'
-                ? 'bg-gradient-to-r from-amber-400 to-purple-500 text-black border-amber-300 font-black'
-                : 'bg-zinc-900 text-amber-300 border-amber-500/40 hover:bg-amber-950/40'
+                ? 'border-amber-400 text-amber-300 font-black'
+                : 'border-transparent text-zinc-400 hover:text-amber-300'
             }`}
           >
             <span>👑</span>
@@ -441,10 +449,10 @@ export default function MerchantDetailModal({
           </button>
           <button
             onClick={() => setFilterCategory('PI_ACCEPTED')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer border transition-colors flex items-center gap-1.5 ${
+            className={`pb-1 text-xs font-bold cursor-pointer border-b-2 transition-colors flex items-center gap-1.5 ${
               filterCategory === 'PI_ACCEPTED'
-                ? 'bg-purple-500 text-white border-purple-300 font-black'
-                : 'bg-zinc-900 text-purple-300 border-purple-500/40 hover:bg-purple-950/40'
+                ? 'border-purple-400 text-purple-300 font-black'
+                : 'border-transparent text-zinc-400 hover:text-purple-300'
             }`}
           >
             <span>🪙</span>
@@ -452,10 +460,10 @@ export default function MerchantDetailModal({
           </button>
           <button
             onClick={() => setFilterCategory('AD_ONLY')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer border transition-colors flex items-center gap-1.5 ${
+            className={`pb-1 text-xs font-bold cursor-pointer border-b-2 transition-colors flex items-center gap-1.5 ${
               filterCategory === 'AD_ONLY'
-                ? 'bg-amber-400 text-black border-amber-300 font-black'
-                : 'bg-zinc-900 text-amber-300 border-amber-500/40 hover:bg-amber-950/40'
+                ? 'border-amber-300 text-amber-200 font-black'
+                : 'border-transparent text-zinc-400 hover:text-amber-200'
             }`}
           >
             <span>📢</span>
@@ -463,52 +471,61 @@ export default function MerchantDetailModal({
           </button>
         </div>
 
-        {/* Griglia Esercizi Commerciali */}
-        <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <div className="px-4 sm:px-6 pt-3">
+          <DisappearingAdBanner placement="vetrina_pin" />
+        </div>
+
+        {/* Griglia Esercizi Commerciali fotografica senza cornici LED */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredList.map(({ biz, visual }) => (
             <div
               key={biz.id}
               onClick={() => onSelectBusiness(biz)}
-              className="p-4 rounded-2xl bg-zinc-900/90 hover:bg-zinc-900 border transition-all cursor-pointer flex flex-col justify-between gap-3 group"
-              style={{
-                borderColor:
-                  visual.type === 'PI_ACCEPTED'
-                    ? 'rgba(139,92,246,0.55)'
-                    : 'rgba(255,215,0,0.45)',
-              }}
+              className="bg-zinc-950 hover:bg-zinc-900/70 border-0 transition-colors cursor-pointer flex flex-col justify-between group overflow-hidden"
             >
-              <div className="space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xl shrink-0">{visual.icon}</span>
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-black text-white break-words group-hover:text-[#00ff66] transition-colors">
-                        {biz.name}
-                      </h3>
-                      <span className="text-[11px] text-zinc-400 block">
-                        {biz.city} {biz.region ? `· ${biz.region}` : ''}
-                      </span>
+              {biz.flyerUrl && (
+                <div className="w-full aspect-video bg-zinc-900 overflow-hidden">
+                  <img
+                    src={biz.flyerUrl}
+                    alt={biz.name}
+                    className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                  />
+                </div>
+              )}
+              <div className="p-3.5 space-y-2 flex-1 flex flex-col justify-between">
+                <div className="space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xl shrink-0">{visual.icon}</span>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-black text-white break-words group-hover:text-[#00ff66] transition-colors">
+                          {biz.name}
+                        </h3>
+                        <span className="text-[11px] text-zinc-400 block">
+                          {biz.city} {biz.region ? `· ${biz.region}` : ''}
+                        </span>
+                      </div>
                     </div>
                   </div>
+
+                  <div className="text-[10px] font-black uppercase text-amber-300">
+                    {visual.badgeLabel}
+                  </div>
+
+                  <p className="text-xs text-zinc-300 leading-relaxed">
+                    {biz.adHeadline || biz.promo || biz.description}
+                  </p>
                 </div>
 
-                <div className="text-[10px] font-black uppercase text-amber-300">
-                  {visual.badgeLabel}
+                <div className="flex items-center justify-between pt-2 text-[11px]">
+                  <span className="text-amber-300 font-bold flex items-center gap-1">
+                    <Sparkles className="w-3 h-3" />
+                    {visual.hasPi ? 'Accetta π' : 'Vetrina Oro'}
+                  </span>
+                  <span className="text-[#00ff66] font-black group-hover:underline">
+                    Apri Scheda →
+                  </span>
                 </div>
-
-                <p className="text-xs text-zinc-300 leading-relaxed">
-                  {biz.adHeadline || biz.promo || biz.description}
-                </p>
-              </div>
-
-              <div className="flex items-center justify-between pt-2 border-t border-zinc-800 text-[11px]">
-                <span className="text-amber-300 font-bold flex items-center gap-1">
-                  <Sparkles className="w-3 h-3" />
-                  {visual.hasPi ? 'Accetta π' : 'Vetrina Oro'}
-                </span>
-                <span className="text-[#00ff66] font-black group-hover:underline">
-                  Apri Scheda →
-                </span>
               </div>
             </div>
           ))}

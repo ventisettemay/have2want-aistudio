@@ -31,6 +31,7 @@ import {
   VerifiedReviewRecord,
 } from '@/lib/verifiedReviewsService';
 import PageHeader from './PageHeader';
+import DisappearingAdBanner from './DisappearingAdBanner';
 
 interface TrackTrickSectionBlock {
   headline: string;
@@ -211,22 +212,29 @@ export default function TrackTrickPage({
     <div
       className={
         embedded
-          ? 'w-full h-full pt-14 bg-zinc-950 text-white flex flex-col overflow-y-auto'
-          : 'fixed inset-0 z-50 pt-14 bg-zinc-950/95 backdrop-blur-md text-white flex flex-col overflow-y-auto'
+          ? 'w-full h-full pt-16 bg-zinc-950 text-white flex flex-col overflow-y-auto'
+          : 'fixed inset-0 z-50 pt-16 bg-zinc-950/95 backdrop-blur-md text-white flex flex-col overflow-y-auto'
       }
     >
       <div className="max-w-3xl w-full mx-auto px-4 pb-10 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#00ff66]/15 border border-[#00ff66]/40 flex items-center justify-center text-[#00ff66]">
-              <Radar className="w-5 h-5 animate-pulse" />
-            </div>
+            <svg
+              viewBox="0 0 24 24"
+              className="w-6 h-6 shrink-0 text-[#00ff66]"
+              fill="none"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2" opacity="0.65" />
+              <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="2" />
+              <path d="M12 12l6-5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+            </svg>
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-base sm:text-lg font-black tracking-wider text-white">
-                  TRACKTRICK<span className="text-[#00ff66]">™</span>
+                  Track<span className="text-[#00ff66]">Trick</span>
                 </h1>
-                <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-[#00ff66]/20 text-[#00ff66] border border-[#00ff66]/30">
+                <span className="text-[10px] font-mono font-bold text-[#00ff66]">
                   RADAR ANTIFRODE
                 </span>
               </div>
@@ -241,12 +249,14 @@ export default function TrackTrickPage({
               type="button"
               onClick={onClose}
               aria-label="Chiudi TrackTrick AI"
-              className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+              className="p-2 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           )}
         </div>
+
+        <DisappearingAdBanner placement="tracktrick" />
 
         {/* Input ricerca / entità o documento */}
         <form onSubmit={handleAnalyze} className="flex flex-col sm:flex-row gap-2">

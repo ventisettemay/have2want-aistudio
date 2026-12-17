@@ -29,6 +29,11 @@ export default function ExternalPlaceDetailModal({
   onClose,
   onNavigateInApp,
 }: ExternalPlaceDetailModalProps) {
+  const [pendingExternalTarget, setPendingExternalTarget] = useState<{
+    url: string;
+    storeName: string;
+  } | null>(null);
+
   if (!isOpen || !place) return null;
 
   const getCategoryIcon = () => {
@@ -161,6 +166,13 @@ export default function ExternalPlaceDetailModal({
                 href={place.navigationUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setPendingExternalTarget({
+                    url: place.navigationUrl!,
+                    storeName: 'Navigatore esterno (Google Maps / Apple Maps)',
+                  });
+                }}
                 className="w-full py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white font-semibold text-[11px] flex items-center justify-center gap-1.5 border border-zinc-750 transition-colors cursor-pointer"
                 title="Apri indicazioni stradali sul navigatore del dispositivo"
               >
@@ -175,6 +187,13 @@ export default function ExternalPlaceDetailModal({
                 href={place.externalLink}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setPendingExternalTarget({
+                    url: place.externalLink!,
+                    storeName: place.name || 'Sito ufficiale esterno',
+                  });
+                }}
                 className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white font-semibold text-xs flex items-center justify-center gap-2 border border-slate-700 transition-colors cursor-pointer"
               >
                 <span>{place.externalLinkText}</span>
@@ -191,6 +210,67 @@ export default function ExternalPlaceDetailModal({
           </p>
         </div>
       </div>
+
+      {pendingExternalTarget && (
+        <div
+          className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="external-place-confirm-title"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-zinc-950 border border-zinc-800 p-5 text-white space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 flex items-center justify-center shrink-0">
+                  <ExternalLink className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 id="external-place-confirm-title" className="text-sm font-black text-white">
+                    Stai uscendo da HAVE2WANT PLUS
+                  </h3>
+                  <p className="text-[11px] text-amber-300 font-semibold">
+                    Store / sito esterno: {pendingExternalTarget.storeName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingExternalTarget(null)}
+                className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+                aria-label="Chiudi conferma"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              Stai per aprire <strong className="text-white">{pendingExternalTarget.storeName}</strong> al di fuori di{' '}
+              <strong className="text-white">HAVE2WANT PLUS</strong>. L&apos;eventuale acquisto o servizio avviene
+              fuori dall&apos;app, direttamente sul sito terzo e alle condizioni del sito terzo.
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingExternalTarget(null)}
+                className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-bold cursor-pointer"
+              >
+                Annulla
+              </button>
+              <a
+                href={pendingExternalTarget.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setPendingExternalTarget(null)}
+                className="px-4 py-2 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black text-xs font-black inline-flex items-center gap-1.5"
+              >
+                <span>Apri sito esterno</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

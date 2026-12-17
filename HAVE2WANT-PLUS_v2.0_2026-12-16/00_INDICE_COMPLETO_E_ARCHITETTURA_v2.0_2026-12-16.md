@@ -93,7 +93,7 @@ _Moduli operativi e pagine verticali/orizzontali: TrackTrick AI, ActionFlow, Def
 | # | File Originale nel Workspace | File Identificato in Versione 2.0 | Dimensione (byte) |
 |---:|---|---|---:|
 | 1 | `.runtime-ads.json` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/.runtime-ads_v2.0_2026-12-16.json` | 866 |
-| 2 | `.runtime-audit.json` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/.runtime-audit_v2.0_2026-12-16.json` | 3710 |
+| 2 | `.runtime-audit.json` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/.runtime-audit_v2.0_2026-12-16.json` | 4019 |
 | 3 | `src/components/have2want/ActionFlowHubModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/ActionFlowHubModal_v2.0_2026-12-16.tsx` | 8369 |
 | 4 | `src/components/have2want/AppTutorModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/AppTutorModal_v2.0_2026-12-16.tsx` | 21210 |
 | 5 | `src/components/AuthorshipCertificateModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/AuthorshipCertificateModal_v2.0_2026-12-16.tsx` | 39252 |
@@ -110,7 +110,7 @@ _Moduli operativi e pagine verticali/orizzontali: TrackTrick AI, ActionFlow, Def
 | 16 | `src/components/ErrorBoundary.jsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/ErrorBoundary_v2.0_2026-12-16.jsx` | 2020 |
 | 17 | `src/components/have2want/GlobalCarpoolModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/GlobalCarpoolModal_v2.0_2026-12-16.tsx` | 13858 |
 | 18 | `src/components/have2want/InterruttoriRapidiModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/InterruttoriRapidiModal_v2.0_2026-12-16.tsx` | 14793 |
-| 19 | `src/components/LegalWelcomeShield.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/LegalWelcomeShield_v2.0_2026-12-16.tsx` | 61125 |
+| 19 | `src/components/LegalWelcomeShield.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/LegalWelcomeShield_v2.0_2026-12-16.tsx` | 64670 |
 | 20 | `src/components/have2want/ListingDetailModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/ListingDetailModal_v2.0_2026-12-16.tsx` | 16813 |
 | 21 | `src/components/have2want/LocalCurrencyModal.jsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/LocalCurrencyModal_v2.0_2026-12-16.jsx` | 10369 |
 | 22 | `src/components/have2want/PiChatUnifiedHub.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/PiChatUnifiedHub_v2.0_2026-12-16.tsx` | 4696 |
@@ -289,8 +289,8 @@ _Asset pubblici statici (modelli GLB 3D, texture globo, validation-key Pi Networ
 | 9 | `public/models/merchant_pavilion.glb` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/models/merchant_pavilion_v2.0_2026-12-16.glb` | 24872 |
 | 10 | `public/models/nav_vehicle.glb` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/models/nav_vehicle_v2.0_2026-12-16.glb` | 28388 |
 | 11 | `public/models/urban_tree.glb` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/models/urban_tree_v2.0_2026-12-16.glb` | 50236 |
-| 12 | `public/privacy.html` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/privacy_v2.0_2026-12-16.html` | 3587 |
-| 13 | `public/terms.html` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/terms_v2.0_2026-12-16.html` | 8034 |
+| 12 | `public/privacy.html` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/privacy_v2.0_2026-12-16.html` | 4602 |
+| 13 | `public/terms.html` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/terms_v2.0_2026-12-16.html` | 9976 |
 | 14 | `public/textures/earth_atmos_2048.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/textures/earth_atmos_2048_v2.0_2026-12-16.jpg` | 512606 |
 | 15 | `public/textures/earth_clouds_1024.png` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/textures/earth_clouds_1024_v2.0_2026-12-16.png` | 260222 |
 | 16 | `public/textures/earth_night.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/textures/earth_night_v2.0_2026-12-16.jpg` | 715000 |

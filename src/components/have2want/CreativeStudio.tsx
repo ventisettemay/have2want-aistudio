@@ -9,10 +9,15 @@ import {
   Sparkles,
   ChevronDown,
   ChevronUp,
+  ShieldCheck,
+  Send,
 } from 'lucide-react';
 import { resolveApiUrl } from '@/lib/apiConfig';
+import DisappearingAdBanner from './DisappearingAdBanner';
 
 export type CreativeFormat = '300x250' | '728x90' | '320x50' | '1080x1080' | '1200x628' | 'custom';
+
+export const CREATOR_DISCLAIMER_STORAGE_KEY = 'h2w_creator_disclaimer_accepted_v1';
 
 const FORMAT_DIMENSIONS: Record<CreativeFormat, { w: number; h: number }> = {
   '300x250': { w: 300, h: 250 },
@@ -30,6 +35,75 @@ const TEMPLATES = [
   { id: 'neon_promo', label: 'Notte Slate', bg: '#0f172a', color: '#ffffff', accent: '#38bdf8' },
 ];
 
+const BOTTOM_VISUAL_PRESETS: Array<{
+  id: string;
+  kind: 'Pubblicità' | 'Locandina';
+  label: string;
+  format: CreativeFormat;
+  templateId: string;
+  title: string;
+  subtitle: string;
+  cta: string;
+}> = [
+  {
+    id: 'preset_locandina_km0',
+    kind: 'Locandina',
+    label: 'Locandina Quadrata',
+    format: '1080x1080',
+    templateId: 'emerald_pulse',
+    title: 'Evento & Offerta Km 0',
+    subtitle: 'Scambio diretto e pagamento in Pi Coin',
+    cta: 'Scopri in zona',
+  },
+  {
+    id: 'preset_ad_box',
+    kind: 'Pubblicità',
+    label: 'Banner Pubblicità 300×250',
+    format: '300x250',
+    templateId: 'dark_minimal',
+    title: 'Promo Attività Locale',
+    subtitle: 'Solo prodotti verificati · Zero fiat',
+    cta: 'Apri vetrina',
+  },
+  {
+    id: 'preset_locandina_oro',
+    kind: 'Locandina',
+    label: 'Locandina Oro Pi',
+    format: '1200x628',
+    templateId: 'gold_verified',
+    title: 'Speciale Pioneer π',
+    subtitle: 'Vantaggi dedicati nella tua città',
+    cta: 'Usa Pi Coin',
+  },
+  {
+    id: 'preset_ad_strip',
+    kind: 'Pubblicità',
+    label: 'Striscia Alta 728×90',
+    format: '728x90',
+    templateId: 'neon_promo',
+    title: 'Offerta Lampo H2W',
+    subtitle: 'Confronta e ordina in app senza commissioni',
+    cta: 'Vedi ora',
+  },
+  {
+    id: 'preset_ad_mobile',
+    kind: 'Pubblicità',
+    label: 'Mobile Entra/Esci 320×50',
+    format: '320x50',
+    templateId: 'emerald_pulse',
+    title: 'Bottega Aperta',
+    subtitle: 'Ritiro Km 0 in giornata',
+    cta: 'Vai',
+  },
+];
+
+interface AiTextMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  meta?: string;
+}
+
 interface CreativeStudioProps {
   isOpen?: boolean;
   onClose?: () => void;
@@ -38,6 +112,14 @@ interface CreativeStudioProps {
   currentCity?: string;
   currentBusinessName?: string;
   embedded?: boolean;
+}
+
+function readDisclaimerAccepted(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(CREATOR_DISCLAIMER_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
 }
 
 export const CreativeStudio: React.FC<CreativeStudioProps> = ({
@@ -50,8 +132,16 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
   embedded = false,
 }) => {
   const { user } = useAuth();
+  const [disclaimerAccepted, setDisclaimerAccepted] = useState<boolean>(() => readDisclaimerAccepted());
   const [aiPrompt, setAiPrompt] = useState<string>('');
   const [isAiLoading, setIsAiLoading] = useState<boolean>(false);
+  const [aiMessages, setAiMessages] = useState<AiTextMessage[]>([
+    {
+      id: 'welcome_ai',
+      role: 'assistant',
+      text: 'Scrivi cosa vuoi comunicare (pubblicità, locandina o promo attività). Preparerò testo, titolo e chiamata all’azione e li applicherò alla grafica.',
+    },
+  ]);
   const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
 
   const [format, setFormat] = useState<CreativeFormat>('300x250');
@@ -81,9 +171,9 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
 
   const dimensions = format === 'custom' ? { w: customWidth, h: customHeight } : FORMAT_DIMENSIONS[format];
 
-  // Auto-prefill da dati posizione / attività utente
   useEffect(() => {
     if (!isOpen && !embedded) return;
+    setDisclaimerAccepted(readDisclaimerAccepted());
     const savedBiz = typeof localStorage !== 'undefined' ? localStorage.getItem('h2w_saved_business_name') || '' : '';
     const savedCity = typeof localStorage !== 'undefined' ? localStorage.getItem('h2w_saved_user_city') || '' : '';
     const resolvedBiz = currentBusinessName || savedBiz;
@@ -95,6 +185,18 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
       setSubtitle(`Disponibile a ${resolvedCity}`);
     }
   }, [isOpen, embedded, currentBusinessName, currentCity]);
+
+  const handleAcceptDisclaimer = () => {
+    setDisclaimerAccepted(true);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(CREATOR_DISCLAIMER_STORAGE_KEY, 'true');
+      }
+    } catch {
+      // safe fallback
+    }
+    toast.success('Informativa accettata: ora puoi scrivere nell’AI Testuale.');
+  };
 
   const getAuthHeaders = useCallback((): Record<string, string> => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -117,6 +219,15 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
     setBgColor(found.bg);
     setTextColor(found.color);
     setAccentColor(found.accent);
+  };
+
+  const applyBottomPreset = (preset: (typeof BOTTOM_VISUAL_PRESETS)[number]) => {
+    setFormat(preset.format);
+    applyTemplate(preset.templateId);
+    setTitle(preset.title);
+    setSubtitle(currentCity ? `${preset.subtitle} · ${currentCity}` : preset.subtitle);
+    setCta(preset.cta);
+    toast.success(`${preset.label} applicata`);
   };
 
   const applyPixelFilter = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) => {
@@ -197,10 +308,18 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
 
   const handleGenerateAi = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (!disclaimerAccepted) {
+      toast.error('Accetta prima la nota di non responsabilità per scrivere.');
+      return;
+    }
     const promptText = aiPrompt.trim();
     if (!promptText || isAiLoading) return;
 
+    const userMsg: AiTextMessage = { id: `u_${Date.now()}`, role: 'user', text: promptText };
+    setAiMessages((prev) => [...prev, userMsg]);
+    setAiPrompt('');
     setIsAiLoading(true);
+
     try {
       const res = await fetch(resolveApiUrl('/api/ai/assist'), {
         method: 'POST',
@@ -218,11 +337,35 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
         if (s.subtitle || s.description) setSubtitle(s.subtitle || s.description);
         if (s.cta) setCta(s.cta);
         if (s.templateId) applyTemplate(s.templateId);
-        toast.success('Proposta grafica pronta!');
+        const replyText = [
+          `Titolo: ${s.title || title}`,
+          s.description ? `Testo: ${s.description}` : s.subtitle ? `Sottotitolo: ${s.subtitle}` : '',
+          s.cta ? `Pulsante CTA: ${s.cta}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+        setAiMessages((prev) => [
+          ...prev,
+          {
+            id: `a_${Date.now()}`,
+            role: 'assistant',
+            text: replyText,
+            meta: data?.provider ? `AI (${data.provider}) · Applicato alla grafica` : 'Applicato alla grafica',
+          },
+        ]);
+        toast.success('Testo AI e proposta grafica pronti!');
       } else {
+        setAiMessages((prev) => [
+          ...prev,
+          { id: `e_${Date.now()}`, role: 'assistant', text: data?.error || 'Impossibile elaborare la richiesta.' },
+        ]);
         toast.error(data?.error || 'Impossibile generare proposta');
       }
     } catch {
+      setAiMessages((prev) => [
+        ...prev,
+        { id: `e_${Date.now()}`, role: 'assistant', text: 'Connessione AI non disponibile al momento.' },
+      ]);
       toast.error('Errore connessione AI');
     } finally {
       setIsAiLoading(false);
@@ -351,160 +494,185 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
     <div
       className={
         embedded
-          ? 'w-full h-full flex items-start justify-center p-2 sm:p-4 bg-zinc-950 overflow-y-auto'
+          ? 'w-full h-full flex flex-col bg-zinc-950 text-white overflow-y-auto'
           : 'fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-sm'
       }
     >
       <div
         className={
           embedded
-            ? 'relative w-full max-w-5xl bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-sm text-white'
-            : 'relative w-full max-w-5xl max-h-[95vh] bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-sm text-white'
+            ? 'relative w-full max-w-6xl mx-auto flex-1 flex flex-col text-sm text-white'
+            : 'relative w-full max-w-6xl max-h-[95vh] bg-zinc-950 shadow-2xl overflow-hidden flex flex-col text-sm text-white'
         }
       >
-        <div className="px-4 py-3 bg-zinc-900/90 border-b border-zinc-800 flex items-center justify-between shrink-0">
+        <div className="px-4 py-2.5 bg-zinc-950 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <ImageIcon className="w-4 h-4 text-[#00ff66]" />
-            <h3 className="font-black text-white text-sm tracking-tight">Creative Studio</h3>
+            <h3 className="font-black text-white text-sm tracking-tight">Creative Studio · AI Testuale</h3>
           </div>
           {!embedded && (
             <button
               type="button"
               onClick={onClose}
               aria-label="Chiudi Creative Studio"
-              className="p-1.5 rounded-lg bg-zinc-950 text-zinc-400 hover:text-white border border-zinc-800 cursor-pointer"
+              className="p-1.5 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto md:overflow-hidden flex flex-col md:flex-row">
-          {/* Sidebar Controlli Essenziali */}
-          <div className="w-full md:w-80 border-b md:border-b-0 md:border-r border-zinc-800 bg-zinc-900/50 md:overflow-y-auto p-4 shrink-0 space-y-4">
-            {/* Prompt AI */}
-            <form onSubmit={handleGenerateAi} className="space-y-2">
-              <label className="text-[11px] text-zinc-300 font-bold block">
-                Cosa vuoi pubblicizzare?
-              </label>
-              <div className="flex gap-1.5">
-                <input
-                  value={aiPrompt}
-                  onChange={(e) => setAiPrompt(e.target.value)}
-                  placeholder="Es. Pizzeria -20% pagando in Pi..."
-                  className="flex-1 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-white text-xs focus:border-[#00ff66] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={isAiLoading || !aiPrompt.trim()}
-                  className="px-3 py-2 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] disabled:opacity-50 text-black font-black text-xs flex items-center gap-1 cursor-pointer shrink-0"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>{isAiLoading ? '...' : 'AI'}</span>
-                </button>
+        {/* Area Principale: A sinistra AI Testuale (+ testo breve non responsabilità), a destra anteprima */}
+        <div className="flex-1 flex flex-col md:flex-row min-h-0">
+          {/* Colonna Sinistra: AI Testuale & Controlli */}
+          <div className="w-full md:w-[420px] bg-zinc-900/35 p-4 shrink-0 flex flex-col gap-3 md:overflow-y-auto">
+            {/* Testo breve di non responsabilità dentro il pannello testuale sinistro */}
+            <div className="p-3 bg-zinc-900/90 text-[11px] leading-relaxed text-zinc-300 space-y-2">
+              <div className="flex items-start gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#00ff66] shrink-0 mt-0.5" />
+                <div>
+                  <strong className="text-white block">Informativa di non responsabilità Creator</strong>
+                  <span>
+                    Dichiari di avere i diritti su testi, prompt, immagini e grafiche inseriti e ne resti l&apos;unico
+                    responsabile. Nessun controllo preventivo; i file locali restano nel browser (
+                    <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-sky-400 underline">
+                      Termini
+                    </a>
+                    {' · '}
+                    <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-sky-400 underline">
+                      Privacy
+                    </a>
+                    ).
+                  </span>
+                </div>
               </div>
+
+              {!disclaimerAccepted && (
+                <button
+                  type="button"
+                  id="btn-creator-accept-disclaimer"
+                  onClick={handleAcceptDisclaimer}
+                  className="w-full py-2 bg-[#00ff66] hover:bg-[#00e65c] text-black font-black text-xs cursor-pointer"
+                >
+                  Accetto · Scrivi nell&apos;AI Testuale
+                </button>
+              )}
+            </div>
+
+            {/* Thread AI Testuale */}
+            <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+              {aiMessages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={
+                    msg.role === 'user'
+                      ? 'p-2.5 bg-zinc-800/80 text-white text-xs ml-4'
+                      : 'p-2.5 bg-zinc-900/80 text-zinc-200 text-xs mr-2 whitespace-pre-line'
+                  }
+                >
+                  <div className="text-[10px] font-black uppercase tracking-wider text-zinc-400 mb-0.5">
+                    {msg.role === 'user' ? 'Tu' : 'AI Testuale'}
+                  </div>
+                  <div>{msg.text}</div>
+                  {msg.meta && <div className="text-[10px] text-[#00ff66] mt-1 font-semibold">{msg.meta}</div>}
+                </div>
+              ))}
+            </div>
+
+            {/* Form Prompt AI Testuale (bloccato finché non accetta al primo ingresso) */}
+            <form onSubmit={handleGenerateAi} className="space-y-2">
+              <label htmlFor="creator-ai-textarea" className="text-[11px] text-zinc-300 font-bold block">
+                Scrivi cosa vuoi pubblicizzare o creare
+              </label>
+              <textarea
+                id="creator-ai-textarea"
+                rows={3}
+                value={aiPrompt}
+                disabled={!disclaimerAccepted}
+                onChange={(e) => setAiPrompt(e.target.value)}
+                placeholder={
+                  disclaimerAccepted
+                    ? 'Es. Locandina Pizzeria da Marco -20% pagando in Pi Coin questa settimana...'
+                    : 'Accetta sopra la nota di non responsabilità per abilitare la scrittura...'
+                }
+                className="w-full px-3 py-2 bg-black text-white text-xs placeholder-zinc-500 focus:outline-none disabled:opacity-45 disabled:cursor-not-allowed resize-none"
+              />
+              <button
+                type="submit"
+                disabled={!disclaimerAccepted || isAiLoading || !aiPrompt.trim()}
+                className="w-full py-2 bg-[#00ff66] hover:bg-[#00e65c] disabled:opacity-40 text-black font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {isAiLoading ? <Sparkles className="w-3.5 h-3.5 animate-pulse" /> : <Send className="w-3.5 h-3.5" />}
+                <span>{isAiLoading ? 'Generazione testo...' : 'Genera testo & applica alla grafica'}</span>
+              </button>
             </form>
 
-            {/* Griglia anteprime grafiche pronte */}
-            <div>
-              <label className="text-[11px] text-zinc-400 font-bold mb-2 block">
-                Anteprime grafiche pronte
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                {TEMPLATES.map((tpl) => {
-                  const isActive = selectedTemplateId === tpl.id;
-                  return (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      onClick={() => applyTemplate(tpl.id)}
-                      style={{ backgroundColor: tpl.bg, color: tpl.color }}
-                      className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between min-h-[70px] ${
-                        isActive ? 'border-[#00ff66] ring-1 ring-[#00ff66]' : 'border-zinc-800 hover:border-zinc-600'
-                      }`}
-                    >
-                      <span className="text-[10px] font-black truncate block">{title || tpl.label}</span>
-                      <span
-                        style={{ backgroundColor: tpl.accent }}
-                        className="mt-2 inline-block self-start px-2 py-0.5 rounded text-[9px] font-black text-black truncate max-w-full"
-                      >
-                        {cta || 'Scopri'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Solo Formato, Titolo e CTA */}
-            <div>
-              <label className="text-[11px] text-zinc-400 font-bold mb-1.5 block">Formato</label>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(['300x250', '1080x1080', '728x90', '320x50', '1200x628', 'custom'] as CreativeFormat[]).map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => setFormat(f)}
-                    className={`px-2 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer border ${
-                      format === f
-                        ? 'bg-[#00ff66]/15 text-[#00ff66] border-[#00ff66]/60'
-                        : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-white'
-                    }`}
-                  >
-                    {f === 'custom' ? 'Custom' : f}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-2.5">
+            {/* Campi rapidi Titolo e CTA */}
+            <div className="grid grid-cols-2 gap-2 pt-1">
               <div>
-                <label className="text-[11px] text-zinc-400 font-bold mb-1 block">Titolo</label>
+                <label className="text-[10px] text-zinc-400 font-bold mb-1 block">Titolo</label>
                 <input
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-white text-xs focus:border-[#00ff66] focus:outline-none"
+                  className="w-full px-2.5 py-1.5 bg-zinc-950 text-white text-xs focus:outline-none"
                   placeholder="Titolo annuncio"
                 />
               </div>
               <div>
-                <label className="text-[11px] text-zinc-400 font-bold mb-1 block">CTA (Pulsante)</label>
+                <label className="text-[10px] text-zinc-400 font-bold mb-1 block">CTA (Pulsante)</label>
                 <input
                   value={cta}
                   onChange={(e) => setCta(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-white text-xs focus:border-[#00ff66] focus:outline-none"
+                  className="w-full px-2.5 py-1.5 bg-zinc-950 text-white text-xs focus:outline-none"
                   placeholder="Es. Ordina ora"
                 />
               </div>
             </div>
 
-            {/* Strumenti manuali dentro Avanzate */}
-            <div className="pt-2 border-t border-zinc-800">
+            {/* Avanzate */}
+            <div className="pt-1">
               <button
                 type="button"
                 onClick={() => setShowAdvanced((v) => !v)}
-                className="w-full flex items-center justify-between py-1.5 text-xs font-bold text-zinc-300 hover:text-white cursor-pointer"
+                className="w-full flex items-center justify-between py-1.5 text-xs font-bold text-zinc-300 hover:text-white bg-transparent border-0 cursor-pointer"
               >
                 <span>Avanzate</span>
                 {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
               </button>
 
               {showAdvanced && (
-                <div className="mt-3 space-y-3 pt-2 border-t border-zinc-800/70">
+                <div className="mt-2 space-y-2.5 pt-2 bg-zinc-950/60 p-2.5">
                   <div>
                     <label className="text-[10px] text-zinc-400 font-bold mb-1 block">Sottotitolo</label>
                     <input
                       value={subtitle}
                       onChange={(e) => setSubtitle(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-white text-xs focus:border-[#00ff66] focus:outline-none"
+                      className="w-full px-2.5 py-1.5 bg-zinc-950 text-white text-xs focus:outline-none"
                     />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-zinc-400 font-bold mb-1 block">Formato</label>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(['300x250', '1080x1080', '728x90', '320x50', '1200x628', 'custom'] as CreativeFormat[]).map((f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          onClick={() => setFormat(f)}
+                          className={`px-2 py-1 text-[10px] font-bold cursor-pointer ${
+                            format === f ? 'bg-[#00ff66] text-black' : 'bg-zinc-900 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          {f === 'custom' ? 'Custom' : f}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   <div>
                     <label className="text-[10px] text-zinc-400 font-bold mb-1 block">Nome progetto</label>
                     <input
                       value={projectName}
                       onChange={(e) => setProjectName(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-white text-xs focus:border-[#00ff66] focus:outline-none"
+                      className="w-full px-2.5 py-1.5 bg-zinc-950 text-white text-xs focus:outline-none"
                     />
                   </div>
                   {format === 'custom' && (
@@ -513,14 +681,14 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
                         type="number"
                         value={customWidth}
                         onChange={(e) => setCustomWidth(Math.max(50, Number(e.target.value) || 50))}
-                        className="px-2 py-1.5 rounded bg-zinc-950 border border-zinc-800 text-white text-xs"
+                        className="px-2 py-1.5 bg-zinc-950 text-white text-xs"
                         placeholder="W"
                       />
                       <input
                         type="number"
                         value={customHeight}
                         onChange={(e) => setCustomHeight(Math.max(50, Number(e.target.value) || 50))}
-                        className="px-2 py-1.5 rounded bg-zinc-950 border border-zinc-800 text-white text-xs"
+                        className="px-2 py-1.5 bg-zinc-950 text-white text-xs"
                         placeholder="H"
                       />
                     </div>
@@ -564,17 +732,17 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
                     </div>
                   </div>
                   <div>
-                    <label className="text-[10px] text-zinc-400 font-bold mb-1 block">Sfondo / Media</label>
+                    <label className="text-[10px] text-zinc-400 font-bold mb-1 block">Sfondo / Foto locale</label>
                     <input
                       type="file"
                       accept="image/*"
                       onChange={handleBgImageChange}
-                      className="w-full px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-400"
+                      className="w-full px-2 py-1 bg-zinc-950 text-[11px] text-zinc-400"
                     />
                     <button
                       type="button"
                       onClick={() => setMediaOpen(true)}
-                      className="mt-1.5 w-full py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-300 hover:text-white cursor-pointer"
+                      className="mt-1.5 w-full py-1.5 bg-zinc-900 text-[11px] text-zinc-300 hover:text-white cursor-pointer"
                     >
                       Libreria media
                     </button>
@@ -587,10 +755,8 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
                           key={f}
                           type="button"
                           onClick={() => setFilterType(f)}
-                          className={`px-2 py-1 rounded text-[10px] font-bold border ${
-                            filterType === f
-                              ? 'bg-[#00ff66]/15 text-[#00ff66] border-[#00ff66]/60'
-                              : 'bg-zinc-950 text-zinc-400 border-zinc-800'
+                          className={`px-2 py-1 text-[10px] font-bold cursor-pointer ${
+                            filterType === f ? 'bg-[#00ff66] text-black' : 'bg-zinc-900 text-zinc-400'
                           }`}
                         >
                           {f}
@@ -603,7 +769,7 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
                       type="button"
                       onClick={handleSaveProject}
                       disabled={isSaving}
-                      className="py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-zinc-200 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                      className="py-2 bg-zinc-900 text-zinc-200 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
                     >
                       <Save className="w-3.5 h-3.5" />
                       <span>Salva</span>
@@ -612,7 +778,7 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
                       type="button"
                       onClick={() => handleExport('image/webp')}
                       disabled={isExporting}
-                      className="py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-zinc-200 text-xs font-bold cursor-pointer"
+                      className="py-2 bg-zinc-900 text-zinc-200 text-xs font-bold cursor-pointer"
                     >
                       WebP
                     </button>
@@ -625,33 +791,78 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
               type="button"
               onClick={() => handleExport('image/png')}
               disabled={isExporting}
-              className="w-full py-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black font-black text-xs flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-2.5 bg-[#00ff66] hover:bg-[#00e65c] text-black font-black text-xs flex items-center justify-center gap-2 cursor-pointer"
             >
               <Download className="w-4 h-4" />
               <span>{isExporting ? 'Esportazione...' : 'Usa Creatività (PNG)'}</span>
             </button>
           </div>
 
-          {/* Canvas Anteprima */}
-          <div className="flex-1 flex flex-col items-center justify-center bg-black p-4 min-h-[280px] relative overflow-auto">
-            <div className="border border-zinc-800 rounded-xl shadow-2xl overflow-hidden bg-zinc-950">
-              <canvas
-                ref={canvasRef}
-                width={dimensions.w}
-                height={dimensions.h}
-                className="block max-w-full max-h-[60vh] object-contain"
-              />
-            </div>
-            <span className="mt-2 px-2.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400 text-[10px] font-mono">
+          {/* Colonna Destra: Anteprima Canvas */}
+          <div className="flex-1 flex flex-col items-center justify-center bg-black p-4 min-h-[240px] relative overflow-auto">
+            <canvas
+              ref={canvasRef}
+              width={dimensions.w}
+              height={dimensions.h}
+              className="block max-w-full max-h-[52vh] object-contain shadow-2xl"
+            />
+            <span className="mt-2 px-2 py-0.5 bg-zinc-900 text-zinc-400 text-[10px] font-mono">
               {dimensions.w} × {dimensions.h}
             </span>
           </div>
         </div>
 
+        {/* In basso dove utile: Grafiche predefinite di pubblicità e locandine */}
+        <div className="p-4 bg-zinc-950 space-y-3 shrink-0">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-black uppercase tracking-wider text-zinc-400">
+              Grafiche predefinite · Pubblicità e Locandine
+            </span>
+            <span className="text-[10px] text-zinc-500">Clicca un modello per applicarlo subito</span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+            {BOTTOM_VISUAL_PRESETS.map((preset) => {
+              const tpl = TEMPLATES.find((t) => t.id === preset.templateId) || TEMPLATES[0];
+              const isSelected = selectedTemplateId === preset.templateId && format === preset.format;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => applyBottomPreset(preset)}
+                  className={`text-left cursor-pointer transition-opacity hover:opacity-95 flex flex-col bg-zinc-900/70 ${
+                    isSelected ? 'ring-1 ring-[#00ff66]' : ''
+                  }`}
+                >
+                  <div
+                    style={{ backgroundColor: tpl.bg, color: tpl.color }}
+                    className="w-full h-20 p-2.5 flex flex-col justify-between"
+                  >
+                    <span className="text-[9px] uppercase tracking-wider opacity-75">{preset.kind}</span>
+                    <span className="text-[11px] font-black leading-tight line-clamp-2">{preset.title}</span>
+                    <span
+                      style={{ backgroundColor: tpl.accent }}
+                      className="self-start px-1.5 py-0.5 text-[9px] font-black text-black"
+                    >
+                      {preset.cta}
+                    </span>
+                  </div>
+                  <div className="px-2 py-1.5">
+                    <div className="text-[11px] font-bold text-white truncate">{preset.label}</div>
+                    <div className="text-[10px] text-zinc-400 truncate">{preset.format}</div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <DisappearingAdBanner placement="creative_studio" sizeMode="compact" />
+        </div>
+
         {mediaOpen && (
-          <div className="absolute inset-0 z-10 bg-black/80 flex items-center justify-center p-4">
-            <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-md max-h-[75vh] flex flex-col overflow-hidden">
-              <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+          <div className="absolute inset-0 z-10 bg-black/85 flex items-center justify-center p-4">
+            <div className="bg-zinc-950 w-full max-w-md max-h-[75vh] flex flex-col overflow-hidden shadow-2xl">
+              <div className="px-4 py-3 flex items-center justify-between">
                 <h4 className="font-bold text-white text-sm">Libreria media</h4>
                 <button type="button" onClick={() => setMediaOpen(false)} className="p-1 text-zinc-400 hover:text-white">
                   <X className="w-4 h-4" />
@@ -666,9 +877,9 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
                       key={item.id}
                       type="button"
                       onClick={() => handleUseMedia(item)}
-                      className="w-full flex items-center gap-3 p-2 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-[#00ff66] cursor-pointer text-left"
+                      className="w-full flex items-center gap-3 p-2 bg-zinc-900 hover:bg-zinc-800 cursor-pointer text-left"
                     >
-                      <img src={item.fileUrl} alt="" className="w-10 h-10 rounded object-cover" />
+                      <img src={item.fileUrl} alt="" className="w-10 h-10 object-cover" />
                       <span className="text-xs text-zinc-200 truncate">{item.fileName}</span>
                     </button>
                   ))

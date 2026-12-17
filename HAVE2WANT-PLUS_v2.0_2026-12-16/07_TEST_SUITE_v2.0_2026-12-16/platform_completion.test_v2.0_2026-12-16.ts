@@ -9,23 +9,23 @@ import {
   resolveReviewDispute,
   applyProportionateAccountModeration,
   listModerationLogs,
-} from '../../src/lib/verifiedReviewsService';
+} from '../src/lib/verifiedReviewsService';
 import {
   checkAndRegisterPiIdentityClaim,
   buildDefaultPiIdentitySnapshot,
-} from '../../src/lib/piIdentityService';
+} from '../src/lib/piIdentityService';
 import {
   COMMERCIAL_PLANS_CATALOG,
   getPlanCapabilities,
   canPurchasePlan,
   savePendingPlanPayment,
   getPendingPlanPayment,
-} from '../../src/lib/commercialPlansService';
-import { runMerchantAi } from '../../server/merchantAi';
-import { runAiAssist } from '../../server/aiAssist';
-import { handleWorkerRequest } from '../../worker';
-import { compareOffers, normalizeComparatorOffer } from '../../src/lib/universalComparator';
-import type { Order } from '../../src/types';
+} from '../src/lib/commercialPlansService';
+import { runMerchantAi } from '../server/merchantAi';
+import { runAiAssist } from '../server/aiAssist';
+import { handleWorkerRequest } from '../worker';
+import { compareOffers, normalizeComparatorOffer } from '../src/lib/universalComparator';
+import type { Order } from '../src/types';
 
 function makeOrder(overrides: Partial<Order> = {}): Order {
   const now = new Date().toISOString();

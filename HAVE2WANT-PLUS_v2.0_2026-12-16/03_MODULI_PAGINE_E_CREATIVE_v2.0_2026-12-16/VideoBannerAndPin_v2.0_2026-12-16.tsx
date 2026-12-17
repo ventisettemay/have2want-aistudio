@@ -111,10 +111,10 @@ export default function VideoBannerAndPin({
         onClick={togglePlay}
         role="button"
         aria-label={`Apri spillo video: ${title}`}
-        className="w-full p-3 rounded-2xl bg-zinc-900 border border-amber-400/50 hover:border-amber-300 text-white flex items-center justify-between gap-3 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+        className="w-full p-3 bg-zinc-900/75 hover:bg-zinc-900 border-0 text-white flex items-center justify-between gap-3 cursor-pointer transition-colors focus-visible:outline-none"
       >
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-11 h-11 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center shrink-0 text-amber-300">
+          <div className="w-10 h-10 bg-amber-500/15 border-0 flex items-center justify-center shrink-0 text-amber-300">
             <Video className="w-5 h-5" />
           </div>
           <div className="min-w-0">
@@ -123,7 +123,7 @@ export default function VideoBannerAndPin({
             {subtitle && <div className="text-xs text-zinc-400">{subtitle}</div>}
           </div>
         </div>
-        <span className="px-3 py-2 rounded-xl bg-amber-400 text-black text-xs font-black shrink-0 flex items-center gap-1">
+        <span className="px-3 py-1.5 bg-amber-400 text-black text-xs font-black shrink-0 flex items-center gap-1">
           {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
           <span>{isPlaying ? 'Pausa' : 'Guarda'}</span>
         </span>
@@ -137,7 +137,7 @@ export default function VideoBannerAndPin({
       tabIndex={0}
       onKeyDown={handleKeyDown}
       aria-label={`Banner video: ${title}`}
-      className={`w-full rounded-2xl overflow-hidden border border-amber-400/45 bg-zinc-950 text-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+      className={`w-full overflow-hidden border-0 bg-zinc-950 text-white transition-all focus-visible:outline-none ${
         isExpanded ? 'fixed inset-4 z-50 flex flex-col' : ''
       }`}
     >
@@ -169,59 +169,60 @@ export default function VideoBannerAndPin({
             className="w-full h-full object-cover"
           />
         ) : (
-          <div className="w-full h-full bg-gradient-to-br from-zinc-900 via-amber-950/30 to-black flex flex-col items-center justify-center p-4 text-center gap-2">
+          <div className="w-full h-full bg-zinc-900 flex flex-col items-center justify-center p-4 text-center gap-2">
             <Video className="w-8 h-8 text-amber-400" />
             <div className="text-sm font-black text-white">{title}</div>
             {subtitle && <div className="text-xs text-zinc-400">{subtitle}</div>}
           </div>
         )}
+      </div>
 
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent p-3 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold text-amber-300">
-              {badgeText} {lastTriggeredAt ? '· Sincronizzato' : ''}
-            </div>
-            <div className="text-xs sm:text-sm font-black text-white break-words">{title}</div>
+      <div className="p-3 bg-zinc-950 flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-[11px] font-bold text-amber-300">
+            {badgeText} {lastTriggeredAt ? '· Sincronizzato' : ''}
           </div>
+          <div className="text-xs sm:text-sm font-black text-white break-words">{title}</div>
+          {subtitle && <div className="text-[11px] text-zinc-400 break-words">{subtitle}</div>}
+        </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={togglePlay}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-xs font-black flex items-center gap-1 cursor-pointer"
-              aria-label={isPlaying ? 'Metti in pausa' : 'Riproduci'}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={togglePlay}
+            className="min-h-[36px] px-3 py-1.5 bg-amber-400 hover:bg-amber-300 border-0 text-black text-xs font-black flex items-center gap-1 cursor-pointer"
+            aria-label={isPlaying ? 'Metti in pausa' : 'Riproduci'}
+          >
+            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            <span>{isPlaying ? 'Pausa' : 'Play'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleMute}
+            className="min-h-[36px] min-w-[36px] p-2 bg-zinc-900 hover:bg-zinc-800 border-0 text-white cursor-pointer flex items-center justify-center"
+            aria-label={isMuted ? 'Attiva audio' : 'Disattiva audio'}
+          >
+            {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            className="min-h-[36px] min-w-[36px] p-2 bg-zinc-900 hover:bg-zinc-800 border-0 text-white cursor-pointer flex items-center justify-center"
+            aria-label={isExpanded ? 'Riduci schermo' : 'Schermo intero'}
+          >
+            {isExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+          </button>
+          {resolvedMedia && resolvedMedia.kind === 'external_url' && (
+            <a
+              href={resolvedMedia.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[36px] min-w-[36px] p-2 bg-zinc-900 hover:bg-zinc-800 border-0 text-amber-300 flex items-center justify-center"
+              aria-label="Apri video esterno"
             >
-              {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              <span>{isPlaying ? 'Pausa' : 'Play'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={toggleMute}
-              className="min-h-[36px] min-w-[36px] p-2 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 text-white border border-zinc-700 cursor-pointer flex items-center justify-center"
-              aria-label={isMuted ? 'Attiva audio' : 'Disattiva audio'}
-            >
-              {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={toggleFullscreen}
-              className="min-h-[36px] min-w-[36px] p-2 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 text-white border border-zinc-700 cursor-pointer flex items-center justify-center"
-              aria-label={isExpanded ? 'Riduci schermo' : 'Schermo intero'}
-            >
-              {isExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-            </button>
-            {resolvedMedia && resolvedMedia.kind === 'external_url' && (
-              <a
-                href={resolvedMedia.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[36px] min-w-[36px] p-2 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 text-amber-300 border border-zinc-700 flex items-center justify-center"
-                aria-label="Apri video esterno"
-              >
-                <ExternalLink className="w-4 h-4" />
-              </a>
-            )}
-          </div>
+              <ExternalLink className="w-4 h-4" />
+            </a>
+          )}
         </div>
       </div>
     </div>

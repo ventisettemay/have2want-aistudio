@@ -374,7 +374,7 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
                     <span>HAVE2WANT PLUS — Il Motore del Valore Circolare Umano</span>
                   </h3>
                   <p className="text-xs text-slate-300 leading-normal">
-                    <strong>HAVE2WANT PLUS</strong> è la piattaforma territoriale che trasforma il principio <em>"What You Have → What You Want"</em> (Cosa possiedi → Cosa cerchi) in una mappa tridimensionale viva. È uno spazio dove persone, artigiani e piccole attività si incontrano senza intermediari bancari.
+                    <strong>HAVE2WANT PLUS</strong> è un marketplace web accessibile tramite Pi Browser e browser standard, <strong>non affiliato, approvato o gestito da Pi Network o dal Pi Core Team</strong>. Trasforma il principio <em>&ldquo;What You Have &rarr; What You Want&rdquo;</em> in una mappa tridimensionale viva dove persone, artigiani e attività si incontrano con trasparenza, mostrando i dati dei prodotti esterni dentro l&apos;app e aprendo eventuali link di affiliazione o siti esterni solo dopo conferma esplicita dell&apos;utente.
                   </p>
                 </div>
 
@@ -451,7 +451,7 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
                         <span>100% Non-Custodial</span>
                       </div>
                       <p className="text-[11px] text-slate-400">
-                        HAVE2WANT <strong>non è una banca e non trattiene fondi né criptovalute</strong>. Non ha un wallet interno con custodia. Tutte le transazioni in Pi Coin (π) avvengono direttamente dal tuo Pi Wallet personale sul Pi Browser.
+                        HAVE2WANT PLUS utilizza esclusivamente un <strong>wallet non-custodial esterno</strong> senza alcuna custodia di chiavi private, frasi seed né saldi. Tutte le transazioni avvengono direttamente sul wallet esterno dell&apos;utente (Pi Browser / Pi SDK) e gli eventuali file locali <code>object_url</code> restano nel browser dell&apos;utente.
                       </p>
                     </div>
 
@@ -1066,6 +1066,37 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
                       </div>
                     </div>
                   </div>
+                  {/* INFORMATIVA SINTETICA CONTENUTI, PRODOTTI ESTERNI & WALLET */}
+                  <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-2 text-[11px] text-slate-300">
+                    <div className="font-bold text-white text-xs flex items-center justify-between flex-wrap gap-2">
+                      <span>Trasparenza Marketplace, Diritti sui Contenuti &amp; Segnalazioni</span>
+                      <div className="flex items-center gap-3 text-sky-400 font-semibold">
+                        <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline hover:text-sky-300">
+                          Termini di Servizio (/terms)
+                        </a>
+                        <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline hover:text-sky-300">
+                          Informativa Privacy (/privacy)
+                        </a>
+                      </div>
+                    </div>
+                    <ul className="list-disc list-inside space-y-1 text-slate-400 leading-relaxed">
+                      <li>
+                        <strong>Indipendenza:</strong> HAVE2WANT PLUS è un marketplace web accessibile tramite Pi Browser, non affiliato, approvato o gestito da Pi Network o dal Pi Core Team.
+                      </li>
+                      <li>
+                        <strong>Prodotti e link esterni:</strong> i dati dei prodotti esterni vengono mostrati dentro l&apos;app e l&apos;apertura di eventuali link di affiliazione o siti esterni avviene solo dopo conferma esplicita dell&apos;utente.
+                      </li>
+                      <li>
+                        <strong>Diritti e licenza tecnica:</strong> l&apos;utente garantisce di avere i diritti sui contenuti pubblicati, ne resta unico responsabile e concede la sola licenza tecnica non esclusiva per ospitarli e mostrarli nell&apos;app.
+                      </li>
+                      <li>
+                        <strong>Nessun controllo preventivo &amp; segnalazioni:</strong> nessun controllo preventivo sui contenuti caricati; segnalazione e disabilitazione/rimozione su richiesta fondata tramite <a href="mailto:ventisettemay@proton.me" className="text-sky-400 underline">ventisettemay@proton.me</a>.
+                      </li>
+                      <li>
+                        <strong>Wallet non-custodial e file locali:</strong> wallet non-custodial esterno senza custodia di chiavi private né saldi; eventuali file locali <code>object_url</code> restano esclusivamente nella memoria del browser.
+                      </li>
+                    </ul>
+                  </div>
                 </div>
               </div>
             )}
@@ -1074,7 +1105,7 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
 
           {/* Barra di Conferma Finale */}
           <div className="p-4 sm:p-5 bg-slate-900/95 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
               <span className="font-bold text-slate-400">Stato Spunte:</span>
               <span className={`px-2.5 py-1 rounded-full font-mono font-bold text-xs flex items-center gap-1.5 ${
                 canProceed
@@ -1088,6 +1119,15 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
                     : `${[checkDeveloperDisclaimer, checkNoFiat, checkPrivacy, checkAdCommercial, checkP2PHealth].filter(Boolean).length}/5 Clausole`}
                 </span>
               </span>
+              <div className="flex items-center gap-2.5 text-[11px] text-sky-400">
+                <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline hover:text-sky-300">
+                  /terms
+                </a>
+                <span className="text-slate-600">&bull;</span>
+                <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline hover:text-sky-300">
+                  /privacy
+                </a>
+              </div>
             </div>
 
             <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto">

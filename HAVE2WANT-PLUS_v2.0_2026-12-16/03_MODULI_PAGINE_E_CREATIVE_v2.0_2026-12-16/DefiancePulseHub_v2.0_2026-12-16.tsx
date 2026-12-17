@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import {
   Music,
   Video,
@@ -6,20 +6,30 @@ import {
   Pause,
   SkipForward,
   Volume2,
+  VolumeX,
   Plus,
   Upload,
-  Sparkles,
   X,
+  Heart,
+  MessageCircle,
+  Bookmark,
+  Share2,
+  ChevronUp,
+  ChevronDown,
+  Disc3,
+  UserPlus,
+  UserCheck,
+  Send,
+  PanelTop,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { resolveCreatorMediaSource, publishSyncMessage } from '@/lib/freeServicesConfig';
+import { creditPiReward } from '@/lib/communityRewardsService';
 import {
   publishDefiancePostToCloud,
   subscribeToCloudDefiancePosts,
 } from '@/lib/firestoreService';
-import VideoBannerAndPin from './VideoBannerAndPin';
 import DisappearingAdBanner from './DisappearingAdBanner';
-import PageHeader from './PageHeader';
 
 export type CreatorPlacementTarget = 'PIN' | 'BANNER' | 'CREATOR_SPACE';
 
@@ -68,6 +78,43 @@ interface VideoReelItem {
   description: string;
   videoUrl?: string;
   placement?: CreatorPlacementTarget;
+  baseLikes?: number;
+  baseShares?: number;
+}
+
+interface VideoCommentItem {
+  id: string;
+  author: string;
+  text: string;
+  createdAt: number;
+}
+
+const STORAGE_LIKES_KEY = 'h2w_defiance_likes_v1';
+const STORAGE_SAVED_KEY = 'h2w_defiance_saved_v1';
+const STORAGE_FOLLOWS_KEY = 'h2w_defiance_follows_v1';
+const STORAGE_COMMENTS_KEY = 'h2w_defiance_comments_v1';
+const STORAGE_SHARES_KEY = 'h2w_defiance_shares_v1';
+
+function readJsonStorage<T>(key: string, fallback: T): T {
+  try {
+    if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(key);
+      if (raw) return JSON.parse(raw) as T;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return fallback;
+}
+
+function writeJsonStorage(key: string, value: unknown): void {
+  try {
+    if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+      localStorage.setItem(key, JSON.stringify(value));
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 const INITIAL_MUSIC_TRACKS: MusicTrack[] = [
@@ -105,11 +152,13 @@ const INITIAL_VIDEO_REELS: VideoReelItem[] = [
     id: 'vid_1',
     title: 'Artigiani del Legno & Rigenerazione',
     creator: '@bottega_storica',
-    category: 'Video',
+    category: 'Artigianato',
     accentHex: '#00ff66',
     durationSec: 45,
-    description: 'Mini-documentario sul restauro e lo scambio locale.',
+    description: 'Mini-documentario sul restauro e lo scambio locale a Km 0.',
     placement: 'CREATOR_SPACE',
+    baseLikes: 128,
+    baseShares: 19,
   },
   {
     id: 'vid_2',
@@ -118,8 +167,10 @@ const INITIAL_VIDEO_REELS: VideoReelItem[] = [
     category: 'Live Clip',
     accentHex: '#f43f5e',
     durationSec: 60,
-    description: 'Showcase indipendente dal territorio.',
+    description: 'Showcase indipendente dal territorio con synth analogici.',
     placement: 'CREATOR_SPACE',
+    baseLikes: 245,
+    baseShares: 34,
   },
   {
     id: 'vid_3',
@@ -128,8 +179,10 @@ const INITIAL_VIDEO_REELS: VideoReelItem[] = [
     category: 'Showcase',
     accentHex: '#38bdf8',
     durationSec: 38,
-    description: 'Presentazione interattiva di botteghe locali.',
+    description: 'Presentazione interattiva di botteghe locali e pagamenti Pi.',
     placement: 'PIN',
+    baseLikes: 94,
+    baseShares: 12,
   },
 ];
 
@@ -173,11 +226,48 @@ export default function DefiancePulseHub({
   const gainNodeRef = useRef<GainNode | null>(null);
   const oscNodesRef = useRef<OscillatorNode[]>([]);
 
-  // Video state
+  // Full-Page TikTok Video State
   const [localVideos, setLocalVideos] = useState<VideoReelItem[]>(INITIAL_VIDEO_REELS);
   const [activeVideoIdx, setActiveVideoIdx] = useState(0);
-  const [isPlayingVideo, setIsPlayingVideo] = useState(false);
+  const [isPlayingVideo, setIsPlayingVideo] = useState(true);
+  const [isMutedVideo, setIsMutedVideo] = useState(true);
+  const [videoProgressPct, setVideoProgressPct] = useState(0);
+  const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
+  const [heartBurst, setHeartBurst] = useState(false);
+
+  // Interazioni TikTok persistenti (Like, Commenti, Salva, Segui, Condivisioni)
+  const [likedIds, setLikedIds] = useState<Record<string, boolean>>(() =>
+    readJsonStorage(STORAGE_LIKES_KEY, {})
+  );
+  const [savedIds, setSavedIds] = useState<Record<string, boolean>>(() =>
+    readJsonStorage(STORAGE_SAVED_KEY, {})
+  );
+  const [followedCreators, setFollowedCreators] = useState<Record<string, boolean>>(() =>
+    readJsonStorage(STORAGE_FOLLOWS_KEY, {})
+  );
+  const [commentsByVideo, setCommentsByVideo] = useState<Record<string, VideoCommentItem[]>>(() =>
+    readJsonStorage(STORAGE_COMMENTS_KEY, {
+      vid_1: [
+        {
+          id: 'c_init_1',
+          author: '@marco_pi',
+          text: 'Lavoro artigianale autentico, fantastico!',
+          createdAt: Date.now() - 3600000,
+        },
+      ],
+    })
+  );
+  const [shareBonusByVideo, setShareBonusByVideo] = useState<Record<string, number>>(() =>
+    readJsonStorage(STORAGE_SHARES_KEY, {})
+  );
+  const [isCommentsDrawerOpen, setIsCommentsDrawerOpen] = useState(false);
+  const [commentDraft, setCommentDraft] = useState('');
+
   const videoCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const videoElRef = useRef<HTMLVideoElement | null>(null);
+  const touchStartYRef = useRef<number | null>(null);
+  const lastWheelAtRef = useRef<number>(0);
+  const lastTapAtRef = useRef<number>(0);
 
   useEffect(() => {
     setSection(normalizeSection(initialSection));
@@ -316,8 +406,29 @@ export default function DefiancePulseHub({
     return () => clearInterval(timer);
   }, [isPlayingAudio, activeTrackIdx, tracks]);
 
+  const currentTrack = tracks[activeTrackIdx] || tracks[0];
+  const currentVideo = videoReels[activeVideoIdx] || videoReels[0];
+  const resolvedVideoMedia = useMemo(
+    () => (currentVideo?.videoUrl ? resolveCreatorMediaSource(currentVideo.videoUrl) : null),
+    [currentVideo?.videoUrl]
+  );
+
+  // Sync HTML5 video play/pause & mute
+  useEffect(() => {
+    const vid = videoElRef.current;
+    if (!vid || section !== 'VIDEO') return;
+    vid.muted = isMutedVideo;
+    if (isPlayingVideo) {
+      vid.play().catch(() => {});
+    } else {
+      vid.pause();
+    }
+  }, [isPlayingVideo, isMutedVideo, activeVideoIdx, section, resolvedVideoMedia?.url]);
+
+  // Procedural full-page animated canvas when current video has no direct MP4/embed
   useEffect(() => {
     if ((!isOpen && !embedded) || section !== 'VIDEO') return;
+    if (resolvedVideoMedia) return;
     const canvas = videoCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -325,25 +436,31 @@ export default function DefiancePulseHub({
 
     let rafId = 0;
     let phase = 0;
-    const activeReel = videoReels[activeVideoIdx] || videoReels[0];
+    const activeReel = currentVideo;
     if (!activeReel) return;
 
     const drawFrame = () => {
-      if (isPlayingVideo) phase += 0.035;
+      if (isPlayingVideo) {
+        phase += 0.032;
+      }
       const w = canvas.width;
       const h = canvas.height;
-      ctx.fillStyle = '#06080f';
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, '#04060d');
+      grad.addColorStop(0.5, '#0b1020');
+      grad.addColorStop(1, '#020307');
+      ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
 
-      for (let i = 0; i < 16; i++) {
-        const yBase = h * 0.35 + i * 10;
+      for (let i = 0; i < 20; i++) {
+        const yBase = h * 0.28 + i * (h * 0.024);
         ctx.beginPath();
         ctx.strokeStyle = activeReel.accentHex;
-        ctx.globalAlpha = 0.2 + (i % 3) * 0.1;
-        ctx.lineWidth = 2;
-        for (let x = 0; x <= w; x += 14) {
-          const amp = isPlayingVideo ? 18 : 6;
-          const y = yBase + Math.sin(x * 0.018 + phase + i * 0.4) * amp;
+        ctx.globalAlpha = 0.16 + (i % 4) * 0.08;
+        ctx.lineWidth = 2.2;
+        for (let x = 0; x <= w; x += 16) {
+          const amp = isPlayingVideo ? 26 : 8;
+          const y = yBase + Math.sin(x * 0.014 + phase + i * 0.38) * amp;
           if (x === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
@@ -351,30 +468,160 @@ export default function DefiancePulseHub({
       }
       ctx.globalAlpha = 1;
 
-      ctx.fillStyle = 'rgba(0,0,0,0.6)';
-      ctx.fillRect(16, h - 70, w - 32, 54);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 16px sans-serif';
-      ctx.fillText(activeReel.title, 28, h - 44);
-      ctx.fillStyle = activeReel.accentHex;
-      ctx.font = '12px monospace';
-      ctx.fillText(
-        `${activeReel.creator} • ${isPlayingVideo ? 'IN RIPRODUZIONE' : 'PAUSA'}`,
-        28,
-        h - 24
-      );
-
       rafId = requestAnimationFrame(drawFrame);
     };
 
     drawFrame();
     return () => cancelAnimationFrame(rafId);
-  }, [isOpen, embedded, section, isPlayingVideo, activeVideoIdx, videoReels]);
+  }, [isOpen, embedded, section, isPlayingVideo, currentVideo, resolvedVideoMedia]);
+
+  // Simulated progress ticker for canvas reels
+  useEffect(() => {
+    if ((!isOpen && !embedded) || section !== 'VIDEO' || resolvedVideoMedia || !isPlayingVideo) return;
+    const timer = setInterval(() => {
+      setVideoProgressPct((prev) => (prev >= 100 ? 0 : Math.min(100, prev + 2.5)));
+    }, 500);
+    return () => clearInterval(timer);
+  }, [isOpen, embedded, section, resolvedVideoMedia, isPlayingVideo]);
+
+  const goToVideoIndex = useCallback(
+    (delta: number) => {
+      if (videoReels.length === 0) return;
+      setActiveVideoIdx((prev) => (prev + delta + videoReels.length) % videoReels.length);
+      setVideoProgressPct(0);
+      setIsPlayingVideo(true);
+      setIsCommentsDrawerOpen(false);
+      setIsDescriptionExpanded(false);
+    },
+    [videoReels.length]
+  );
+
+  const toggleLikeVideo = useCallback((videoId: string) => {
+    setLikedIds((prev) => {
+      const next = { ...prev, [videoId]: !prev[videoId] };
+      writeJsonStorage(STORAGE_LIKES_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const toggleSaveVideo = useCallback((videoId: string) => {
+    setSavedIds((prev) => {
+      const nextVal = !prev[videoId];
+      const next = { ...prev, [videoId]: nextVal };
+      writeJsonStorage(STORAGE_SAVED_KEY, next);
+      toast.success(nextVal ? 'Video salvato nei preferiti' : 'Video rimosso dai preferiti');
+      return next;
+    });
+  }, []);
+
+  const toggleFollowCreator = useCallback((creatorHandle: string) => {
+    setFollowedCreators((prev) => {
+      const nextVal = !prev[creatorHandle];
+      const next = { ...prev, [creatorHandle]: nextVal };
+      writeJsonStorage(STORAGE_FOLLOWS_KEY, next);
+      toast.success(nextVal ? `Ora segui ${creatorHandle}` : `Hai smesso di seguire ${creatorHandle}`);
+      return next;
+    });
+  }, []);
+
+  const handleShareVideo = async (video: VideoReelItem) => {
+    setShareBonusByVideo((prev) => {
+      const next = { ...prev, [video.id]: (prev[video.id] || 0) + 1 };
+      writeJsonStorage(STORAGE_SHARES_KEY, next);
+      return next;
+    });
+
+    const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({
+          title: `${video.title} · DefiancePulse`,
+          text: `${video.creator}: ${video.description}`,
+          url: shareUrl,
+        });
+      } else if (typeof navigator !== 'undefined' && navigator.clipboard && shareUrl) {
+        await navigator.clipboard.writeText(shareUrl);
+        toast.success('Link DefiancePulse copiato negli appunti');
+      } else {
+        toast.success(`Condivisione "${video.title}" registrata`);
+      }
+    } catch {
+      toast.success(`Condivisione "${video.title}" registrata`);
+    }
+
+    const res = creditPiReward('COMMUNITY_SHARING', `Condivisione video: ${video.title}`);
+    if (res.success) {
+      toast.info(`+${res.piEarned.toFixed(3)} π accreditati per condivisione`);
+    }
+  };
+
+  const handleSubmitComment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentVideo || !commentDraft.trim()) return;
+    const newComment: VideoCommentItem = {
+      id: `cmt_${Date.now()}`,
+      author: '@tu_pioneer',
+      text: commentDraft.trim(),
+      createdAt: Date.now(),
+    };
+    setCommentsByVideo((prev) => {
+      const existing = prev[currentVideo.id] || [];
+      const next = { ...prev, [currentVideo.id]: [newComment, ...existing] };
+      writeJsonStorage(STORAGE_COMMENTS_KEY, next);
+      return next;
+    });
+    setCommentDraft('');
+    toast.success('Commento pubblicato');
+  };
+
+  const handleStageClick = () => {
+    if (!currentVideo) return;
+    const now = Date.now();
+    if (now - lastTapAtRef.current < 280) {
+      if (!likedIds[currentVideo.id]) {
+        toggleLikeVideo(currentVideo.id);
+      }
+      setHeartBurst(true);
+      setTimeout(() => setHeartBurst(false), 650);
+      lastTapAtRef.current = 0;
+      return;
+    }
+    lastTapAtRef.current = now;
+    setIsPlayingVideo((prev) => !prev);
+  };
+
+  const handleStageTouchStart = (e: React.TouchEvent) => {
+    if (isCommentsDrawerOpen || showPublishComposer) return;
+    touchStartYRef.current = e.touches[0]?.clientY ?? null;
+  };
+
+  const handleStageTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartYRef.current === null || isCommentsDrawerOpen || showPublishComposer) return;
+    const endY = e.changedTouches[0]?.clientY ?? touchStartYRef.current;
+    const deltaY = endY - touchStartYRef.current;
+    touchStartYRef.current = null;
+    if (Math.abs(deltaY) > 55) {
+      goToVideoIndex(deltaY < 0 ? 1 : -1);
+    }
+  };
+
+  const handleStageWheel = (e: React.WheelEvent) => {
+    if (isCommentsDrawerOpen || showPublishComposer) return;
+    const now = Date.now();
+    if (now - lastWheelAtRef.current < 450) return;
+    if (Math.abs(e.deltaY) > 35) {
+      lastWheelAtRef.current = now;
+      goToVideoIndex(e.deltaY > 0 ? 1 : -1);
+    }
+  };
+
+  const handleRevealRotaryBar = () => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('h2w:reveal-video-header'));
+    }
+  };
 
   if (!isOpen && !embedded) return null;
-
-  const currentTrack = tracks[activeTrackIdx] || tracks[0];
-  const currentVideo = videoReels[activeVideoIdx] || videoReels[0];
 
   const startTrackPlayback = (track: MusicTrack) => {
     stopAudioEngine();
@@ -451,10 +698,13 @@ export default function DefiancePulseHub({
       description: 'Pubblicato in sezione Video',
       videoUrl: mediaUrl || undefined,
       placement: placementTarget,
+      baseLikes: 1,
+      baseShares: 0,
     };
 
     setLocalVideos((prev) => [newItem, ...prev]);
     setActiveVideoIdx(0);
+    setIsPlayingVideo(true);
 
     await publishDefiancePostToCloud({
       id: postId,
@@ -520,24 +770,84 @@ export default function DefiancePulseHub({
     toast.success(`Brano "${added.title}" aggiunto a Musica`);
   };
 
+  const isLiked = currentVideo ? Boolean(likedIds[currentVideo.id]) : false;
+  const likeCount = (currentVideo?.baseLikes ?? 42) + (isLiked ? 1 : 0);
+  const isSaved = currentVideo ? Boolean(savedIds[currentVideo.id]) : false;
+  const currentComments = currentVideo ? commentsByVideo[currentVideo.id] || [] : [];
+  const shareCount =
+    (currentVideo?.baseShares ?? 7) + (currentVideo ? shareBonusByVideo[currentVideo.id] || 0 : 0);
+  const isCreatorFollowed = currentVideo ? Boolean(followedCreators[currentVideo.creator]) : false;
+
   return (
     <div
       className={
         embedded
-          ? 'w-full h-full flex flex-col bg-zinc-950 text-white overflow-hidden'
-          : 'w-full min-h-screen pt-14 flex flex-col bg-zinc-950 text-white'
+          ? 'relative w-full h-full flex flex-col bg-black text-white overflow-hidden select-none'
+          : 'fixed inset-0 z-50 w-full h-screen flex flex-col bg-black text-white overflow-hidden select-none'
       }
     >
-      {/* Header pulito sotto header app (mai fixed inset-0, mai velo opaco TextTailsBackdrop) */}
-      <div className="flex items-center justify-between pr-4 border-b border-zinc-900">
-        <div className="min-w-0">
-          <PageHeader icon={<Sparkles className="w-4 h-4" />} title="Defiance Pulse" />
-          <div className="px-4 pb-2 text-[10px] font-mono uppercase tracking-widest text-zinc-500">
-            DEFIANCE PULSE HUB
-          </div>
+      <span className="sr-only">DEFIANCE PULSE HUB</span>
+
+      {/* Top overlay controls floating cleanly inside DefiancePulse (Video full-screen friendly) */}
+      <div
+        className={
+          section === 'VIDEO'
+            ? 'absolute top-2 left-0 right-0 z-20 px-3 sm:px-5 pt-1 pb-3 bg-gradient-to-b from-black/75 via-black/30 to-transparent flex items-center justify-between gap-2 pointer-events-none'
+            : 'relative z-20 px-4 pt-16 pb-2 bg-zinc-950 flex items-center justify-between gap-2 shrink-0'
+        }
+      >
+        <div className="flex items-center gap-4 pointer-events-auto">
+          <button
+            type="button"
+            onClick={handleRevealRotaryBar}
+            className="bg-transparent border-0 p-0 text-zinc-200 hover:text-[#00ff66] flex items-center gap-1 text-[11px] font-bold cursor-pointer"
+            title="Mostra barra rotante pagine"
+          >
+            <PanelTop className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Pagine</span>
+          </button>
+
+          <button
+            type="button"
+            id="btn-pulse-tab-video"
+            onClick={() => setSection('VIDEO')}
+            className={`bg-transparent border-0 p-0 pb-0.5 text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors border-b-2 ${
+              section === 'VIDEO'
+                ? 'text-rose-400 border-rose-400'
+                : 'text-zinc-300 hover:text-white border-transparent'
+            }`}
+          >
+            <Video className="w-3.5 h-3.5" />
+            <span>Video ({videoReels.length})</span>
+          </button>
+
+          <button
+            type="button"
+            id="btn-pulse-tab-musica"
+            onClick={() => setSection('MUSICA')}
+            className={`bg-transparent border-0 p-0 pb-0.5 text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors border-b-2 ${
+              section === 'MUSICA'
+                ? 'text-rose-400 border-rose-400'
+                : 'text-zinc-300 hover:text-white border-transparent'
+            }`}
+          >
+            <Music className="w-3.5 h-3.5" />
+            <span>Musica ({tracks.length})</span>
+          </button>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-3 shrink-0 pointer-events-auto">
+          {section === 'VIDEO' && (
+            <button
+              type="button"
+              onClick={() => setShowPublishComposer((prev) => !prev)}
+              className="bg-transparent border-0 p-0 text-zinc-200 hover:text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-rose-400" />
+              <span className="hidden xs:inline">{showPublishComposer ? 'Chiudi' : 'Carica'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             aria-label="Crea Video Defiance"
@@ -550,7 +860,7 @@ export default function DefiancePulseHub({
                 setShowPublishComposer((prev) => !prev);
               }
             }}
-            className="px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer bg-rose-500 hover:bg-rose-400 text-white"
+            className="bg-transparent border-0 p-0 text-xs font-black flex items-center gap-1 cursor-pointer text-rose-400 hover:text-white"
           >
             <Video className="w-3.5 h-3.5" />
             <span>Creator Studio</span>
@@ -565,7 +875,7 @@ export default function DefiancePulseHub({
                 onClose();
               }}
               aria-label="Chiudi Defiance Pulse"
-              className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+              className="p-1 bg-transparent border-0 text-zinc-300 hover:text-white cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -573,73 +883,370 @@ export default function DefiancePulseHub({
         </div>
       </div>
 
-      {/* Solo 2 sezioni distinte nella stessa pagina: Video e Musica */}
-      <div className="px-4 py-2.5 border-b border-zinc-900 bg-zinc-950 flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            id="btn-pulse-tab-video"
-            onClick={() => setSection('VIDEO')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors ${
-              section === 'VIDEO'
-                ? 'bg-rose-500 text-white'
-                : 'bg-zinc-900 text-zinc-300 hover:text-white'
-            }`}
+      {/* ====================================================================
+          SEZIONE 1: VIDEO A INTERA PAGINA (TIKTOK-STYLE)
+         ==================================================================== */}
+      {section === 'VIDEO' && currentVideo && (
+        <div
+          className="relative flex-1 w-full h-full bg-black overflow-hidden"
+          onTouchStart={handleStageTouchStart}
+          onTouchEnd={handleStageTouchEnd}
+          onWheel={handleStageWheel}
+        >
+          {/* Video a tutto schermo (HTML5 / Embed / Canvas Full-Bleed) */}
+          <div
+            onClick={handleStageClick}
+            className="absolute inset-0 w-full h-full cursor-pointer bg-black flex items-center justify-center"
           >
-            <Video className="w-3.5 h-3.5" />
-            <span>Video ({videoReels.length})</span>
-          </button>
+            {resolvedVideoMedia && resolvedVideoMedia.isEmbed ? (
+              <iframe
+                src={resolvedVideoMedia.url}
+                title={currentVideo.title}
+                className="w-full h-full border-0"
+                allowFullScreen
+              />
+            ) : resolvedVideoMedia ? (
+              <video
+                ref={videoElRef}
+                src={resolvedVideoMedia.url}
+                muted={isMutedVideo}
+                playsInline
+                autoPlay
+                loop
+                className="w-full h-full object-cover"
+                onTimeUpdate={(e) => {
+                  const v = e.currentTarget;
+                  if (v.duration > 0) {
+                    setVideoProgressPct((v.currentTime / v.duration) * 100);
+                  }
+                }}
+                onPlay={() => setIsPlayingVideo(true)}
+                onPause={() => setIsPlayingVideo(false)}
+              />
+            ) : (
+              <canvas
+                ref={videoCanvasRef}
+                width={900}
+                height={1400}
+                className="w-full h-full object-cover block"
+              />
+            )}
 
-          <button
-            type="button"
-            id="btn-pulse-tab-musica"
-            onClick={() => setSection('MUSICA')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors ${
-              section === 'MUSICA'
-                ? 'bg-rose-500 text-white'
-                : 'bg-zinc-900 text-zinc-300 hover:text-white'
-            }`}
-          >
-            <Music className="w-3.5 h-3.5" />
-            <span>Musica ({tracks.length})</span>
-          </button>
-        </div>
+            {/* Gradiente leggibilità inferiore */}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-56 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
 
-        {section === 'VIDEO' && (
-          <button
-            type="button"
-            onClick={() => setShowPublishComposer((prev) => !prev)}
-            className="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5 text-rose-400" />
-            <span>{showPublishComposer ? 'Chiudi' : 'Carica Video'}</span>
-          </button>
-        )}
-      </div>
+            {/* Indicatore centrale Play / Pausa / Cuore */}
+            {!isPlayingVideo && !resolvedVideoMedia?.isEmbed && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <div className="w-16 h-16 rounded-full bg-black/55 backdrop-blur-sm flex items-center justify-center text-white">
+                  <Play className="w-8 h-8 fill-white ml-1" />
+                </div>
+              </div>
+            )}
 
-      {/* Corpo */}
-      <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
-        {section === 'VIDEO' && (
-          <div className="space-y-4">
-            {/* Composer inline opzionale (senza feed misti) */}
-            {showPublishComposer && (
-              <form
-                onSubmit={handlePublishVideo}
-                className="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800 space-y-3"
+            {heartBurst && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center animate-ping">
+                <Heart className="w-20 h-20 text-rose-500 fill-rose-500" />
+              </div>
+            )}
+          </div>
+
+          {/* Banner "Entra & Esci" dentro al video (anche quando nessun banner sponsor è definito) */}
+          <div className="absolute left-3 bottom-32 sm:bottom-28 z-20 w-[250px] sm:w-[320px] max-w-[72vw] pointer-events-auto">
+            <DisappearingAdBanner
+              disappearAfterMs={8000}
+              reappearAfterMs={7000}
+              placement="defiance_video"
+              sizeMode="auto"
+            />
+          </div>
+
+          {/* Rail Azioni TikTok a destra dentro al video */}
+          <div className="absolute right-2.5 sm:right-4 bottom-20 z-20 flex flex-col items-center gap-4 text-white">
+            {/* Avatar + Segui Creator */}
+            <div className="relative flex flex-col items-center">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleFollowCreator(currentVideo.creator);
+                }}
+                aria-label={`Segui ${currentVideo.creator}`}
+                className="w-11 h-11 rounded-full bg-zinc-900/90 flex items-center justify-center font-black text-xs text-white border-2 border-white cursor-pointer"
               >
+                {currentVideo.creator.replace('@', '').slice(0, 2).toUpperCase()}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleFollowCreator(currentVideo.creator);
+                }}
+                className={`-mt-2.5 w-5 h-5 rounded-full flex items-center justify-center text-white cursor-pointer ${
+                  isCreatorFollowed ? 'bg-[#00ff66] text-black' : 'bg-rose-500'
+                }`}
+                aria-label={isCreatorFollowed ? 'Creator seguito' : 'Segui creator'}
+              >
+                {isCreatorFollowed ? <UserCheck className="w-3 h-3" /> : <UserPlus className="w-3 h-3" />}
+              </button>
+            </div>
+
+            {/* Like */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleLikeVideo(currentVideo.id);
+              }}
+              aria-label="Metti mi piace"
+              className="flex flex-col items-center gap-0.5 bg-transparent border-0 p-0 cursor-pointer"
+            >
+              <Heart
+                className={`w-7 h-7 drop-shadow transition-transform active:scale-125 ${
+                  isLiked ? 'text-rose-500 fill-rose-500' : 'text-white'
+                }`}
+              />
+              <span className="text-[11px] font-bold drop-shadow">{likeCount}</span>
+            </button>
+
+            {/* Commenti */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsCommentsDrawerOpen((prev) => !prev);
+              }}
+              aria-label="Apri commenti"
+              className="flex flex-col items-center gap-0.5 bg-transparent border-0 p-0 cursor-pointer"
+            >
+              <MessageCircle className="w-7 h-7 text-white drop-shadow" />
+              <span className="text-[11px] font-bold drop-shadow">{currentComments.length}</span>
+            </button>
+
+            {/* Salva */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleSaveVideo(currentVideo.id);
+              }}
+              aria-label="Salva video"
+              className="flex flex-col items-center gap-0.5 bg-transparent border-0 p-0 cursor-pointer"
+            >
+              <Bookmark
+                className={`w-7 h-7 drop-shadow ${
+                  isSaved ? 'text-amber-400 fill-amber-400' : 'text-white'
+                }`}
+              />
+              <span className="text-[11px] font-bold drop-shadow">{isSaved ? 'Salvato' : 'Salva'}</span>
+            </button>
+
+            {/* Condividi */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleShareVideo(currentVideo);
+              }}
+              aria-label="Condividi video"
+              className="flex flex-col items-center gap-0.5 bg-transparent border-0 p-0 cursor-pointer"
+            >
+              <Share2 className="w-7 h-7 text-white drop-shadow" />
+              <span className="text-[11px] font-bold drop-shadow">{shareCount}</span>
+            </button>
+
+            {/* Mute / Audio Video */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsMutedVideo((prev) => !prev);
+              }}
+              aria-label={isMutedVideo ? 'Attiva audio video' : 'Disattiva audio video'}
+              className="flex flex-col items-center gap-0.5 bg-transparent border-0 p-0 cursor-pointer text-white"
+            >
+              {isMutedVideo ? <VolumeX className="w-6 h-6" /> : <Volume2 className="w-6 h-6 text-[#00ff66]" />}
+            </button>
+
+            {/* Disco Musica */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSection('MUSICA');
+              }}
+              aria-label="Apri musica DefiancePulse"
+              className="w-9 h-9 rounded-full bg-zinc-900/90 flex items-center justify-center text-rose-400 cursor-pointer animate-spin"
+              style={{ animationDuration: '6s' }}
+              title="Audio & Musica DefiancePulse"
+            >
+              <Disc3 className="w-5 h-5" />
+            </button>
+
+            {/* Scorrimento rapido Su / Giù */}
+            {videoReels.length > 1 && (
+              <div className="flex flex-col items-center gap-1 pt-1">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    goToVideoIndex(-1);
+                  }}
+                  aria-label="Video precedente"
+                  className="p-1 bg-black/50 hover:bg-black/80 text-white rounded-full cursor-pointer border-0"
+                >
+                  <ChevronUp className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    goToVideoIndex(1);
+                  }}
+                  aria-label="Video successivo"
+                  className="p-1 bg-black/50 hover:bg-black/80 text-white rounded-full cursor-pointer border-0"
+                >
+                  <ChevronDown className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Info in basso a sinistra dentro al video (stile TikTok) */}
+          <div className="absolute left-3 sm:left-5 right-20 bottom-4 z-20 space-y-1.5 text-white">
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => toggleFollowCreator(currentVideo.creator)}
+                className="bg-transparent border-0 p-0 text-sm font-black text-white hover:text-[#00ff66] cursor-pointer drop-shadow"
+              >
+                {currentVideo.creator}
+              </button>
+              <span className="text-[11px] font-bold text-rose-300">· {currentVideo.category}</span>
+              <span className="text-[10px] font-mono text-zinc-300">
+                ({activeVideoIdx + 1}/{videoReels.length})
+              </span>
+            </div>
+
+            <div className="text-sm sm:text-base font-black leading-snug drop-shadow">
+              {currentVideo.title}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsDescriptionExpanded((prev) => !prev)}
+              className={`text-left bg-transparent border-0 p-0 text-xs text-zinc-200 leading-relaxed cursor-pointer drop-shadow ${
+                isDescriptionExpanded ? '' : 'line-clamp-2'
+              }`}
+            >
+              {currentVideo.description}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSection('MUSICA')}
+              className="flex items-center gap-1.5 bg-transparent border-0 p-0 text-[11px] font-semibold text-zinc-200 hover:text-rose-300 cursor-pointer"
+            >
+              <Music className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <span className="truncate">
+                Audio originale · {currentVideo.creator} · Tocca per Musica
+              </span>
+            </button>
+          </div>
+
+          {/* Barra avanzamento video sul fondo */}
+          <div className="absolute inset-x-0 bottom-0 h-1 bg-white/15 z-20">
+            <div
+              className="h-full bg-rose-500 transition-all duration-200"
+              style={{ width: `${Math.min(100, Math.max(0, videoProgressPct))}%` }}
+            />
+          </div>
+
+          {/* Drawer Commenti dentro al video */}
+          {isCommentsDrawerOpen && (
+            <div
+              className="absolute inset-x-0 bottom-0 z-30 max-h-[62%] bg-zinc-950/95 backdrop-blur-md p-4 flex flex-col gap-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black text-white">
+                  Commenti ({currentComments.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsCommentsDrawerOpen(false)}
+                  className="p-1 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
+                  aria-label="Chiudi commenti"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
+                {currentComments.length === 0 ? (
+                  <p className="text-xs text-zinc-400">
+                    Nessun commento ancora. Scrivi il primo commento qui sotto.
+                  </p>
+                ) : (
+                  currentComments.map((c) => (
+                    <div key={c.id} className="text-xs space-y-0.5">
+                      <span className="font-black text-rose-300">{c.author}</span>
+                      <p className="text-zinc-200 break-words">{c.text}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <form onSubmit={handleSubmitComment} className="flex items-center gap-2 pt-1">
+                <input
+                  type="text"
+                  value={commentDraft}
+                  onChange={(e) => setCommentDraft(e.target.value)}
+                  placeholder="Aggiungi un commento..."
+                  className="flex-1 px-3 py-2 bg-zinc-900 border-0 text-xs text-white focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="px-3 py-2 bg-rose-500 hover:bg-rose-400 border-0 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Invia</span>
+                </button>
+              </form>
+            </div>
+          )}
+
+          {/* Composer Pubblica Video sovrapposto quando richiesto */}
+          {showPublishComposer && (
+            <div
+              className="absolute inset-x-3 top-14 z-30 max-w-2xl mx-auto bg-zinc-950/95 backdrop-blur-md p-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <form onSubmit={handlePublishVideo} className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-white">Carica Video su DefiancePulse</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowPublishComposer(false)}
+                    className="p-1 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"
                     value={newVideoTitle}
                     onChange={(e) => setNewVideoTitle(e.target.value)}
                     placeholder="Titolo video..."
-                    className="flex-1 px-3 py-2 rounded-xl bg-black border border-zinc-800 text-xs text-white focus:border-rose-400 focus:outline-none"
+                    className="flex-1 px-3 py-2 bg-zinc-900 border-0 text-xs text-white focus:outline-none"
                     required
                   />
                   <select
                     value={placementTarget}
                     onChange={(e) => setPlacementTarget(e.target.value as CreatorPlacementTarget)}
-                    className="px-3 py-2 rounded-xl bg-black border border-zinc-800 text-xs text-white"
+                    className="px-3 py-2 bg-zinc-900 border-0 text-xs text-white"
                   >
                     <option value="CREATOR_SPACE">Spazio Video</option>
                     <option value="PIN">Pin Mappa</option>
@@ -648,7 +1255,7 @@ export default function DefiancePulseHub({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-black border border-zinc-800 text-xs text-zinc-300 cursor-pointer hover:border-rose-400">
+                  <label className="flex items-center gap-2 px-3 py-2 bg-zinc-900 text-xs text-zinc-300 cursor-pointer">
                     <Upload className="w-4 h-4 text-rose-400 shrink-0" />
                     <span className="truncate">
                       {localMediaFile ? localMediaFile.name : 'Scegli file video dal dispositivo'}
@@ -664,208 +1271,146 @@ export default function DefiancePulseHub({
                     type="url"
                     value={remoteMediaUrl}
                     onChange={(e) => setRemoteMediaUrl(e.target.value)}
-                    placeholder="Oppure link video diretto (es. .mp4 / archive.org)"
-                    className="px-3 py-2 rounded-xl bg-black border border-zinc-800 text-xs text-white focus:border-rose-400 focus:outline-none"
+                    placeholder="Oppure link video diretto (.mp4 / archive.org)"
+                    className="px-3 py-2 bg-zinc-900 border-0 text-xs text-white focus:outline-none"
                   />
                 </div>
 
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black cursor-pointer"
+                    className="px-4 py-2 bg-rose-500 hover:bg-rose-400 border-0 text-white text-xs font-black cursor-pointer"
                   >
                     Pubblica Video
                   </button>
                 </div>
               </form>
-            )}
+            </div>
+          )}
+        </div>
+      )}
 
-            {/* Player Video principale */}
-            {currentVideo && (
-              currentVideo.videoUrl ? (
-                <VideoBannerAndPin
-                  mode={currentVideo.placement === 'PIN' ? 'PIN' : 'BANNER'}
-                  adId={currentVideo.id}
-                  title={currentVideo.title}
-                  subtitle={`${currentVideo.creator} · ${currentVideo.description}`}
-                  videoUrl={currentVideo.videoUrl}
-                  badgeText={currentVideo.category}
+      {/* ====================================================================
+          SEZIONE 2: MUSICA
+         ==================================================================== */}
+      {section === 'MUSICA' && currentTrack && (
+        <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1 bg-zinc-950">
+          <DisappearingAdBanner disappearAfterMs={9000} placement="defiance_music" />
+
+          {/* Player Audio Web Audio API */}
+          <div className="p-4 bg-zinc-900/60 border-0 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-[10px] font-mono uppercase text-rose-400">{currentTrack.genre}</div>
+                <h3 className="text-base font-black text-white">{currentTrack.title}</h3>
+                <p className="text-xs text-zinc-400">{currentTrack.artist}</p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleToggleAudio}
+                  className="px-4 py-2 bg-rose-500 hover:bg-rose-400 border-0 text-white font-black text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  {isPlayingAudio ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                  <span>{isPlayingAudio ? 'Pausa' : 'Ascolta'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNextTrack}
+                  className="p-2 bg-zinc-900 hover:bg-zinc-800 border-0 text-zinc-200 cursor-pointer"
+                  title="Brano successivo"
+                >
+                  <SkipForward className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 text-xs font-mono text-zinc-400">
+              <span>
+                {Math.floor(audioProgressSec / 60)}:{(audioProgressSec % 60).toString().padStart(2, '0')}
+              </span>
+              <div className="flex-1 h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+                <div
+                  className="h-full bg-rose-500 transition-all"
+                  style={{
+                    width: `${Math.min(100, (audioProgressSec / Math.max(1, currentTrack.durationSec)) * 100)}%`,
+                  }}
                 />
-              ) : (
-                <div className="rounded-2xl overflow-hidden border border-zinc-800 bg-black">
-                  <canvas
-                    ref={videoCanvasRef}
-                    width={680}
-                    height={240}
-                    className="w-full h-52 object-cover block"
-                  />
-                  <div className="p-3 bg-zinc-900/80 border-t border-zinc-800 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-xs font-black text-white truncate">{currentVideo.title}</div>
-                      <div className="text-[11px] text-zinc-400 truncate">{currentVideo.creator}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsPlayingVideo((prev) => !prev)}
-                      className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0"
-                    >
-                      {isPlayingVideo ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                      <span>{isPlayingVideo ? 'Pausa' : 'Riproduci'}</span>
-                    </button>
-                  </div>
-                </div>
-              )
-            )}
-
-            {/* Solo banner a scomparsa/temporizzati (nessun banner fisso sopra il video) */}
-            <DisappearingAdBanner disappearAfterMs={9000} placement="defiance_video" />
-
-            {/* Elenco Video */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {videoReels.map((v, idx) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveVideoIdx(idx);
-                    setIsPlayingVideo(true);
-                  }}
-                  className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
-                    idx === activeVideoIdx
-                      ? 'bg-rose-950/40 border-rose-400/60'
-                      : 'bg-zinc-900/60 border-zinc-800 hover:bg-zinc-900'
-                  }`}
-                >
-                  <div className="text-[10px] font-bold" style={{ color: v.accentHex }}>
-                    {v.category}
-                  </div>
-                  <div className="text-xs font-black text-white mt-0.5 line-clamp-1">{v.title}</div>
-                  <div className="text-[10px] text-zinc-400 mt-1">
-                    {v.creator} · {v.durationSec}s
-                  </div>
-                </button>
-              ))}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Volume2 className="w-3.5 h-3.5 text-rose-300" />
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={volume}
+                  onChange={(e) => setVolume(Number(e.target.value))}
+                  className="w-16 accent-rose-500"
+                />
+              </div>
             </div>
           </div>
-        )}
 
-        {section === 'MUSICA' && currentTrack && (
-          <div className="space-y-4">
-            {/* Player Audio Web Audio API */}
-            <div className="p-4 rounded-2xl bg-gradient-to-br from-zinc-900 to-rose-950/30 border border-rose-500/40 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="text-[10px] font-mono uppercase text-rose-400">{currentTrack.genre}</div>
-                  <h3 className="text-base font-black text-white">{currentTrack.title}</h3>
-                  <p className="text-xs text-zinc-400">{currentTrack.artist}</p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleToggleAudio}
-                    className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-black text-xs flex items-center gap-1.5 cursor-pointer"
-                  >
-                    {isPlayingAudio ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                    <span>{isPlayingAudio ? 'Pausa' : 'Ascolta'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleNextTrack}
-                    className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 cursor-pointer"
-                    title="Brano successivo"
-                  >
-                    <SkipForward className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3 text-xs font-mono text-zinc-400">
-                <span>
-                  {Math.floor(audioProgressSec / 60)}:{(audioProgressSec % 60).toString().padStart(2, '0')}
-                </span>
-                <div className="flex-1 h-1.5 rounded-full bg-zinc-800 overflow-hidden">
-                  <div
-                    className="h-full bg-rose-500 transition-all"
-                    style={{
-                      width: `${Math.min(100, (audioProgressSec / Math.max(1, currentTrack.durationSec)) * 100)}%`,
-                    }}
-                  />
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <Volume2 className="w-3.5 h-3.5 text-rose-300" />
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={volume}
-                    onChange={(e) => setVolume(Number(e.target.value))}
-                    className="w-16 accent-rose-500"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Inserisci brano nella sezione Musica */}
-            <form
-              onSubmit={handleAddTrack}
-              className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 flex flex-col sm:flex-row gap-2"
+          {/* Inserisci brano nella sezione Musica */}
+          <form
+            onSubmit={handleAddTrack}
+            className="p-3.5 bg-zinc-900/50 border-0 flex flex-col sm:flex-row gap-2"
+          >
+            <input
+              type="text"
+              value={newTrackTitle}
+              onChange={(e) => setNewTrackTitle(e.target.value)}
+              placeholder="Titolo brano..."
+              className="flex-1 px-3 py-2 bg-black border-0 text-xs text-white focus:outline-none"
+              required
+            />
+            <input
+              type="text"
+              value={newTrackArtist}
+              onChange={(e) => setNewTrackArtist(e.target.value)}
+              placeholder="Artista"
+              className="sm:w-44 px-3 py-2 bg-black border-0 text-xs text-white focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="px-3.5 py-2 bg-[#00ff66] border-0 text-black text-xs font-black cursor-pointer"
             >
-              <input
-                type="text"
-                value={newTrackTitle}
-                onChange={(e) => setNewTrackTitle(e.target.value)}
-                placeholder="Titolo brano..."
-                className="flex-1 px-3 py-2 rounded-xl bg-black border border-zinc-800 text-xs text-white"
-                required
-              />
-              <input
-                type="text"
-                value={newTrackArtist}
-                onChange={(e) => setNewTrackArtist(e.target.value)}
-                placeholder="Artista"
-                className="sm:w-44 px-3 py-2 rounded-xl bg-black border border-zinc-800 text-xs text-white"
-              />
-              <button
-                type="submit"
-                className="px-3.5 py-2 rounded-xl bg-[#00ff66] text-black text-xs font-black cursor-pointer"
-              >
-                + Aggiungi Brano
-              </button>
-            </form>
+              + Aggiungi Brano
+            </button>
+          </form>
 
-            {/* Lista Brani Musica */}
-            <div className="space-y-2">
-              {tracks.map((t, idx) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTrackIdx(idx);
-                    startTrackPlayback(t);
-                  }}
-                  className={`w-full p-3 rounded-xl border text-left flex items-center justify-between cursor-pointer transition-colors ${
-                    idx === activeTrackIdx
-                      ? 'bg-rose-950/40 border-rose-400/60'
-                      : 'bg-zinc-900/50 border-zinc-800 hover:bg-zinc-900'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-black text-white truncate">{t.title}</div>
-                    <div className="text-[10px] text-zinc-400 truncate">
-                      {t.artist} • {t.genre}
-                    </div>
+          {/* Lista Brani Musica */}
+          <div className="space-y-2">
+            {tracks.map((t, idx) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setActiveTrackIdx(idx);
+                  startTrackPlayback(t);
+                }}
+                className={`w-full p-3 border-0 text-left flex items-center justify-between cursor-pointer transition-colors ${
+                  idx === activeTrackIdx
+                    ? 'bg-rose-950/40'
+                    : 'bg-zinc-900/45 hover:bg-zinc-900'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-white truncate">{t.title}</div>
+                  <div className="text-[10px] text-zinc-400 truncate">
+                    {t.artist} • {t.genre}
                   </div>
-                  <span className="text-[11px] font-mono text-rose-300 shrink-0 ml-2">
-                    {idx === activeTrackIdx && isPlayingAudio ? '▶ Attivo' : 'Ascolta'}
-                  </span>
-                </button>
-              ))}
-            </div>
+                </div>
+                <span className="text-[11px] font-mono text-rose-300 shrink-0 ml-2">
+                  {idx === activeTrackIdx && isPlayingAudio ? '▶ Attivo' : 'Ascolta'}
+                </span>
+              </button>
+            ))}
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

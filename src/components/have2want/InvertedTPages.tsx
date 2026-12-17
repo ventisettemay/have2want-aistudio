@@ -6,11 +6,10 @@ import React, { useState, useRef } from 'react';
 import {
   Megaphone,
   Palette,
-  Sparkles,
   Video,
-  Globe,
   ExternalLink,
   ArrowLeft,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import BusinessSponsorModal from './BusinessSponsorModal';
@@ -18,7 +17,8 @@ import CreativeStudio from './CreativeStudio';
 import DefiancePulseHub from './DefiancePulseHub';
 import VideoCreator from './VideoCreator';
 import MeteoMapView from './MeteoMapView';
-import PageHeader from './PageHeader';
+import DisappearingAdBanner from './DisappearingAdBanner';
+import { TerritorialAdBanner } from './TerritorialAdBanner';
 import { ExternalListings } from './ExternalListings';
 import { getMarketplaces } from '@/lib/externalMarketplaces';
 import { WORLD_COUNTRIES } from '@/lib/worldAtlas';
@@ -57,46 +57,57 @@ export function PubblicitaPage({
 
   return (
     <div className="w-full h-full flex flex-col bg-zinc-950 text-white overflow-hidden">
-      <div className="flex items-center justify-between pr-4 border-b border-zinc-900 shrink-0">
-        <PageHeader icon={<Megaphone className="w-4 h-4" />} title="Pubblicità" />
-        {selectedFlow !== 'HOME' && (
+      {selectedFlow !== 'HOME' && (
+        <div className="flex items-center justify-end px-4 py-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setSelectedFlow('HOME')}
-            className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-xs font-bold text-zinc-300 flex items-center gap-1 cursor-pointer"
+            className="bg-transparent border-0 p-0 text-xs font-bold text-zinc-300 hover:text-[#00ff66] flex items-center gap-1 cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Indietro</span>
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className="flex-1 min-h-0 overflow-hidden relative">
         {selectedFlow === 'HOME' && (
-          <div className="w-full h-full flex items-center justify-center p-6 bg-zinc-950">
-            <div className="w-full max-w-md grid grid-cols-1 gap-3">
+          <div className="w-full h-full overflow-y-auto flex flex-col items-center justify-center p-5 bg-zinc-950 space-y-5">
+            <div className="w-full max-w-2xl">
+              <TerritorialAdBanner />
+            </div>
+            <div className="w-full max-w-2xl">
+              <DisappearingAdBanner placement="pubblicita_page" />
+            </div>
+            <div className="w-full max-w-md grid grid-cols-1 gap-4">
               <button
                 type="button"
                 id="btn-pubblicita-tab-studio"
                 onClick={() => setSelectedFlow('STUDIO')}
-                className="p-5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-[#00ff66] text-left flex items-center gap-4 cursor-pointer transition-all"
+                className="p-4 bg-zinc-900/70 hover:bg-zinc-900 border-0 text-left flex items-center gap-4 cursor-pointer transition-all"
               >
-                <div className="w-11 h-11 rounded-2xl bg-[#00ff66]/15 text-[#00ff66] flex items-center justify-center shrink-0">
+                <div className="w-11 h-11 rounded-full bg-[#00ff66]/15 text-[#00ff66] flex items-center justify-center shrink-0">
                   <Palette className="w-5 h-5" />
                 </div>
-                <span className="text-sm font-black text-white">Crea creatività</span>
+                <div>
+                  <span className="text-sm font-black text-white block">Crea creatività</span>
+                  <span className="text-xs text-zinc-400">Prepara locandine e grafiche per campagne</span>
+                </div>
               </button>
 
               <button
                 type="button"
                 id="btn-pubblicita-tab-sponsor"
                 onClick={() => setSelectedFlow('SPONSOR')}
-                className="p-5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-[#00ff66] text-left flex items-center gap-4 cursor-pointer transition-all"
+                className="p-4 bg-zinc-900/70 hover:bg-zinc-900 border-0 text-left flex items-center gap-4 cursor-pointer transition-all"
               >
-                <div className="w-11 h-11 rounded-2xl bg-amber-400/15 text-amber-300 flex items-center justify-center shrink-0">
+                <div className="w-11 h-11 rounded-full bg-amber-400/15 text-amber-300 flex items-center justify-center shrink-0">
                   <Megaphone className="w-5 h-5" />
                 </div>
-                <span className="text-sm font-black text-white">Promuovi attività</span>
+                <div>
+                  <span className="text-sm font-black text-white block">Promuovi attività</span>
+                  <span className="text-xs text-zinc-400">Banner a comparsa, scomparsa e spazi fissi</span>
+                </div>
               </button>
             </div>
           </div>
@@ -147,7 +158,7 @@ export function PubblicitaPage({
 }
 
 /* ============================================================================
-   PAGINA 3: DEFIANCE (Defiance Pulse Hub + Video Creator AI)
+   PAGINA 3: DEFIANCEPULSE (DefiancePulse Hub + Video Creator AI)
    ============================================================================ */
 export function DefiancePage({
   currentCountryCode = 'GLOBAL',
@@ -171,36 +182,25 @@ export function DefiancePage({
   }, [initialSubTab]);
 
   return (
-    <div className="w-full h-full flex flex-col bg-zinc-950 text-white overflow-hidden">
-      <div className="shrink-0 px-4 py-2 bg-zinc-950 border-b border-zinc-900 flex items-center justify-between gap-2">
-        <PageHeader icon={<Sparkles className="w-4 h-4" />} title="Defiance" className="p-0" />
-
-        <div className="flex items-center gap-1.5">
+    <div className="w-full h-full flex flex-col bg-black text-white overflow-hidden">
+      {subTab === 'VIDEO_CREATOR' && (
+        <div className="shrink-0 px-4 pt-16 pb-2 bg-zinc-950 flex items-center justify-between gap-4">
           <button
             type="button"
             id="btn-defiance-tab-hub"
             onClick={() => setSubTab('HUB')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer ${
-              subTab === 'HUB' ? 'bg-rose-500 text-white' : 'bg-zinc-900 text-zinc-300'
-            }`}
+            className="bg-transparent border-0 p-0 text-xs font-black text-zinc-300 hover:text-rose-400 flex items-center gap-1 cursor-pointer"
           >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Pulse</span>
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Torna a DefiancePulse Video</span>
           </button>
 
-          <button
-            type="button"
-            id="btn-defiance-tab-video"
-            onClick={() => setSubTab('VIDEO_CREATOR')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer ${
-              subTab === 'VIDEO_CREATOR' ? 'bg-rose-500 text-white' : 'bg-zinc-900 text-zinc-300'
-            }`}
-          >
+          <span className="text-xs font-black text-rose-400 flex items-center gap-1">
             <Video className="w-3.5 h-3.5" />
             <span>Video AI</span>
-          </button>
+          </span>
         </div>
-      </div>
+      )}
 
       <div className="flex-1 min-h-0 overflow-hidden relative">
         {subTab === 'HUB' ? (
@@ -249,8 +249,17 @@ export function DefiancePage({
   );
 }
 
+const EXTERNAL_QUICK_PHOTOS = [
+  'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?w=600&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1472851294608-062f824d29cc?w=600&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=600&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1563013544-824ae1b704d3?w=600&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1586880244406-556ebe35f282?w=600&auto=format&fit=crop&q=80',
+];
+
 /* ============================================================================
-   PAGINA 7: MARKET ESTERNI
+   PAGINA 7: MARKET ESTERNI (Layout fotografico senza cornici + testo sotto foto)
    ============================================================================ */
 export function MarketEsterniPage({
   externalSearchQuery,
@@ -263,13 +272,17 @@ export function MarketEsterniPage({
   externalCountryCode: string;
   onChangeCountryCode: (code: string) => void;
 }) {
+  const [pendingExternalTarget, setPendingExternalTarget] = useState<{
+    url: string;
+    storeName: string;
+  } | null>(null);
   const activeCountryKey = (externalCountryCode || 'GLOBAL').toUpperCase();
   const quickMarketplaces = getMarketplaces(activeCountryKey);
 
   return (
     <div className="w-full h-full overflow-y-auto bg-zinc-950 text-white p-4 sm:p-6">
-      <div className="max-w-4xl mx-auto space-y-4 pb-16">
-        <PageHeader icon={<Globe className="w-4 h-4" />} title="Market Esterni" className="px-0" />
+      <div className="max-w-4xl mx-auto space-y-5 pb-16">
+        <DisappearingAdBanner placement="market_esterni" />
 
         <div className="flex flex-col sm:flex-row gap-2">
           <input
@@ -277,12 +290,12 @@ export function MarketEsterniPage({
             value={externalSearchQuery}
             onChange={(e) => onChangeSearchQuery(e.target.value)}
             placeholder="Cerca prodotti..."
-            className="flex-1 px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#00ff66]"
+            className="flex-1 px-3.5 py-2.5 bg-zinc-900 border-0 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none"
           />
           <select
             value={externalCountryCode}
             onChange={(e) => onChangeCountryCode(e.target.value)}
-            className="px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-bold text-white focus:outline-none focus:border-[#00ff66] sm:max-w-[200px]"
+            className="px-3.5 py-2.5 bg-zinc-900 border-0 text-xs font-bold text-white focus:outline-none sm:max-w-[200px]"
           >
             <option value="GLOBAL">Globale</option>
             {WORLD_COUNTRIES.map((c) => (
@@ -294,23 +307,48 @@ export function MarketEsterniPage({
         </div>
 
         {quickMarketplaces.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {quickMarketplaces.slice(0, 6).map((mp) => {
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {quickMarketplaces.slice(0, 6).map((mp, idx) => {
               const searchUrl = mp.url.replace(
                 '{query}',
                 encodeURIComponent((externalSearchQuery || 'offerte').trim())
               );
+              const photoUrl = EXTERNAL_QUICK_PHOTOS[idx % EXTERNAL_QUICK_PHOTOS.length];
               return (
                 <a
                   key={mp.id}
                   href={searchUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-[11px] font-bold flex items-center gap-1 shrink-0"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setPendingExternalTarget({
+                      url: searchUrl,
+                      storeName: mp.name || 'Marketplace esterno',
+                    });
+                  }}
+                  className="bg-zinc-900/70 hover:bg-zinc-900 border-0 overflow-hidden flex flex-col cursor-pointer transition-colors"
                 >
-                  <span>{mp.flag || '🌐'}</span>
-                  <span>{mp.name}</span>
-                  <ExternalLink className="w-3 h-3 text-[#00ff66]" />
+                  <div className="w-full h-24 sm:h-28 overflow-hidden bg-zinc-900">
+                    <img
+                      src={photoUrl}
+                      alt={mp.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                    />
+                  </div>
+                  <div className="p-2.5 space-y-1">
+                    <div className="flex items-center justify-between gap-1 text-xs font-black text-white">
+                      <span className="truncate">
+                        {mp.flag || '🌐'} {mp.name}
+                      </span>
+                      <ExternalLink className="w-3 h-3 text-[#00ff66] shrink-0" />
+                    </div>
+                    <p className="text-[11px] text-zinc-400 leading-snug line-clamp-2">
+                      {mp.description}
+                    </p>
+                  </div>
                 </a>
               );
             })}
@@ -322,6 +360,62 @@ export function MarketEsterniPage({
           query={externalSearchQuery || 'offerte'}
         />
       </div>
+
+      {pendingExternalTarget && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="market-esterni-confirm-title"
+        >
+          <div className="w-full max-w-md bg-zinc-950 p-5 text-white space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 id="market-esterni-confirm-title" className="text-sm font-black text-white">
+                  Stai uscendo da HAVE2WANT PLUS
+                </h3>
+                <p className="text-[11px] text-amber-300 font-semibold">
+                  Store esterno: {pendingExternalTarget.storeName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingExternalTarget(null)}
+                className="p-1.5 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
+                aria-label="Chiudi conferma"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              Stai per aprire <strong className="text-white">{pendingExternalTarget.storeName}</strong> al di fuori di{' '}
+              <strong className="text-white">HAVE2WANT PLUS</strong>. L&apos;eventuale acquisto avviene fuori
+              dall&apos;app, direttamente sul sito terzo e alle condizioni del sito terzo.
+            </p>
+
+            <div className="flex items-center justify-end gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingExternalTarget(null)}
+                className="px-3 py-1.5 bg-zinc-900 text-zinc-200 text-xs font-bold cursor-pointer border-0"
+              >
+                Annulla
+              </button>
+              <a
+                href={pendingExternalTarget.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setPendingExternalTarget(null)}
+                className="px-3.5 py-1.5 bg-[#00ff66] text-black text-xs font-black inline-flex items-center gap-1.5"
+              >
+                <span>Apri sito esterno</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -472,8 +566,8 @@ export function InvertedTNavigatorOverlay({
           onPointerUp={handleVerticalBandPointerUp}
           className={
             verticalLevel <= 1
-              ? 'absolute top-0 left-9 right-16 h-14 z-15 pointer-events-auto touch-none'
-              : 'absolute top-12 left-9 right-16 h-7 z-15 pointer-events-auto touch-none'
+              ? 'absolute top-16 left-9 right-16 h-8 z-15 pointer-events-auto touch-none'
+              : 'absolute top-16 left-9 right-16 h-6 z-15 pointer-events-auto touch-none'
           }
           title="Scorri su o giù per cambiare livello 3D"
         />

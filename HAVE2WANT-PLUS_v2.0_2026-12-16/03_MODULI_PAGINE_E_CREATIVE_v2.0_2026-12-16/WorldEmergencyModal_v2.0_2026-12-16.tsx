@@ -17,6 +17,7 @@ import {
   getEmergencyServicesForCountry
 } from '@/lib/externalGatewayServices';
 import PageHeader from './PageHeader';
+import DisappearingAdBanner from './DisappearingAdBanner';
 
 interface WorldEmergencyModalProps {
   isOpen: boolean;
@@ -64,32 +65,34 @@ export default function WorldEmergencyModal({
       <div
         className={
           embedded
-            ? 'w-full max-w-2xl bg-slate-900 border border-red-500/30 rounded-3xl shadow-2xl overflow-hidden flex flex-col'
-            : 'w-full max-w-lg bg-slate-900 border border-red-500/30 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]'
+            ? 'w-full max-w-2xl bg-black border-0 overflow-hidden flex flex-col'
+            : 'w-full max-w-lg bg-zinc-950 border-0 overflow-hidden flex flex-col max-h-[90vh]'
         }
       >
-        {/* Header essenziale PageHeader */}
-        <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-2">
-          <PageHeader icon={<PhoneCall className="w-5 h-5 text-red-400" />} title="Numeri Utili & Emergenze" className="p-0" />
-          {!embedded && onClose && (
-            <button
-              onClick={onClose}
-              className="w-8 h-8 rounded-full bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
+        {/* Header essenziale */}
+        {!embedded && (
+          <div className="px-4 py-3 border-0 flex items-center justify-between gap-2">
+            <PageHeader icon={<PhoneCall className="w-5 h-5 text-red-400" />} title="Numeri Utili & Emergenze" className="p-0" />
+            {onClose && (
+              <button
+                onClick={onClose}
+                className="w-8 h-8 bg-transparent border-0 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Selettore Nazione (36+ Paesi + Standard Internazionale 112) */}
-        <div className="px-5 py-3 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between gap-3">
+        <div className="px-5 py-2.5 bg-zinc-950 border-0 flex items-center justify-between gap-3">
           <span className="text-xs text-slate-400 flex items-center gap-1.5 whitespace-nowrap font-medium">
             <Globe2 className="w-3.5 h-3.5 text-sky-400" /> Nazione:
           </span>
           <select
             value={selectedCountryCode}
             onChange={(e) => setSelectedCountryCode(e.target.value)}
-            className="flex-1 bg-slate-900 border border-slate-700 text-slate-100 text-xs font-semibold rounded-xl px-3 py-2 focus:outline-none focus:border-red-400 cursor-pointer"
+            className="flex-1 bg-zinc-900 border-0 text-slate-100 text-xs font-semibold px-3 py-2 focus:outline-none cursor-pointer"
           >
             {emergencyEntries.map(([key, item]) => (
               <option key={key} value={key}>
@@ -101,10 +104,11 @@ export default function WorldEmergencyModal({
 
         {/* Elenco Numeri a Chiamata Diretta tel: */}
         <div className="p-5 space-y-3 overflow-y-auto flex-1">
+          <DisappearingAdBanner placement="soccorso" />
           {/* Numero Unico Europeo / 911 */}
           <a
             href={`tel:${activeServices.universalEmergency}`}
-            className="group block p-4 rounded-2xl bg-red-600/10 hover:bg-red-600/20 border border-red-500/40 transition-all hover:border-red-500"
+            className="group block p-4 rounded-xl bg-red-950/35 hover:bg-red-950/55 border-0 transition-colors"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -120,7 +124,7 @@ export default function WorldEmergencyModal({
                   </p>
                 </div>
               </div>
-              <div className="px-3 py-1.5 rounded-xl bg-red-500 text-slate-950 text-xs font-bold flex items-center gap-1">
+              <div className="px-3 py-1.5 rounded-lg bg-red-500 text-slate-950 text-xs font-bold flex items-center gap-1">
                 <PhoneCall className="w-3.5 h-3.5" /> Chiama
               </div>
             </div>
@@ -129,7 +133,7 @@ export default function WorldEmergencyModal({
           {/* Emergenza Sanitaria */}
           <a
             href={`tel:${activeServices.medicalEmergency}`}
-            className="group block p-3.5 rounded-2xl bg-slate-800/40 hover:bg-slate-800/80 border border-slate-700/60 transition-all"
+            className="group block p-3.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border-0 transition-colors"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -150,7 +154,7 @@ export default function WorldEmergencyModal({
           {/* Forze dell'Ordine / Polizia */}
           <a
             href={`tel:${activeServices.police}`}
-            className="group block p-3.5 rounded-2xl bg-slate-800/40 hover:bg-slate-800/80 border border-slate-700/60 transition-all"
+            className="group block p-3.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border-0 transition-colors"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -171,7 +175,7 @@ export default function WorldEmergencyModal({
           {/* Vigili del Fuoco */}
           <a
             href={`tel:${activeServices.firefighters}`}
-            className="group block p-3.5 rounded-2xl bg-slate-800/40 hover:bg-slate-800/80 border border-slate-700/60 transition-all"
+            className="group block p-3.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border-0 transition-colors"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -192,7 +196,7 @@ export default function WorldEmergencyModal({
           {/* Linea Antiviolenza e Aiuto */}
           <a
             href={`tel:${activeServices.crisisOrWomenHelpline}`}
-            className="group block p-3.5 rounded-2xl bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/30 transition-all"
+            className="group block p-3.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border-0 transition-colors"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -216,7 +220,7 @@ export default function WorldEmergencyModal({
               href={activeServices.officialEmergencyPortal}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full py-2.5 px-4 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors border border-slate-700"
+              className="w-full py-2.5 px-4 rounded-xl bg-zinc-950 hover:bg-zinc-900 text-slate-300 hover:text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors border-0"
             >
               <span>Portale Istituzionale di Emergenza Ufficiale</span>
               <ExternalLink className="w-3.5 h-3.5 text-sky-400" />
@@ -225,7 +229,7 @@ export default function WorldEmergencyModal({
         </div>
 
         {/* Footer Privacy */}
-        <div className="p-3.5 bg-slate-950 border-t border-slate-800/80 text-center">
+        <div className="p-3.5 bg-black border-t border-zinc-900 text-center">
           <p className="text-[11px] text-slate-500 flex items-center justify-center gap-1.5">
             <Lock className="w-3 h-3 text-emerald-400" /> Chiamata telefonica diretta nativa gestita dalla tua SIM. Nessun dato registrato.
           </p>
