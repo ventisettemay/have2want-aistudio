@@ -179,14 +179,14 @@ export default function BachecaLavoroP2P({
                     const { processChatInteractionBilling } = await import('../../lib/geoPrivacy');
                     const res = await processChatInteractionBilling(`job_${a.id}`);
                     if (!res.success) {
-                      toast.error(res.reason || "Saldo punti insufficiente per Quota X (0.25 π = 250 punti)");
+                      toast.error(res.reason || 'Impossibile inviare la candidatura al momento.');
                       return;
                     }
-                    toast.success(`Candidatura registrata: Quota X 0.25 π (250 punti) applicata. Punti rimasti: ${res.pointsRemaining}`);
+                    toast.success('Candidatura inviata gratuitamente al referente locale.');
                   }}
                   className="bg-[#00ff66] hover:bg-[#00e65c] border-0 text-black font-black text-xs px-3 py-1.5 cursor-pointer transition-colors"
                 >
-                  Candidati (0.25π)
+                  Candidati
                 </button>
               </div>
             </div>

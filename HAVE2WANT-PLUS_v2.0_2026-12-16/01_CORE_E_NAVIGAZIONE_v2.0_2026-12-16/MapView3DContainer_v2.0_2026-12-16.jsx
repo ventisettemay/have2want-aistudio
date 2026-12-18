@@ -8,7 +8,6 @@ import Urbano3D from './Urbano3D';
 import PiChatUnifiedHub from './PiChatUnifiedHub';
 import RadarProximityModal from './RadarProximityModal';
 import PiNetworkHub from './PiNetworkHub';
-import { PioneerRewardsHubModal } from './PioneerRewardsHubModal';
 import GlobalCarpoolModal from './GlobalCarpoolModal';
 import ExternalPlaceDetailModal from './ExternalPlaceDetailModal';
 import VetrinaKmZero from './VetrinaKmZero';
@@ -438,7 +437,6 @@ export default function MapView3DContainer({
   const [sponsoredBusinesses, setSponsoredBusinesses] = useState(SPONSORED_BUSINESSES);
   const [selectedMerchantModal, setSelectedMerchantModal] = useState(null);
   const [isPiHubOpen, setIsPiHubOpen] = useState(false);
-  const [isRewardsHubOpen, setIsRewardsHubOpen] = useState(false);
   const [isCarpoolModalOpen, setIsCarpoolModalOpen] = useState(false);
   const [isStreetViewOpen, setIsStreetViewOpen] = useState(false);
   const [isRadarModalOpen, setIsRadarModalOpen] = useState(false);
@@ -897,7 +895,6 @@ export default function MapView3DContainer({
     verticalLevel,
     hasModalOpen: Boolean(
       isPiHubOpen ||
-        isRewardsHubOpen ||
         isCarpoolModalOpen ||
         isStreetViewOpen ||
         isRadarModalOpen ||
@@ -1022,7 +1019,7 @@ export default function MapView3DContainer({
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) {
         return;
       }
-      if (isPiHubOpen || isRewardsHubOpen || isCarpoolModalOpen || isStreetViewOpen || isRadarModalOpen || selectedExternalPlace || handshakeListing) {
+      if (isPiHubOpen || isCarpoolModalOpen || isStreetViewOpen || isRadarModalOpen || selectedExternalPlace || handshakeListing) {
         return;
       }
       if (e.key === 'ArrowLeft') {
@@ -1047,7 +1044,6 @@ export default function MapView3DContainer({
     setHorizontal,
     setVertical,
     isPiHubOpen,
-    isRewardsHubOpen,
     isCarpoolModalOpen,
     isStreetViewOpen,
     isRadarModalOpen,
@@ -1694,13 +1690,7 @@ export default function MapView3DContainer({
         }}
         onOpenRewardsHub={() => {
           setIsPiHubOpen(false);
-          setIsRewardsHubOpen(true);
         }}
-      />
-
-      <PioneerRewardsHubModal
-        isOpen={isRewardsHubOpen}
-        onClose={() => setIsRewardsHubOpen(false)}
       />
 
       <GlobalCarpoolModal

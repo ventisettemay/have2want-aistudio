@@ -16,34 +16,22 @@ import {
 import { classifyMerchantPin } from '../src/lib/merchantPinClassifier';
 
 describe('Sistema Unificato Saldi Pi Coin, Sandbox Pi, Radar RainViewer & Pin Esercenti', () => {
-  it('Sincronizza in modo sincrono addebiti esercente e Quota X 0.25 π in Pi Coin', async () => {
-    const state = getPioneerRewardsState();
-    state.piBalance = 0.4;
-    state.merchantPiBalance = 0;
-    savePioneerRewardsState(state);
-
+  it('Mantiene saldi locali a zero e chat gratuita senza punti nel Modello v2.0', async () => {
     const updatedMerchant = addMerchantPiCredit(50);
-    expect(updatedMerchant).toBe(50);
+    expect(updatedMerchant).toBe(0);
 
-    const ok = spendMerchantPiBalance(20, 'Test Abbonamento Giornaliero');
-    expect(ok.success).toBe(true);
-    expect(ok.newMerchantBalance).toBe(30);
-
-    const fail = spendMerchantPiBalance(100, 'Test Abbonamento Mensile');
-    expect(fail.success).toBe(false);
-    expect(fail.newMerchantBalance).toBe(30);
+    const spendBlocked = spendMerchantPiBalance(20, 'Test Abbonamento Giornaliero');
+    expect(spendBlocked.success).toBe(false);
+    expect(spendBlocked.newMerchantBalance).toBe(0);
 
     const chatRes = await processChatInteractionBilling('user_pioneer_001');
     expect(chatRes.success).toBe(true);
-    expect(chatRes.newBalance).toBeCloseTo(0.15, 5);
-
-    const chatFail = await processChatInteractionBilling('user_pioneer_001');
-    expect(chatFail.success).toBe(false);
-    expect(chatFail.piRemaining).toBeCloseTo(0.15, 5);
+    expect(chatRes.newBalance).toBe(0);
+    expect(chatRes.freeModelV2).toBe(true);
 
     const adj = creditPiReward('REAL_LISTING_BASIC', 'Bonus test Pi');
-    expect(adj.success).toBe(true);
-    expect(adj.newBalancePi).toBeCloseTo(0.21, 5);
+    expect(adj.success).toBe(false);
+    expect(adj.newBalancePi).toBe(0);
   });
 
   it('Rimuove il blocco sandbox: true fisso e risolve sandbox dinamicamente', () => {

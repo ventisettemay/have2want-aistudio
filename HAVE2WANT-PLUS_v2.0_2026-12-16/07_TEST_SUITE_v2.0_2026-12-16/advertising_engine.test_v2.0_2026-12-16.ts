@@ -94,17 +94,29 @@ function makeCampaignInput(overrides: Partial<CreateCampaignInput> = {}): Create
   };
 }
 
-const baseImpression: CertifyImpressionInput = {
-  campaignId: '',
-  creativeId: '',
-  userId: 'user_001',
-  sessionToken: 'token_abc',
-  nonce: 'nonce_abc',
-  idempotencyKey: 'imp_test_001',
-  visibilityDurationMs: 3000,
-  ipHash: '192.168.1.1',
-  userAgentHash: 'Mozilla/5.0 test',
-};
+function makeCertifyInput(overrides: Partial<CertifyImpressionInput> & { campaignId: string; creativeId: string; userId: string }): CertifyImpressionInput {
+  const tok = createSessionToken({
+    userId: overrides.userId,
+    campaignId: overrides.campaignId,
+    creativeId: overrides.creativeId,
+  });
+  return {
+    idempotencyKey: `imp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    visibilityDurationMs: 3000,
+    ipHash: '192.168.1.1',
+    userAgentHash: 'Mozilla/5.0 test',
+    sessionToken: tok.token,
+    sessionSignature: tok.signature,
+    nonce: tok.nonce,
+    ...overrides,
+  };
+}
+
+async function addApprovedCreative(campaignId: string) {
+  const creative = await addCreative(campaignId, { type: 'banner' });
+  const approved = await reviewCreative(creative.id, true);
+  return approved!;
+}
 
 describe('Motore Campagne (Punto 4)', () => {
   beforeEach(() => resetStore());
@@ -207,10 +219,10 @@ describe('Motore Campagne (Punto 4)', () => {
     expect(result.error).toBe('campagna non trovata');
   });
 
-  it('computeRewardPoints calcola correttamente', async () => {
+  it('computeRewardPoints restituisce 0 nel Modello v2.0 (ricavi esclusivi piattaforma)', async () => {
     const { campaign } = await createCampaign(makeCampaignInput());
     const points = computeRewardPoints(campaign);
-    expect(points).toBe(Math.floor(10 * 0.3)); // 3 punti
+    expect(points).toBe(0);
   });
 
   it('canAfford restituisce false se budget insufficiente', async () => {
@@ -272,11 +284,16 @@ describe('Motore Campagne (Punto 4)', () => {
     expect(d2.entry?.id).toBe(d1.entry?.id);
   });
 
-  it('toggleCampaign disattiva e riattiva la campagna nel feed', async () => {
+  it('toggleCampaign disattiva e riattiva la campagna nel feed (solo con creatività approvata)', async () => {
     const { campaign } = await createCampaign(makeCampaignInput());
-    await addCreative(campaign.id, { type: 'banner' });
+    const creative = await addCreative(campaign.id, { type: 'banner' });
 
+    // Pending creative non deve essere distribuita nel feed pubblico
     let feed = await getAdFeed('user_feed_001');
+    expect(feed.items.some((i) => i.campaign.id === campaign.id)).toBe(false);
+
+    await reviewCreative(creative.id, true);
+    feed = await getAdFeed('user_feed_001');
     expect(feed.items.some((i) => i.campaign.id === campaign.id)).toBe(true);
 
     await toggleCampaign(campaign.id, 'paused');
@@ -304,8 +321,10 @@ describe('Motore Distribuzione Annunci (Punto 5)', () => {
   beforeEach(() => resetStore());
   afterEach(() => resetStore());
 
-  it('feed restituisce solo campagne attive con budget', async () => {
-    await createCampaign(makeCampaignInput());
+  it('feed restituisce solo campagne attive con creatività approvata e senza dati privati nel DTO pubblico', async () => {
+    const { campaign: activeCamp } = await createCampaign(makeCampaignInput());
+    await addApprovedCreative(activeCamp.id);
+
     // Crea una campagna e poi esaurisci il suo budget
     const { campaign: exhausted } = await createCampaign(makeCampaignInput({
       idempotencyKey: 'camp_test_002',
@@ -313,6 +332,7 @@ describe('Motore Distribuzione Annunci (Punto 5)', () => {
       budgetTotal: 10,
       costPerImpression: 10,
     }));
+    await addApprovedCreative(exhausted.id);
     debitCampaignBudget({
       campaignId: exhausted.id,
       amount: 10,
@@ -322,13 +342,17 @@ describe('Motore Distribuzione Annunci (Punto 5)', () => {
     const feed = await getAdFeed('user_feed_002');
     expect(feed.items.length).toBeGreaterThan(0);
     expect(feed.items.every((i) => i.campaign.status === 'active')).toBe(true);
-    expect(feed.items.every((i) => i.campaign.budgetRemaining > 0)).toBe(true);
+    expect(feed.items.every((i) => (i.campaign as any).budgetRemaining === undefined)).toBe(true);
+    expect(feed.items.every((i) => (i.campaign as any).budgetTotal === undefined)).toBe(true);
+    expect(feed.items.every((i) => (i.campaign as any).stats === undefined)).toBe(true);
+    expect(feed.items.every((i) => (i.campaign as any).advertiserId === undefined)).toBe(true);
     expect(feed.items.some((i) => i.campaign.id === exhausted.id)).toBe(false);
     expect(feed.rateLimited).toBe(false);
   });
 
   it('feed applica rate limiting per utente', async () => {
-    await createCampaign(makeCampaignInput());
+    const { campaign } = await createCampaign(makeCampaignInput());
+    await addApprovedCreative(campaign.id);
     // Esaurisce il rate limit (30 richieste al minuto)
     for (let i = 0; i < 31; i++) {
       await getAdFeed('user_rate_limit');
@@ -339,11 +363,13 @@ describe('Motore Distribuzione Annunci (Punto 5)', () => {
   });
 
   it('feed applica rotazione annunci (ordine variabile ma stesse campagne)', async () => {
-    await createCampaign(makeCampaignInput());
-    await createCampaign(makeCampaignInput({
+    const { campaign: c1 } = await createCampaign(makeCampaignInput());
+    await addApprovedCreative(c1.id);
+    const { campaign: c2 } = await createCampaign(makeCampaignInput({
       idempotencyKey: 'camp_test_003',
       title: 'Campagna seconda',
     }));
+    await addApprovedCreative(c2.id);
 
     const feed1 = await getAdFeed('user_rot_001');
     const feed2 = await getAdFeed('user_rot_001');
@@ -358,6 +384,7 @@ describe('Motore Distribuzione Annunci (Punto 5)', () => {
       budgetTotal: 10,
       costPerImpression: 10,
     }));
+    await addApprovedCreative(campaign.id);
     debitCampaignBudget({
       campaignId: campaign.id,
       amount: 10,
@@ -373,42 +400,84 @@ describe('Motore Verifica Impronta (Punto 6)', () => {
   beforeEach(() => resetStore());
   afterEach(() => resetStore());
 
-  it('certifica un\'impressione con successo', async () => {
+  it('certifica un\'impressione con successo e 0 punti utente (Modello v2.0)', async () => {
     const { campaign } = await createCampaign(makeCampaignInput());
-    const creative = await addCreative(campaign.id, { type: 'banner' });
+    const creative = await addApprovedCreative(campaign.id);
 
-    const result = await certifyImpression({
-      campaignId: campaign.id,
-      creativeId: creative.id,
-      userId: 'user_cert_001',
-      sessionToken: 'session_xyz',
-      nonce: 'nonce_xyz',
-      idempotencyKey: 'imp_cert_001',
-      visibilityDurationMs: 3000,
-      ipHash: '10.0.0.1',
-      userAgentHash: 'TestAgent/1.0',
-    });
+    const result = await certifyImpression(
+      makeCertifyInput({
+        campaignId: campaign.id,
+        creativeId: creative.id,
+        userId: 'user_cert_001',
+        idempotencyKey: 'imp_cert_001',
+      })
+    );
 
     expect(result.error).toBeUndefined();
     expect(result.duplicate).toBe(false);
     expect(result.impression.status).toBe('certified');
     expect(result.impression.amount).toBe(10);
-    expect(result.reward?.points).toBeGreaterThanOrEqual(0);
+    expect(result.reward?.points).toBe(0);
+    expect(result.reward?.type).toBe('none');
+  });
+
+  it('rifiuta certificazione senza sessionSignature valida o con creativeId non corrispondente', async () => {
+    const { campaign } = await createCampaign(makeCampaignInput());
+    const creative = await addApprovedCreative(campaign.id);
+    const tok = createSessionToken({
+      userId: 'user_sig_001',
+      campaignId: campaign.id,
+      creativeId: creative.id,
+    });
+
+    const noSig = await certifyImpression({
+      campaignId: campaign.id,
+      creativeId: creative.id,
+      userId: 'user_sig_001',
+      sessionToken: tok.token,
+      nonce: tok.nonce,
+      idempotencyKey: 'imp_nosig_001',
+      visibilityDurationMs: 3000,
+    });
+    expect(noSig.error).toContain('sessionSignature');
+
+    const badCreative = await certifyImpression({
+      campaignId: campaign.id,
+      creativeId: 'creative_wrong',
+      userId: 'user_sig_001',
+      sessionToken: tok.token,
+      sessionSignature: tok.signature,
+      nonce: tok.nonce,
+      idempotencyKey: 'imp_wrongcre_001',
+      visibilityDurationMs: 3000,
+    });
+    expect(badCreative.error).toContain('creativeId');
+  });
+
+  it('rifiuta certificazione se la creatività non è approvata', async () => {
+    const { campaign } = await createCampaign(makeCampaignInput());
+    const pendingCreative = await addCreative(campaign.id, { type: 'banner' });
+    const res = await certifyImpression(
+      makeCertifyInput({
+        campaignId: campaign.id,
+        creativeId: pendingCreative.id,
+        userId: 'user_pending_001',
+        idempotencyKey: 'imp_pending_001',
+      })
+    );
+    expect(res.error).toContain('non approvata');
   });
 
   it('certificazione è idempotente (anti-duplicazione)', async () => {
     const { campaign } = await createCampaign(makeCampaignInput());
-    const creative = await addCreative(campaign.id, { type: 'banner' });
+    const creative = await addApprovedCreative(campaign.id);
 
-    const input: CertifyImpressionInput = {
+    const input = makeCertifyInput({
       campaignId: campaign.id,
       creativeId: creative.id,
       userId: 'user_idem_001',
-      sessionToken: 'session_idem',
-      nonce: 'nonce_idem',
       idempotencyKey: 'imp_idem_001',
-      visibilityDurationMs: 3000,
-    };
+    });
 
     const r1 = await certifyImpression(input);
     const r2 = await certifyImpression(input);
@@ -420,17 +489,14 @@ describe('Motore Verifica Impronta (Punto 6)', () => {
 
   it('anti-replay: stesso nonce rifiutato', async () => {
     const { campaign } = await createCampaign(makeCampaignInput());
-    const creative = await addCreative(campaign.id, { type: 'banner' });
+    const creative = await addApprovedCreative(campaign.id);
 
-    const input1: CertifyImpressionInput = {
+    const input1 = makeCertifyInput({
       campaignId: campaign.id,
       creativeId: creative.id,
       userId: 'user_replay_001',
-      sessionToken: 'session_replay',
-      nonce: 'nonce_replay_shared',
       idempotencyKey: 'imp_replay_001',
-      visibilityDurationMs: 3000,
-    };
+    });
     const input2: CertifyImpressionInput = {
       ...input1,
       idempotencyKey: 'imp_replay_002', // chiave diversa, stesso nonce
@@ -447,33 +513,32 @@ describe('Motore Verifica Impronta (Punto 6)', () => {
       budgetTotal: 5,
       costPerImpression: 10,
     }));
-    const creative = await addCreative(campaign.id, { type: 'banner' });
+    const creative = await addApprovedCreative(campaign.id);
 
-    const result = await certifyImpression({
-      campaignId: campaign.id,
-      creativeId: creative.id,
-      userId: 'user_broke_001',
-      sessionToken: 'session_broke',
-      nonce: 'nonce_broke',
-      idempotencyKey: 'imp_broke_001',
-      visibilityDurationMs: 3000,
-    });
+    const result = await certifyImpression(
+      makeCertifyInput({
+        campaignId: campaign.id,
+        creativeId: creative.id,
+        userId: 'user_broke_001',
+        idempotencyKey: 'imp_broke_001',
+      })
+    );
     expect(result.error).toContain('budget esaurito');
   });
 
   it('blocca certificazione con durata visibilità insufficiente', async () => {
     const { campaign } = await createCampaign(makeCampaignInput());
-    const creative = await addCreative(campaign.id, { type: 'banner' });
+    const creative = await addApprovedCreative(campaign.id);
 
-    const result = await certifyImpression({
-      campaignId: campaign.id,
-      creativeId: creative.id,
-      userId: 'user_vis_001',
-      sessionToken: 'session_vis',
-      nonce: 'nonce_vis',
-      idempotencyKey: 'imp_vis_001',
-      visibilityDurationMs: 500, // sotto il minimo di 2000ms
-    });
+    const result = await certifyImpression(
+      makeCertifyInput({
+        campaignId: campaign.id,
+        creativeId: creative.id,
+        userId: 'user_vis_001',
+        idempotencyKey: 'imp_vis_001',
+        visibilityDurationMs: 500, // sotto il minimo di 2000ms
+      })
+    );
     expect(result.error).toContain('durata visibilità');
   });
 
@@ -482,17 +547,14 @@ describe('Motore Verifica Impronta (Punto 6)', () => {
       idempotencyKey: 'camp_conc_001',
       budgetTotal: 100,
     }));
-    const creative = await addCreative(campaign.id, { type: 'banner' });
+    const creative = await addApprovedCreative(campaign.id);
 
-    const inputBase: CertifyImpressionInput = {
+    const inputBase = makeCertifyInput({
       campaignId: campaign.id,
       creativeId: creative.id,
       userId: 'user_conc_001',
-      sessionToken: 'session_conc',
-      nonce: 'nonce_conc',
       idempotencyKey: 'imp_conc_001',
-      visibilityDurationMs: 3000,
-    };
+    });
 
     const results = await Promise.all(
       Array.from({ length: 20 }).map(() => certifyImpression(inputBase))
@@ -510,17 +572,21 @@ describe('Motore Verifica Impronta (Punto 6)', () => {
     expect(duplicates.length).toBe(19);
   });
 
-  it('token di sessione generato e verificato', () => {
+  it('token di sessione generato e verificato con creativeId', () => {
     const token = createSessionToken({
       userId: 'user_tok_001',
       campaignId: 'camp_tok_001',
+      creativeId: 'cre_tok_001',
     });
     expect(token.token).toBeDefined();
     expect(token.nonce).toBeDefined();
     expect(token.signature).toBeDefined();
+    expect(token.creativeId).toBe('cre_tok_001');
 
     const verified = verifySessionTokenFull(token.token, token.signature);
     expect(verified.valid).toBe(true);
+    expect(verified.payload?.creativeId).toBe('cre_tok_001');
+    expect(verified.payload?.userId).toBe('user_tok_001');
   });
 
   it('token con firma invalida è rifiutato', () => {
@@ -530,19 +596,30 @@ describe('Motore Verifica Impronta (Punto 6)', () => {
   });
 
   it('campagna inesistente nella certificazione', async () => {
-    const result = await certifyImpression({
-      ...baseImpression,
+    const tok = createSessionToken({
+      userId: 'user_missing_001',
       campaignId: 'camp_inesistente',
+      creativeId: 'cre_missing_001',
+    });
+    const result = await certifyImpression({
+      campaignId: 'camp_inesistente',
+      creativeId: 'cre_missing_001',
+      userId: 'user_missing_001',
+      sessionToken: tok.token,
+      sessionSignature: tok.signature,
+      nonce: tok.nonce,
+      idempotencyKey: 'imp_missing_001',
+      visibilityDurationMs: 3000,
     });
     expect(result.error).toContain('campagna non trovata');
   });
 });
 
-describe('Motore Premiazione e Punti (Punto 7)', () => {
+describe('Motore Premiazione e Punti (Modello v2.0 — 0 punti utente)', () => {
   beforeEach(() => resetStore());
   afterEach(() => resetStore());
 
-  it('accredita punti reward all\'utente', async () => {
+  it('creditUserReward registra a 0 punti e type none nel Modello v2.0', async () => {
     const { campaign } = await createCampaign(makeCampaignInput());
     const rewardResult = creditUserReward({
       userId: 'user_rew_001',
@@ -553,8 +630,8 @@ describe('Motore Premiazione e Punti (Punto 7)', () => {
       idempotencyKey: 'rew_001',
     });
 
-    expect(rewardResult.reward.points).toBe(3);
-    expect(rewardResult.reward.type).toBe('promo_points');
+    expect(rewardResult.reward.points).toBe(0);
+    expect(rewardResult.reward.type).toBe('none');
     expect(rewardResult.duplicate).toBe(false);
   });
 
@@ -578,14 +655,14 @@ describe('Motore Premiazione e Punti (Punto 7)', () => {
       userId: 'user_cap_001',
       date: today,
       impressionsCount: 2,
-      pointsEarned: 100,
+      pointsEarned: 0,
       maxImpressions: 2,
-      maxPoints: 100,
+      maxPoints: 0,
     });
 
     const caps = checkDailyCaps('user_cap_001', today, {
       maxImpressions: 2,
-      maxPoints: 100,
+      maxPoints: 0,
     });
     expect(caps.allowed).toBe(false);
     expect(caps.remainingImpressions).toBe(0);
@@ -594,17 +671,16 @@ describe('Motore Premiazione e Punti (Punto 7)', () => {
 
   it('getCertifiedImpressionsToday restituisce le impressioni certificate oggi', async () => {
     const { campaign } = await createCampaign(makeCampaignInput());
-    const creative = await addCreative(campaign.id, { type: 'banner' });
+    const creative = await addApprovedCreative(campaign.id);
 
-    await certifyImpression({
-      campaignId: campaign.id,
-      creativeId: creative.id,
-      userId: 'user_hist_001',
-      sessionToken: 'session_hist',
-      nonce: 'nonce_hist',
-      idempotencyKey: 'imp_hist_001',
-      visibilityDurationMs: 3000,
-    });
+    await certifyImpression(
+      makeCertifyInput({
+        campaignId: campaign.id,
+        creativeId: creative.id,
+        userId: 'user_hist_001',
+        idempotencyKey: 'imp_hist_001',
+      })
+    );
 
     const today = getCertifiedImpressionsToday('user_hist_001');
     expect(today.length).toBeGreaterThanOrEqual(1);
@@ -768,17 +844,16 @@ describe('Motore Finanziario e Contabilità (Punto 8)', () => {
 
   it('getUserAdHistory restituisce storico movimenti utente', async () => {
     const { campaign } = await createCampaign(makeCampaignInput());
-    const creative = await addCreative(campaign.id, { type: 'banner' });
+    const creative = await addApprovedCreative(campaign.id);
 
-    await certifyImpression({
-      campaignId: campaign.id,
-      creativeId: creative.id,
-      userId: 'user_hist_full_001',
-      sessionToken: 'session_hist_full',
-      nonce: 'nonce_hist_full',
-      idempotencyKey: 'imp_hist_full_001',
-      visibilityDurationMs: 3000,
-    });
+    await certifyImpression(
+      makeCertifyInput({
+        campaignId: campaign.id,
+        creativeId: creative.id,
+        userId: 'user_hist_full_001',
+        idempotencyKey: 'imp_hist_full_001',
+      })
+    );
 
     const history = getUserAdHistory('user_hist_full_001');
     expect(history.impressions.length).toBeGreaterThanOrEqual(1);

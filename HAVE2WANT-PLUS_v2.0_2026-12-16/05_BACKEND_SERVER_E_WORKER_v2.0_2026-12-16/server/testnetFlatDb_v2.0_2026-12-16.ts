@@ -222,6 +222,42 @@ export function parseMultipartTestnetBody(
   return out;
 }
 
+export function sanitizeTestnetImageUrl(rawUrl: unknown): string | null {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048) return null;
+  if (/^(javascript|vbscript|file):/i.test(trimmed)) return null;
+  if (/^data:/i.test(trimmed)) {
+    return /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)
+      ? trimmed
+      : null;
+  }
+  if (trimmed.startsWith('/uploads/')) {
+    return !trimmed.includes('..') && !trimmed.includes('\\') && /\.(jpg|jpeg|png|webp|gif)$/i.test(trimmed.split('?')[0])
+      ? trimmed
+      : null;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (parsed.username || parsed.password) return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    ) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function publishTestnetRecord(
   input: Record<string, any>,
   dbPath = TESTNET_DB_PATH
@@ -235,23 +271,24 @@ export function publishTestnetRecord(
   const db = loadTestnetFlatDb(dbPath);
   const productName = String(
     input?.product_name || input?.title || input?.name || 'Nuovo Articolo'
-  ).trim();
-  const specsAnno = String(input?.specs_anno || input?.year || '2024').trim();
-  const userLat = parseFloat(String(input?.user_lat ?? input?.lat ?? 0)) || 0;
-  const userLng = parseFloat(String(input?.user_lng ?? input?.lng ?? 0)) || 0;
+  ).trim().slice(0, 200);
+  const specsAnno = String(input?.specs_anno || input?.year || '2024').trim().slice(0, 40);
+  const rawLat = parseFloat(String(input?.user_lat ?? input?.lat ?? 0));
+  const rawLng = parseFloat(String(input?.user_lng ?? input?.lng ?? 0));
+  const userLat = Number.isFinite(rawLat) && rawLat >= -90 && rawLat <= 90 ? rawLat : 0;
+  const userLng = Number.isFinite(rawLng) && rawLng >= -180 && rawLng <= 180 ? rawLng : 0;
   const is18Plus = input?.is_18_plus === true || String(input?.is_18_plus).toLowerCase() === 'true';
-  const savedImageUrl =
-    typeof input?.image_url === 'string' && input.image_url.trim() ? input.image_url.trim() : null;
+  const savedImageUrl = sanitizeTestnetImageUrl(input?.image_url);
 
   const newProduct: FlatTestnetRecord = {
     product_id: `TXT-${String(db.length + 1).padStart(3, '0')}`,
-    product_name: productName,
-    current_category: String(input?.current_category || input?.category || 'Varie'),
+    product_name: productName || 'Nuovo Articolo',
+    current_category: String(input?.current_category || input?.category || 'Varie').slice(0, 80),
     is_18_plus: is18Plus,
-    technical_specs: { anno: specsAnno },
+    technical_specs: { anno: specsAnno || '2024' },
     location: { latitude: userLat, longitude: userLng },
     image_url: savedImageUrl,
-    ...(input?.type ? { type: String(input.type) } : {}),
+    ...(input?.type ? { type: String(input.type).slice(0, 40) } : {}),
   };
 
   db.push(newProduct);

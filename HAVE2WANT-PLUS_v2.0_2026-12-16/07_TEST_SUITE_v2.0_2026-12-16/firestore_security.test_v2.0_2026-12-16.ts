@@ -78,62 +78,12 @@ function canAccessWallet(
   op: 'get' | 'list' | 'create' | 'update' | 'delete',
   auth: AuthContextSim | null,
   walletId: string,
-  incoming?: Record<string, any>,
-  existing?: Record<string, any>
+  _incoming?: Record<string, any>,
+  _existing?: Record<string, any>
 ): boolean {
-  if (op === 'list' || op === 'delete') return false;
+  if (op === 'list' || op === 'create' || op === 'update' || op === 'delete') return false;
   if (!auth?.uid || !isValidId(walletId) || auth.uid !== walletId) return false;
-  if (op === 'get') return true;
-  if (!incoming) return false;
-
-  if (op === 'create') {
-    const allowedKeys = new Set([
-      'walletId',
-      'pointsBalance',
-      'totalPointsEarned',
-      'merchantPiBalance',
-      'pioneerUsername',
-      'pioneerWalletAddress',
-      'adStreamEnabled',
-      'adCompletedStreak',
-      'history',
-      'updatedAt',
-      'serverTimestamp',
-    ]);
-    const keys = Object.keys(incoming);
-    if (!keys.every((k) => allowedKeys.has(k))) return false;
-    return (
-      incoming.walletId === walletId &&
-      (incoming.pointsBalance === 120 || incoming.pointsBalance === 0) &&
-      incoming.totalPointsEarned === incoming.pointsBalance &&
-      (incoming.merchantPiBalance === undefined || incoming.merchantPiBalance === 0) &&
-      typeof incoming.pioneerUsername === 'string' &&
-      incoming.pioneerUsername.length >= 1 &&
-      incoming.pioneerUsername.length <= 120
-    );
-  }
-
-  // update: nessun campo monetario modificabile dal client SDK
-  if (!existing) return false;
-  const changedKeys = new Set<string>([
-    ...Object.keys(incoming).filter((k) => JSON.stringify(incoming[k]) !== JSON.stringify(existing[k])),
-    ...Object.keys(existing).filter((k) => JSON.stringify(incoming[k]) !== JSON.stringify(existing[k])),
-  ]);
-  const allowedProfileKeys = new Set([
-    'pioneerUsername',
-    'pioneerWalletAddress',
-    'adStreamEnabled',
-    'updatedAt',
-    'serverTimestamp',
-  ]);
-  if (!Array.from(changedKeys).every((k) => allowedProfileKeys.has(k))) return false;
-  return (
-    incoming.walletId === existing.walletId &&
-    incoming.pointsBalance === existing.pointsBalance &&
-    incoming.totalPointsEarned === existing.totalPointsEarned &&
-    (incoming.merchantPiBalance ?? 0) === (existing.merchantPiBalance ?? 0) &&
-    JSON.stringify(incoming.history ?? []) === JSON.stringify(existing.history ?? [])
-  );
+  return op === 'get';
 }
 
 describe('Firebase Security Blueprint & Rules Hardening (Test Positivi & Negativi)', () => {
@@ -148,8 +98,12 @@ describe('Firebase Security Blueprint & Rules Hardening (Test Positivi & Negativ
     expect(rulesText).toContain('request.auth != null');
     expect(rulesText).toContain('incoming().ownerUid == request.auth.uid');
     expect(rulesText).toContain('allow list: if false;');
-    expect(rulesText).toContain('(data.pointsBalance == 120 || data.pointsBalance == 0)');
-    expect(rulesText).toContain('incoming().pointsBalance == existing().pointsBalance');
+    expect(rulesText).toContain('match /wallets/{walletId}');
+    expect(rulesText).toContain('match /user_entitlements/{uid}');
+    expect(rulesText).toContain('match /plan_purchases/{purchaseId}');
+    expect(rulesText).toContain('allow create, update, delete: if false;');
+    expect(rulesText).toContain('match /verified_reviews/{reviewId}');
+    expect(rulesText).toContain('existing().openedByUid == request.auth.uid');
     expect(rulesText).toContain('match /pi_idempotency/{keyHash}');
     expect(rulesText).not.toContain('pointsBalance <= 10000000');
 
@@ -293,11 +247,11 @@ describe('Firebase Security Blueprint & Rules Hardening (Test Positivi & Negativ
     ).toBe(false);
   });
 
-  it('POSITIVO: consente creazione iniziale sicura (120 punti) e aggiornamento campi profilo wallet', () => {
+  it('POSITIVO: consente lettura esclusiva al titolare del documento wallets/{uid} e blocca ogni scrittura client', () => {
     const initialWallet = {
       walletId: 'pi_alice',
-      pointsBalance: 120,
-      totalPointsEarned: 120,
+      pointsBalance: 0,
+      totalPointsEarned: 0,
       merchantPiBalance: 0,
       pioneerUsername: '@alice',
       pioneerWalletAddress: '',
@@ -306,21 +260,15 @@ describe('Firebase Security Blueprint & Rules Hardening (Test Positivi & Negativ
     };
 
     expect(canAccessWallet('get', { uid: 'pi_alice' }, 'pi_alice')).toBe(true);
-    expect(canAccessWallet('create', { uid: 'pi_alice' }, 'pi_alice', initialWallet)).toBe(true);
-
-    // Update lecito solo su adStreamEnabled e pioneerWalletAddress senza toccare pointsBalance
+    expect(canAccessWallet('create', { uid: 'pi_alice' }, 'pi_alice', initialWallet)).toBe(false);
     expect(
       canAccessWallet(
         'update',
         { uid: 'pi_alice' },
         'pi_alice',
-        {
-          ...initialWallet,
-          adStreamEnabled: false,
-          pioneerWalletAddress: 'GC4QNJHVWYXOJ5ZO3SDCCAITO7IE6VM22CKPPGQJL737AOWUTVLJQE7X',
-        },
+        { ...initialWallet, adStreamEnabled: false },
         initialWallet
       )
-    ).toBe(true);
+    ).toBe(false);
   });
 });

@@ -1,10 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from "react";
-import {
-  getPioneerRewardsState,
-  subscribeRewardsState,
-  addMerchantPiCredit,
-  spendMerchantPiBalance,
-} from "./communityRewardsService";
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
 
 export interface H2WContextValue {
   piBalance: number;
@@ -62,7 +56,7 @@ export const MERCHANT_SUBSCRIPTION_PI = {
 } as const;
 
 export const TEST_MODE = true;
-export const AD_REWARD_PI = 0.25;
+export const AD_REWARD_PI = 0;
 
 function isNewDay(lastResetTs: number): boolean {
   const now = new Date();
@@ -104,10 +98,8 @@ function getNowTs(): number {
 }
 
 export function H2WProvider({ children }: H2WProviderProps) {
-  const [piBalance, setPiBalance] = useState<number>(() => getPioneerRewardsState().piBalance);
-  const [merchantPiBalance, setMerchantPiBalance] = useState<number>(() => getPioneerRewardsState().merchantPiBalance);
-  const merchantBalanceRef = useRef<number>(merchantPiBalance);
-  merchantBalanceRef.current = merchantPiBalance;
+  const piBalance = 0;
+  const merchantPiBalance = 0;
 
   const [h2wDaily, setH2wDaily] = useState<number>(() => {
     if (typeof window !== "undefined") {
@@ -157,20 +149,6 @@ export function H2WProvider({ children }: H2WProviderProps) {
     return 0;
   });
 
-  useEffect(() => {
-    const syncNow = () => {
-      const state = getPioneerRewardsState();
-      setPiBalance(state.piBalance);
-      merchantBalanceRef.current = state.merchantPiBalance;
-      setMerchantPiBalance(state.merchantPiBalance);
-    };
-    syncNow();
-    return subscribeRewardsState((state) => {
-      setPiBalance(state.piBalance);
-      merchantBalanceRef.current = state.merchantPiBalance;
-      setMerchantPiBalance(state.merchantPiBalance);
-    });
-  }, []);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.DAILY, h2wDaily.toString());
@@ -258,38 +236,17 @@ export function H2WProvider({ children }: H2WProviderProps) {
     localStorage.setItem(STORAGE_KEYS.MONTHLY_RESET, getNowTs().toString());
   }, []);
 
-  const addMerchantPiBalance = useCallback((amount: number) => {
-    const updated = addMerchantPiCredit(amount);
-    merchantBalanceRef.current = updated;
-    setMerchantPiBalance(updated);
+  const addMerchantPiBalance = useCallback((_amount: number) => {
+    // Modello v2.0: nessun saldo interno esercente in custodia
   }, []);
 
-  const spendMerchantPi = useCallback((amountPi: number, description = 'Spesa vetrina esercente') => {
-    const result = spendMerchantPiBalance(amountPi, description);
-    if (!result.success) return false;
-    merchantBalanceRef.current = result.newMerchantBalance;
-    setMerchantPiBalance(result.newMerchantBalance);
-    return true;
+  const spendMerchantPi = useCallback((_amountPi: number, _description = 'Spesa vetrina esercente') => {
+    return false;
   }, []);
 
   const deductMerchantSubscription = useCallback(
-    (period: "DAILY" | "WEEKLY" | "MONTHLY" | "DAILY_SCONTO" | "WEEKLY_SCONTO" | "MONTHLY_SCONTO"): boolean => {
-      const cost = MERCHANT_SUBSCRIPTION_PI[period];
-      const currentStored = getPioneerRewardsState().merchantPiBalance;
-      const available = Math.max(merchantBalanceRef.current, currentStored);
-
-      if (available < cost) {
-        return false;
-      }
-
-      const result = spendMerchantPiBalance(cost, `Abbonamento Esercente (${period})`);
-      if (!result.success) {
-        return false;
-      }
-
-      merchantBalanceRef.current = result.newMerchantBalance;
-      setMerchantPiBalance(result.newMerchantBalance);
-      return true;
+    (_period: "DAILY" | "WEEKLY" | "MONTHLY" | "DAILY_SCONTO" | "WEEKLY_SCONTO" | "MONTHLY_SCONTO"): boolean => {
+      return false;
     },
     []
   );

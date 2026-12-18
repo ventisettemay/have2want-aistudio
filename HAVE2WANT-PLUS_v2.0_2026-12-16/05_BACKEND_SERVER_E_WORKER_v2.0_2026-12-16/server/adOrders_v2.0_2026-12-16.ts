@@ -2,13 +2,14 @@
 // Flusso: richiesta produzione banner/video → upload bozze/file → revisione → approvazione → cambio stato.
 // Persistenza su file JSON locale (stesso pattern di adStore/idempotencyStore). Nessuna nuova dipendenza.
 
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type {
   AdCreative,
   AdCreativeStatus,
 } from './adTypes';
-import { getCreative, approveCreative } from './adStore';
+import { getCampaign, getCreative, approveCreative } from './adStore';
 import { validateFileUpload } from './adSecurity';
 
 const STORE_PATH = path.resolve(process.cwd(), '.runtime-ads-orders.json');
@@ -96,6 +97,7 @@ export interface SubmitDraftInput {
   mimeType: string;
   sizeBytes: number;
   uploadedBy: string;
+  uploaderRole?: 'advertiser' | 'creator' | 'platform';
   message?: string;
 }
 
@@ -111,6 +113,7 @@ export interface ChangeOrderStatusInput {
   orderId: string;
   status: CreativeOrderStatus;
   changedBy: string;
+  changedByRole?: 'advertiser' | 'creator' | 'platform';
   reason?: string;
 }
 
@@ -154,7 +157,7 @@ function markDirty(): void {
 }
 
 function genId(): string {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return crypto.randomUUID();
 }
 
 function nowMs(): number {
@@ -179,9 +182,16 @@ export function listOrdersByCreator(creatorId: string): CreativeOrder[] {
   return Object.values(loadStore().orders).filter((o) => o.creatorId === creatorId);
 }
 
-export function findOrderByIdempotencyKey(idempotencyKey: string): CreativeOrder | null {
+export function findOrderByIdempotencyKey(
+  idempotencyKey: string,
+  advertiserId?: string
+): CreativeOrder | null {
   return (
-    Object.values(loadStore().orders).find((o) => o.idempotencyKey === idempotencyKey) ?? null
+    Object.values(loadStore().orders).find(
+      (o) =>
+        o.idempotencyKey === idempotencyKey &&
+        (advertiserId === undefined || o.advertiserId === advertiserId)
+    ) ?? null
   );
 }
 
@@ -195,7 +205,7 @@ export function saveOrder(order: CreativeOrder): void {
 export function createOrder(input: CreateCreativeOrderInput): CreativeOrder {
   const idempotencyKey = input.idempotencyKey || genId();
 
-  const existing = findOrderByIdempotencyKey(idempotencyKey);
+  const existing = findOrderByIdempotencyKey(idempotencyKey, input.advertiserId);
   if (existing) {
     return existing;
   }
@@ -225,11 +235,23 @@ export function createOrder(input: CreateCreativeOrderInput): CreativeOrder {
   return order;
 }
 
+function resolveOrderRole(
+  order: CreativeOrder,
+  actorId: string,
+  explicitRole?: 'advertiser' | 'creator' | 'platform'
+): 'advertiser' | 'creator' | 'platform' {
+  if (explicitRole) return explicitRole;
+  if (order.creatorId && actorId === order.creatorId) return 'creator';
+  if (actorId === order.advertiserId) return 'advertiser';
+  return 'platform';
+}
+
 export function updateOrderStatus(
   orderId: string,
   status: CreativeOrderStatus,
   changedBy: string,
-  reason?: string
+  reason?: string,
+  changedByRole?: 'advertiser' | 'creator' | 'platform'
 ): CreativeOrder | null {
   const store = loadStore();
   const order = store.orders[orderId];
@@ -238,7 +260,8 @@ export function updateOrderStatus(
   order.status = status;
   order.updatedAt = nowMs();
   if (reason) {
-    addOrderMessage(orderId, changedBy, 'platform', `Stato cambiato: ${status}. ${reason || ''}`);
+    const role = resolveOrderRole(order, changedBy, changedByRole);
+    addOrderMessage(orderId, changedBy, role, `Stato cambiato: ${status}. ${reason || ''}`);
   }
   if (status === 'approved') order.approvedAt = nowMs();
   if (status === 'rejected') order.rejectedReason = reason;
@@ -302,7 +325,8 @@ export function submitDraft(
   order.updatedAt = nowMs();
 
   if (input.message) {
-    addOrderMessage(orderId, input.uploadedBy, 'advertiser', input.message, file.id);
+    const role = resolveOrderRole(order, input.uploadedBy, input.uploaderRole);
+    addOrderMessage(orderId, input.uploadedBy, role, input.message, file.id);
   }
 
   markDirty();
@@ -414,20 +438,37 @@ export function resetForTests(): void {
  */
 export function linkOrderToCreative(
   orderId: string,
-  creativeId: string
+  creativeId: string,
+  actorId?: string,
+  actorRole?: 'advertiser' | 'creator' | 'platform'
 ): { order: CreativeOrder | null; creative: AdCreative | null; error?: string } {
   const order = getOrder(orderId);
   if (!order) {
     return { order: null, creative: null, error: 'Ordine non trovato' };
   }
 
-  // la creatività deve essere già approvata
+  if (
+    actorId &&
+    actorRole !== 'platform' &&
+    order.advertiserId !== actorId &&
+    order.creatorId !== actorId
+  ) {
+    return { order, creative: null, error: 'Accesso negato a questo ordine' };
+  }
+
+  // la creatività deve essere già approvata e appartenere all'inserzionista dell'ordine
   const creative = getCreative(creativeId);
   if (!creative) {
     return { order, creative: null, error: 'Creatività non trovata' };
   }
   if (creative.status !== 'approved') {
     return { order, creative, error: 'La creatività non è ancora approvata' };
+  }
+
+  const campaign = getCampaign(creative.campaignId);
+  const creativeOwnerId = campaign?.advertiserId || creative.advertiserId;
+  if (actorRole !== 'platform' && (!creativeOwnerId || creativeOwnerId !== order.advertiserId)) {
+    return { order, creative, error: 'La creatività non appartiene al proprietario dell\'ordine' };
   }
 
   order.creativeId = creativeId;

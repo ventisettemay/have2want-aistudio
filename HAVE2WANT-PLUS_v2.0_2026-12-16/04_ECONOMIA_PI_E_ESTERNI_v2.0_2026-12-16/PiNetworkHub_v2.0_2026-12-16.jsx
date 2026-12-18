@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { Sparkles, Globe, ShieldCheck, Zap, Megaphone, Mic, Store, ExternalLink, X, Copy, Check, Coins, ArrowRight } from 'lucide-react';
+import { Globe, Zap, Megaphone, Mic, Store, X, Copy, Check } from 'lucide-react';
 import { toast } from 'sonner';
 
 export default function PiNetworkHub({
   isOpen = false,
   onClose = () => {},
   onOpenAdModal = () => {},
-  onOpenRewardsHub = () => {},
+  onOpenRewardsHub: _onOpenRewardsHub = () => {},
 }) {
   const [copiedUrl, setCopiedUrl] = useState(false);
 
@@ -72,32 +72,6 @@ export default function PiNetworkHub({
             <div className="p-2.5 rounded-xl bg-slate-950/80 font-mono text-[11px] text-amber-200 break-all select-all">
               {currentAppUrl}
             </div>
-          </div>
-
-          {/* BOX PUNTI COMUNITARI & PRELIEVO PI NETWORK */}
-          <div className="p-4 rounded-2xl bg-zinc-900 border border-amber-500/30 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <Coins className="w-4 h-4 text-amber-400" />
-                <h3 className="font-black text-white text-sm">Punti Comunitari &amp; Prelievo Pi</h3>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-bold">
-                  Soglia: 0.50 π
-                </span>
-              </div>
-              <p className="text-slate-400 text-xs">
-                Preleva sul tuo Pi Wallet esterno senza custodia (fee rete: -0.01 π).
-              </p>
-            </div>
-            <button
-              onClick={() => {
-                onClose();
-                onOpenRewardsHub();
-              }}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-300 text-slate-950 font-black text-xs shrink-0 cursor-pointer active:scale-95 transition-all flex items-center gap-1.5"
-            >
-              <span>Gestisci Punti &amp; Preleva π</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
           </div>
 
           {/* 3 Pilastri Compatti */}

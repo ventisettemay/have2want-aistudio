@@ -2,6 +2,7 @@
 // Persistenza su file JSON locale, stesso pattern di adStore/adOrders.
 // Nessuna nuova dipendenza esterna.
 
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
@@ -106,14 +107,7 @@ function saveMedia(): void {
 }
 
 function genId(): string {
-  const buf = new Uint8Array(4);
-  try {
-    crypto.getRandomValues(buf);
-  } catch {
-    // fallback se Web Crypto non disponibile
-  }
-  const hex = Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
-  return `${Date.now().toString(36)}-${hex}`;
+  return crypto.randomUUID();
 }
 
 function nowMs(): number {
@@ -167,8 +161,27 @@ export function updateProject(
 ): CreativeProject | null {
   const store = loadProjects();
   const project = store.projects[id];
-  if (!project) return null;
-  Object.assign(project, patch);
+  if (!project || !patch || typeof patch !== 'object') return null;
+
+  if (typeof patch.name === 'string') project.name = patch.name;
+  if (patch.canvasState && typeof patch.canvasState === 'object' && !Array.isArray(patch.canvasState)) {
+    project.canvasState = patch.canvasState;
+  }
+  if (typeof patch.width === 'number' && Number.isFinite(patch.width) && patch.width > 0) {
+    project.width = patch.width;
+  }
+  if (typeof patch.height === 'number' && Number.isFinite(patch.height) && patch.height > 0) {
+    project.height = patch.height;
+  }
+  if (typeof patch.format === 'string') project.format = patch.format;
+  if (patch.status && ['draft', 'exported', 'submitted'].includes(patch.status)) {
+    project.status = patch.status;
+  }
+  if (typeof patch.exportedUrl === 'string') project.exportedUrl = patch.exportedUrl;
+  if (typeof patch.mimeType === 'string') project.mimeType = patch.mimeType;
+  if (typeof patch.campaignId === 'string') project.campaignId = patch.campaignId;
+  if (typeof patch.orderId === 'string') project.orderId = patch.orderId;
+
   project.updatedAt = nowMs();
   _projectsDirty = true;
   saveProjects();

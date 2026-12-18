@@ -133,129 +133,22 @@ describe('A2U Stellar/Horizon Ed25519 XDR Signer & Wallet Points Firestore Sync'
     expect(seenUrls.some((u) => u.includes('https://api.testnet.minepi.com/transactions'))).toBe(true);
   });
 
-  it('POST /api/wallet/points autentica il Pioneer, impedisce spoofing UID e aggiorna atomicamente Firestore', async () => {
-    const rsaKeyPair = await crypto.subtle.generateKey(
-      {
-        name: 'RSASSA-PKCS1-v1_5',
-        modulusLength: 2048,
-        publicExponent: new Uint8Array([1, 0, 1]),
-        hash: 'SHA-256',
-      },
-      true,
-      ['sign', 'verify']
-    );
-    const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', rsaKeyPair.privateKey));
-    let bin = '';
-    for (let i = 0; i < pkcs8.length; i++) bin += String.fromCharCode(pkcs8[i]);
-    const privateKeyPem = `-----BEGIN PRIVATE KEY-----\n${btoa(bin)}\n-----END PRIVATE KEY-----`;
-
-    const env = {
-      FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({
-        project_id: 'demo-proj',
-        client_email: 'sa@demo-proj.iam.gserviceaccount.com',
-        private_key: privateKeyPem,
-      }),
-    };
-
-    // 1. Senza token -> 401
-    const unauthRes = await handleWorkerRequest(
+  it('POST /api/wallet/points restituisce 410 (disattivato nel Modello v2.0)', async () => {
+    const resUnauth = await handleWorkerRequest(
       new Request('https://urbano3d.example/api/wallet/points', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ walletId: 'uid_abc', pointsDelta: 120, txId: 'rew_1' }),
       }),
-      env
+      {}
     );
-    expect(unauthRes.status).toBe(401);
+    expect(resUnauth.status).toBe(410);
+    const jsonUnauth: any = await resUnauth.json();
+    expect(jsonUnauth.success).toBe(false);
+    expect(jsonUnauth.synced).toBe(false);
+    expect(jsonUnauth.disabled).toBe(true);
 
-    let storedPoints = 120;
-    const storedHistory: any[] = [];
-
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: any, init: any) => {
-      const url = typeof input === 'string' ? input : input.url;
-      if (url === 'https://api.minepi.com/v2/me') {
-        return new Response(JSON.stringify({ uid: 'uid_abc', username: '@pioneer_real' }), {
-          status: 200,
-        });
-      }
-      if (url === 'https://oauth2.googleapis.com/token') {
-        return new Response(JSON.stringify({ access_token: 'goog_sa_access', expires_in: 3600 }), {
-          status: 200,
-        });
-      }
-      if (url.includes('/documents/wallets/uid_abc') && (init?.method || 'GET') === 'GET') {
-        return new Response(
-          JSON.stringify({
-            updateTime: '2026-11-17T08:00:00Z',
-            fields: {
-              walletId: { stringValue: 'uid_abc' },
-              pointsBalance: { integerValue: String(storedPoints) },
-              totalPointsEarned: { integerValue: String(storedPoints) },
-              merchantPiBalance: { integerValue: '0' },
-              history: {
-                arrayValue: {
-                  values: storedHistory.map((h) => ({
-                    mapValue: { fields: { id: { stringValue: h.id } } },
-                  })),
-                },
-              },
-            },
-          }),
-          { status: 200 }
-        );
-      }
-      if (url.includes('/documents/wallets/uid_abc') && init?.method === 'PATCH') {
-        const parsed = JSON.parse(String(init.body));
-        storedPoints = Number(parsed.fields.pointsBalance.integerValue);
-        storedHistory.unshift({ id: 'rew_verified_1' });
-        return new Response(JSON.stringify({ fields: parsed.fields }), { status: 200 });
-      }
-      return new Response('{}', { status: 404 });
-    });
-
-    // 2. Tentativo di aggiornare il wallet di un altro utente -> 403
-    const spoofRes = await handleWorkerRequest(
-      new Request('https://urbano3d.example/api/wallet/points', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer valid_pi_token',
-        },
-        body: JSON.stringify({
-          walletId: 'uid_victim',
-          pointsDelta: 120,
-          txId: 'rew_spoof',
-        }),
-      }),
-      env
-    );
-    expect(spoofRes.status).toBe(403);
-
-    // 3. Aggiornamento legittimo -> 200 e persistenza 120 + 120 = 240
-    const syncRes = await handleWorkerRequest(
-      new Request('https://urbano3d.example/api/wallet/points', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer valid_pi_token',
-        },
-        body: JSON.stringify({
-          walletId: 'uid_abc',
-          pointsDelta: 120,
-          actionType: 'REAL_LISTING_VERIFIED',
-          description: 'Annuncio reale verificato',
-          txId: 'rew_verified_1',
-        }),
-      }),
-      env
-    );
-    const syncJson: any = await syncRes.json();
-    expect(syncRes.status).toBe(200);
-    expect(syncJson.synced).toBe(true);
-    expect(syncJson.pointsBalance).toBe(240);
-
-    // 4. Idempotenza su stessa txId -> deduplicated: true, nessun doppio accredito
-    const replayRes = await handleWorkerRequest(
+    const resAuth = await handleWorkerRequest(
       new Request('https://urbano3d.example/api/wallet/points', {
         method: 'POST',
         headers: {
@@ -269,11 +162,10 @@ describe('A2U Stellar/Horizon Ed25519 XDR Signer & Wallet Points Firestore Sync'
           txId: 'rew_verified_1',
         }),
       }),
-      env
+      {}
     );
-    const replayJson: any = await replayRes.json();
-    expect(replayRes.status).toBe(200);
-    expect(replayJson.deduplicated).toBe(true);
-    expect(replayJson.pointsBalance).toBe(240);
+    expect(resAuth.status).toBe(410);
+    const jsonAuth: any = await resAuth.json();
+    expect(jsonAuth.disabled).toBe(true);
   });
 });

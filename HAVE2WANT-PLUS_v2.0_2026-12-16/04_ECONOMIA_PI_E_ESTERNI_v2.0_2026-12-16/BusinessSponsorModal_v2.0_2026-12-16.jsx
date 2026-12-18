@@ -9,7 +9,6 @@ import {
 } from '@/lib/countryAdvertisingPricing';
 import { executePiSdkPayment } from '@/lib/piSdkService';
 import { findCountryByNameOrCode, WORLD_COUNTRIES } from '@/lib/worldAtlas';
-import { spendMerchantPiBalance } from '@/lib/communityRewardsService';
 import { HAVE2WANT_COMMERCIAL_CHARTER } from '@/data/commercialCharter';
 import { resolveApiUrl } from '@/lib/apiConfig';
 
@@ -149,16 +148,11 @@ export default function BusinessSponsorModal({
         resolvedTxId = paymentResult.txId;
       } else if (paymentMethod === 'PI_WALLET_NONCUSTODIAL') {
         const cleanHash = externalPiTx.trim();
-        if (cleanHash.length >= 10) {
-          resolvedTxId = cleanHash;
-        } else {
-          const spent = spendMerchantPiBalance(pricing.currentPricePi, `Promo vetrina ${name.trim()}`);
-          if (!spent?.success) {
-            toast.error(`Saldo Pi insufficiente (${pricing.currentPricePi} π).`);
-            return;
-          }
-          resolvedTxId = `PI-MERCH-${Date.now()}`;
+        if (cleanHash.length < 10) {
+          toast.error('Inserisci un TX Hash Pi Wallet valido (oppure paga direttamente con Pi SDK).');
+          return;
         }
+        resolvedTxId = cleanHash;
       } else {
         resolvedTxId = `PI-AD-NET-${Date.now()}`;
       }

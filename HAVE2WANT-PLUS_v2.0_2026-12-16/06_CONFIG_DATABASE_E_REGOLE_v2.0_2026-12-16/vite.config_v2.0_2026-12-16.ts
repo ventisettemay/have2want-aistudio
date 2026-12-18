@@ -126,11 +126,25 @@ function testnetDevServerPlugin(): Plugin {
             return;
           }
 
+          const MAX_TESTNET_PUBLISH_BYTES = 6 * 1024 * 1024;
           const chunks: Buffer[] = [];
+          let totalBytes = 0;
+          let oversized = false;
           req.on('data', (chunk) => {
-            chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+            if (oversized) return;
+            const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+            totalBytes += buf.length;
+            if (totalBytes > MAX_TESTNET_PUBLISH_BYTES) {
+              oversized = true;
+              res.statusCode = 413;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: false, error: 'Payload troppo grande (max 6MB)' }));
+              return;
+            }
+            chunks.push(buf);
           });
           req.on('end', () => {
+            if (oversized) return;
             try {
               const buffer = Buffer.concat(chunks);
               const input = contentType.includes('multipart/form-data')
@@ -151,22 +165,54 @@ function testnetDevServerPlugin(): Plugin {
 
         // 3. STATIC /uploads/<filename>
         if (url.startsWith('/uploads/')) {
-          const filename = path.basename(url.split('?')[0]);
-          const filePath = path.join(UPLOAD_FOLDER, filename);
-          if (fs.existsSync(filePath)) {
-            const ext = path.extname(filename).toLowerCase();
-            const mimeTypes: Record<string, string> = {
-              '.jpg': 'image/jpeg',
-              '.jpeg': 'image/jpeg',
-              '.png': 'image/png',
-              '.gif': 'image/gif',
-              '.webp': 'image/webp',
-            };
-            res.setHeader('Content-Type', mimeTypes[ext] || 'application/octet-stream');
-            res.statusCode = 200;
-            fs.createReadStream(filePath).pipe(res);
+          const rawPath = url.split('?')[0].slice('/uploads/'.length);
+          let decodedName = '';
+          try {
+            decodedName = decodeURIComponent(rawPath);
+          } catch {
+            res.statusCode = 400;
+            res.end('Bad Request');
             return;
           }
+          if (
+            !decodedName ||
+            decodedName.includes('..') ||
+            decodedName.includes('/') ||
+            decodedName.includes('\\') ||
+            decodedName.startsWith('.')
+          ) {
+            res.statusCode = 403;
+            res.end('Forbidden');
+            return;
+          }
+          const safeFilename = path.basename(decodedName);
+          const resolvedRoot = path.resolve(UPLOAD_FOLDER);
+          const filePath = path.resolve(resolvedRoot, safeFilename);
+          if (!filePath.startsWith(resolvedRoot + path.sep)) {
+            res.statusCode = 403;
+            res.end('Forbidden');
+            return;
+          }
+          const ext = path.extname(safeFilename).toLowerCase();
+          const mimeTypes: Record<string, string> = {
+            '.jpg': 'image/jpeg',
+            '.jpeg': 'image/jpeg',
+            '.png': 'image/png',
+            '.gif': 'image/gif',
+            '.webp': 'image/webp',
+          };
+          const mimeType = mimeTypes[ext];
+          if (!mimeType || !fs.existsSync(filePath)) {
+            res.statusCode = 404;
+            res.end('Not Found');
+            return;
+          }
+          res.setHeader('Content-Type', mimeType);
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Cache-Control', 'public, max-age=3600');
+          res.statusCode = 200;
+          fs.createReadStream(filePath).pipe(res);
+          return;
         }
 
         next();

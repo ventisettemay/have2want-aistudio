@@ -126,48 +126,21 @@ describe('API Contracts Verification (Worker Parity)', () => {
       expect(true).toBe(true);
     });
 
-    it('POST /api/pi/withdraw requires Idempotency-Key', async () => {
-      // Con PI_API_KEY ma senza accessToken, restituisce 401 (non 400 per Idempotency-Key mancante)
-      // L'ordine di validazione: 1. PI_API_KEY, 2. uid/accessToken, 3. Idempotency-Key
+    it('POST /api/pi/withdraw returns 410 (disabled in Model v2.0)', async () => {
       const res = await request('/api/pi/withdraw', 'POST', {
         requestedPi: 1.5,
         walletAddress: 'GC4QNJHVWYXOJ5ZO3SDCCAITO7IE6VM22CKPPGQJL737AOWUTVLJQE7X',
         uid: 'uid_test',
       }, {}, baseEnv as Record<string, string>);
-      expect([400, 401]).toContain(res.status);
+      expect(res.status).toBe(410);
       const data = await res.json();
       expect(data.success).toBe(false);
-    });
-
-    it('POST /api/pi/withdraw validates amount range', async () => {
-      const headers = { 'Idempotency-Key': 'test-key-1' };
-      const resLow = await request('/api/pi/withdraw', 'POST', {
-        requestedPi: 0.25,
-        walletAddress: 'GC4QNJHVWYXOJ5ZO3SDCCAITO7IE6VM22CKPPGQJL737AOWUTVLJQE7X',
-        uid: 'uid_test',
-      }, headers, baseEnv as Record<string, string>);
-      expect(resLow.status).toBe(400);
-
-      const resHigh = await request('/api/pi/withdraw', 'POST', {
-        requestedPi: 250,
-        walletAddress: 'GC4QNJHVWYXOJ5ZO3SDCCAITO7IE6VM22CKPPGQJL737AOWUTVLJQE7X',
-        uid: 'uid_test',
-      }, headers, baseEnv as Record<string, string>);
-      expect(resHigh.status).toBe(400);
-    });
-
-    it('POST /api/pi/withdraw requires uid and accessToken when PI_API_KEY configured', async () => {
-      const headers = { 'Idempotency-Key': 'test-key-2' };
-      const res = await request('/api/pi/withdraw', 'POST', {
-        requestedPi: 1.5,
-        walletAddress: 'GC4QNJHVWYXOJ5ZO3SDCCAITO7IE6VM22CKPPGQJL737AOWUTVLJQE7X',
-      }, headers, baseEnv as Record<string, string>);
-      expect(res.status).toBe(401);
+      expect(data.disabled).toBe(true);
     });
   });
 
   describe('Wallet Endpoints', () => {
-    it('POST /api/wallet/points requires authentication', async () => {
+    it('POST /api/wallet/points returns 410 (disabled in Model v2.0)', async () => {
       const res = await request('/api/wallet/points', 'POST', {
         walletId: 'uid_test',
         pointsDelta: 10,
@@ -175,9 +148,10 @@ describe('API Contracts Verification (Worker Parity)', () => {
         description: 'Test',
         txId: 'tx_test_1',
       }, {}, {} as Record<string, string>);
-      expect(res.status).toBe(401);
+      expect(res.status).toBe(410);
       const data = await res.json();
       expect(data.success).toBe(false);
+      expect(data.disabled).toBe(true);
     });
   });
 

@@ -51,18 +51,37 @@ const ALLOWED_MIME_TYPES = new Set([
 
 const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
 
-// Pattern per rilevamento SSRF: indirizzi interni, localhost, link-local, metadata cloud
+// Pattern per rilevamento SSRF: indirizzi interni, localhost, link-local, metadata cloud, IPv6 privati
 const SSRF_HOST_PATTERNS = [
   /^localhost$/i,
+  /\.localhost$/i,
+  /\.local$/i,
+  /\.internal$/i,
+  /^0\.\d{1,3}\.\d{1,3}\.\d{1,3}$/,
   /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/,
   /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/,
   /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/,
   /^192\.168\.\d{1,3}\.\d{1,3}$/,
   /^169\.254\.\d{1,3}\.\d{1,3}$/, // link-local / AWS metadata
-  /^0\.0\.0\.0$/,
-  /^\[::1\]$/,
-  /^\[fd[0-9a-f]{2}:[0-9a-f]{4}:[0-9a-f]{4}:/i, // IPv6 unique local
+  /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/, // CGNAT 100.64.0.0/10
+  /^\[?::1\]?$/i,
+  /^\[?::\]?$/i,
+  /^\[?::ffff:(127|10|0|169\.254|192\.168|172\.(1[6-9]|2\d|3[01]))\./i,
+  /^\[?(fc|fd)[0-9a-f]{2}:/i, // IPv6 unique local
+  /^\[?fe[89ab][0-9a-f]:/i, // IPv6 link-local
 ];
+
+function getPiApiBase(): string {
+  const raw = typeof process !== 'undefined' ? process.env.PI_API_BASE : '';
+  return (raw || 'https://api.minepi.com/v2').trim().replace(/\/+$/, '');
+}
+
+function timingSafeStringEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 // ========== Audit Log ==========
 
@@ -159,39 +178,82 @@ export function getAuditLog(limit = 100): AuditEntry[] {
 
 // ========== Autenticazione ==========
 
-export function authenticateRequest(req: Request): AdAuthResult {
+export async function authenticateRequest(req: Request): Promise<AdAuthResult> {
   // 1. Pi Network Bearer token (Authorization: Bearer <access_token>)
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const token = authHeader.slice(7).trim();
     if (token) {
-      // Il token Pi viene verificato lato server tramite /v2/me quando PI_API_KEY è configurata.
-      // Se non configurato, accettiamo il token come identificativo utente (fail-open per sviluppo locale).
-      const userId = `pi_${token.slice(0, 16)}`;
-      return {
-        authenticated: true,
-        userId,
-        role: 'user',
-        tokenType: 'pi_bearer',
-      };
+      const expectedApiKey = process.env.PI_API_KEY;
+      if (expectedApiKey && timingSafeStringEqual(token, expectedApiKey)) {
+        return {
+          authenticated: true,
+          userId: 'system',
+          role: 'platform',
+          tokenType: 'api_key',
+        };
+      }
+
+      try {
+        const meRes = await fetch(`${getPiApiBase()}/me`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${token}` },
+          redirect: 'error',
+        });
+        if (meRes.ok) {
+          const meData: any = await meRes.json().catch(() => ({}));
+          if (meData?.uid) {
+            return {
+              authenticated: true,
+              userId: String(meData.uid),
+              role: 'user',
+              tokenType: 'pi_bearer',
+            };
+          }
+        }
+      } catch {
+        // fetch failed or network error -> fail closed
+      }
     }
   }
 
   // 2. Firebase ID token (X-Firebase-Token: <id_token>)
-  const firebaseToken = req.headers['x-firebase-token'];
-  if (firebaseToken && typeof firebaseToken === 'string' && firebaseToken.length > 0) {
-    return {
-      authenticated: true,
-      userId: `firebase_${firebaseToken.slice(0, 16)}`,
-      role: 'user',
-      tokenType: 'firebase_id',
-    };
+  const firebaseToken = req.headers['x-firebase-token'] || req.headers['x-firebase-id-token'];
+  if (firebaseToken && typeof firebaseToken === 'string' && firebaseToken.trim().length > 0) {
+    const webApiKey = (process.env.FIREBASE_WEB_API_KEY || '').trim();
+    if (webApiKey) {
+      try {
+        const lookupRes = await fetch(
+          `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(webApiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idToken: firebaseToken.trim() }),
+            redirect: 'error',
+          }
+        );
+        if (lookupRes.ok) {
+          const lookupData: any = await lookupRes.json().catch(() => ({}));
+          const fbUser = Array.isArray(lookupData?.users) ? lookupData.users[0] : null;
+          if (fbUser?.localId) {
+            return {
+              authenticated: true,
+              userId: String(fbUser.localId),
+              role: 'user',
+              tokenType: 'firebase_id',
+            };
+          }
+        }
+      } catch {
+        // lookup failed -> fail closed
+      }
+    }
   }
 
-  // 3. Server-to-server API key (PI_API_KEY header interno, non esposto al client)
+  // 3. Server-to-server API key
   const apiKey = req.headers['x-api-key'] || req.headers['pi-api-key'];
   const expectedApiKey = process.env.PI_API_KEY;
-  if (apiKey && expectedApiKey && String(apiKey) === expectedApiKey) {
+  if (apiKey && expectedApiKey && timingSafeStringEqual(String(apiKey), expectedApiKey)) {
     return {
       authenticated: true,
       userId: 'system',
@@ -274,7 +336,21 @@ export function validateFileUpload({
 export function validateUrlNoSsrf(url: string): { safe: boolean; error?: string } {
   try {
     const parsed = new URL(url);
-    const host = parsed.hostname.toLowerCase();
+    if (parsed.username || parsed.password) {
+      return { safe: false, error: 'URL blocco per protezione SSRF: credenziali inline non consentite' };
+    }
+    const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+    if (!host) {
+      return { safe: false, error: 'URL non valido' };
+    }
+
+    // Blocca formati IP offuscati (intero decimale, esadecimale, ottale)
+    if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host) || /^0[0-7]+\./.test(host)) {
+      return {
+        safe: false,
+        error: `URL blocco per protezione SSRF: host numerico non consentito (${host})`,
+      };
+    }
 
     for (const pattern of SSRF_HOST_PATTERNS) {
       if (pattern.test(host)) {
@@ -314,8 +390,8 @@ export function checkRateLimit(
  * Middleware di autenticazione per rotte ads.
  * Aggiunge req.adAuth con il risultato dell'autenticazione.
  */
-export function adsAuthMiddleware(req: Request, res: Response, next: NextFunction): void {
-  const auth = authenticateRequest(req);
+export async function adsAuthMiddleware(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const auth = await authenticateRequest(req);
   (req as any).adAuth = auth;
 
   if (!auth.authenticated) {

@@ -1,4 +1,3 @@
-import { spendPiBalance } from '@/lib/communityRewardsService';
 import { db } from '@/lib/firebase';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { isValidCoord } from '@/lib/worldAtlas';
@@ -363,29 +362,12 @@ export async function verifySpecialistCap(cityName, currentAbitanti) {
 }
 
 /**
- * Gestore della Tokenomics: Addebita 0.25 π dal wallet interno in Pi Coin
+ * Modello v2.0: accesso gratuito alle interazioni discrete (nessun addebito saldo utente)
  */
-export async function processChatInteractionBilling(profileId) {
-  try {
-    const QUOTA_PI = 0.25;
-    const spend = spendPiBalance(
-      QUOTA_PI,
-      `Sblocco interazione chat discreta - Quota 0.25 π (${profileId || 'pioneer'})`
-    );
-
-    if (!spend.success) {
-      return {
-        success: false,
-        reason: `Saldo insufficiente: servono ${QUOTA_PI} π per avviare la chat discreta.`,
-        piRemaining: spend.newBalancePi,
-      };
-    }
-
-    return {
-      success: true,
-      newBalance: spend.newBalancePi,
-    };
-  } catch (err) {
-    return { success: false, reason: "Errore nell'addebito della quota in Pi Coin" };
-  }
+export async function processChatInteractionBilling(_profileId) {
+  return {
+    success: true,
+    newBalance: 0,
+    freeModelV2: true,
+  };
 }

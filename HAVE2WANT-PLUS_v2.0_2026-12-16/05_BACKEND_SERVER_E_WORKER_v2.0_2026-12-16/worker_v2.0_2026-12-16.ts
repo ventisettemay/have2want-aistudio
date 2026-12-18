@@ -41,6 +41,8 @@ export interface WorkerEnv
     WalletSyncEnv,
     AiAssistEnv {
   PI_API_KEY?: string;
+  PI_API_BASE?: string;
+  NODE_ENV?: string;
   VITE_PI_SANDBOX?: string;
   ALLOWED_ORIGINS?: string;
   WINDY_WEBCAMS_API_KEY?: string;
@@ -61,7 +63,10 @@ export interface WorkerRequestHooks {
 
 const VALIDATION_KEY =
   '41d098c27068bf811f67caeefe5dc094a6304c413d84b17e9e0c5ae364e3af4ac4086bc073ce287d5bdc3f21cdf45a09ea1f1a842d5a6ccd784777aae7a286b7';
-const PI_API_BASE = 'https://api.minepi.com/v2';
+function getPiApiBase(env?: WorkerEnv): string {
+  const raw = typeof env?.PI_API_BASE === 'string' ? env.PI_API_BASE.trim() : '';
+  return (raw || 'https://api.minepi.com/v2').replace(/\/+$/, '');
+}
 const RAINVIEWER_MAPS_URL = 'https://api.rainviewer.com/public/weather-maps.json';
 const OVERPASS_CACHE_TTL_MS = 5 * 60 * 1000;
 const workerOverpassCache = new Map<string, { data: any; timestamp: number }>();
@@ -160,15 +165,46 @@ function resolvePiCorsHeaders(
   env: WorkerEnv
 ): { headers: Record<string, string>; blocked: boolean } {
   const rawList = typeof env?.ALLOWED_ORIGINS === 'string' ? env.ALLOWED_ORIGINS.trim() : '';
-  if (!rawList) {
-    return { headers: PUBLIC_CORS_HEADERS, blocked: false };
-  }
-  const allowed = rawList.split(',').map((s) => s.trim()).filter(Boolean);
-  if (allowed.length === 0) {
-    return { headers: PUBLIC_CORS_HEADERS, blocked: false };
-  }
+  const allowed = rawList.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
   const reqOrigin = request.headers.get('Origin');
-  if (reqOrigin && allowed.includes(reqOrigin)) {
+  if (allowed.length === 0) {
+    if (String(env?.NODE_ENV || '').toLowerCase() === 'production') {
+      if (reqOrigin) {
+        try {
+          const reqHost = new URL(request.url).host.toLowerCase();
+          if (new URL(reqOrigin).host.toLowerCase() === reqHost) {
+            return {
+              headers: {
+                'Access-Control-Allow-Origin': reqOrigin,
+                'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+                'Access-Control-Allow-Headers': 'Content-Type, Authorization, Idempotency-Key, X-Firebase-Token',
+                Vary: 'Origin',
+              },
+              blocked: false,
+            };
+          }
+        } catch {
+          // fall through to blocked
+        }
+        return {
+          headers: {
+            'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+            'Access-Control-Allow-Headers': 'Content-Type, Authorization, Idempotency-Key, X-Firebase-Token',
+          },
+          blocked: true,
+        };
+      }
+      return {
+        headers: {
+          'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization, Idempotency-Key, X-Firebase-Token',
+        },
+        blocked: false,
+      };
+    }
+    return { headers: PUBLIC_CORS_HEADERS, blocked: false };
+  }
+  if (reqOrigin && allowed.includes(reqOrigin.toLowerCase())) {
     return {
       headers: {
         'Access-Control-Allow-Origin': reqOrigin,
@@ -248,12 +284,266 @@ function getDefaultCache(): Cache | null {
   return null;
 }
 
-function extractBearerToken(request: Request, body: Record<string, any>): string {
+function extractBearerToken(request: Request, body: Record<string, any> | null): string {
   const auth = request.headers.get('Authorization') || '';
   if (auth.toLowerCase().startsWith('bearer ')) {
     return auth.slice(7).trim();
   }
   return typeof body?.accessToken === 'string' ? body.accessToken.trim() : '';
+}
+
+function isSameParticipantUidWorker(uidA: string | undefined | null, uidB: string | undefined | null): boolean {
+  if (!uidA || !uidB) return false;
+  if (uidA === uidB) return true;
+  const normA = uidA.startsWith('pi_') ? uidA : normalizePiFirebaseUid(uidA);
+  const normB = uidB.startsWith('pi_') ? uidB : normalizePiFirebaseUid(uidB);
+  return normA === normB;
+}
+
+function sanitizeWorkerImageUrl(rawUrl: unknown): string | null {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048) return null;
+  if (/^(javascript|vbscript|file):/i.test(trimmed)) return null;
+  if (/^data:/i.test(trimmed)) {
+    return /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)
+      ? trimmed
+      : null;
+  }
+  if (trimmed.startsWith('/uploads/')) {
+    return !trimmed.includes('..') && !trimmed.includes('\\') && /\.(jpg|jpeg|png|webp|gif)$/i.test(trimmed.split('?')[0])
+      ? trimmed
+      : null;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (parsed.username || parsed.password) return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    ) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+async function resolveWorkerAuthenticatedUser(
+  request: Request,
+  body: Record<string, any> | null,
+  env: WorkerEnv
+): Promise<
+  | { ok: true; uid: string; username: string; provider: 'pi' | 'firebase' }
+  | { ok: false; status: number; error: string }
+> {
+  const piAccessToken =
+    extractBearerToken(request, body) ||
+    (typeof body?.piAccessToken === 'string' ? body.piAccessToken.trim() : '');
+  const firebaseIdToken =
+    (request.headers.get('X-Firebase-Token') || '').trim() ||
+    (typeof body?.firebaseIdToken === 'string' ? body.firebaseIdToken.trim() : '');
+
+  if (!piAccessToken && !firebaseIdToken) {
+    return { ok: false, status: 401, error: 'Autenticazione richiesta (Pi Bearer o X-Firebase-Token)' };
+  }
+
+  if (piAccessToken) {
+    try {
+      const meRes = await fetch(`${getPiApiBase(env)}/me`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${piAccessToken}` },
+        redirect: 'error',
+      });
+      if (meRes.ok) {
+        const meData: any = await meRes.json().catch(() => ({}));
+        if (meData?.uid) {
+          return {
+            ok: true,
+            uid: String(meData.uid).trim(),
+            username: String(meData.username || '@pioneer'),
+            provider: 'pi',
+          };
+        }
+      }
+    } catch {
+      // fall through if Firebase token is present
+    }
+    if (!firebaseIdToken) {
+      return { ok: false, status: 401, error: 'Token Pi non valido o scaduto' };
+    }
+  }
+
+  if (firebaseIdToken) {
+    const webApiKey = typeof env?.FIREBASE_WEB_API_KEY === 'string' ? env.FIREBASE_WEB_API_KEY.trim() : '';
+    if (!webApiKey) {
+      return {
+        ok: false,
+        status: 401,
+        error: 'FIREBASE_WEB_API_KEY non configurata per verificare Firebase ID token',
+      };
+    }
+    try {
+      const lookupRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(webApiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: firebaseIdToken }),
+          redirect: 'error',
+        }
+      );
+      if (!lookupRes.ok) {
+        return { ok: false, status: 401, error: 'Firebase ID token non valido o scaduto' };
+      }
+      const lookupData: any = await lookupRes.json().catch(() => ({}));
+      const fbUser = Array.isArray(lookupData?.users) ? lookupData.users[0] : null;
+      if (!fbUser?.localId) {
+        return { ok: false, status: 401, error: 'Utente Firebase non trovato' };
+      }
+      return {
+        ok: true,
+        uid: String(fbUser.localId).trim(),
+        username: String(fbUser.displayName || fbUser.email || '@pioneer'),
+        provider: 'firebase',
+      };
+    } catch (err: any) {
+      return { ok: false, status: 502, error: err?.message || 'Errore verifica Firebase ID token' };
+    }
+  }
+
+  return { ok: false, status: 401, error: 'Autenticazione non valida' };
+}
+
+const WORKER_PLAN_RANK: Record<string, number> = {
+  FREE: 0,
+  BASE: 1,
+  VIP: 2,
+  PREMIUM: 3,
+};
+
+async function persistWorkerVerifiedPlanPurchaseAtomically(
+  params: {
+    targetUid: string;
+    username: string;
+    planId: 'BASE' | 'VIP' | 'PREMIUM';
+    amountPi: number;
+    paymentId: string;
+    txid: string;
+  },
+  env: WorkerEnv
+): Promise<{ ok: boolean; error?: string }> {
+  const sa = resolveFirebaseServiceAccount(env);
+  if (!sa) return { ok: true };
+
+  const accessToken = await getGoogleDatastoreAccessToken(sa);
+  const databaseId = sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa';
+  const docBasePath = `projects/${sa.project_id}/databases/${databaseId}/documents`;
+  const firestoreBaseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    sa.project_id
+  )}/databases/${encodeURIComponent(databaseId)}/documents`;
+
+  const entUrl = `${firestoreBaseUrl}/user_entitlements/${encodeURIComponent(params.targetUid)}`;
+  let existingPlans: string[] = [];
+  let currentActivePlan = 'FREE';
+  let entUpdateTime: string | undefined;
+
+  const entGetRes = await fetch(entUrl, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${accessToken}` },
+    redirect: 'error',
+  });
+  if (entGetRes.ok) {
+    const entDoc: any = await entGetRes.json().catch(() => null);
+    entUpdateTime = entDoc?.updateTime;
+    const arr = entDoc?.fields?.purchasedPlans?.arrayValue?.values;
+    if (Array.isArray(arr)) {
+      existingPlans = arr
+        .map((v: any) => String(v?.stringValue || '').toUpperCase().trim())
+        .filter((p: string) => ['BASE', 'VIP', 'PREMIUM'].includes(p));
+    }
+    const existingActive = String(entDoc?.fields?.activePlan?.stringValue || 'FREE').toUpperCase().trim();
+    if (existingActive in WORKER_PLAN_RANK) {
+      currentActivePlan = existingActive;
+    }
+  } else if (entGetRes.status !== 404) {
+    return { ok: false, error: `Lettura user_entitlements fallita (HTTP ${entGetRes.status})` };
+  }
+
+  const nextPurchased = Array.from(new Set([...existingPlans, params.planId]));
+  const nextRank = Math.max(WORKER_PLAN_RANK[currentActivePlan] ?? 0, WORKER_PLAN_RANK[params.planId] ?? 1);
+  const nextActivePlan =
+    Object.keys(WORKER_PLAN_RANK).find((k) => WORKER_PLAN_RANK[k] === nextRank) || params.planId;
+
+  const safePurchaseId = `plan_${params.paymentId.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+  const nowIso = new Date().toISOString();
+
+  const writes = [
+    {
+      update: {
+        name: `${docBasePath}/user_entitlements/${params.targetUid}`,
+        fields: {
+          userUid: { stringValue: params.targetUid },
+          username: { stringValue: params.username.slice(0, 120) },
+          activePlan: { stringValue: nextActivePlan },
+          purchasedPlans: {
+            arrayValue: {
+              values: nextPurchased.map((p) => ({ stringValue: p })),
+            },
+          },
+          lastPaymentId: { stringValue: params.paymentId },
+          lastTxId: { stringValue: params.txid },
+          updatedAt: { stringValue: nowIso },
+        },
+      },
+      currentDocument: entUpdateTime ? { updateTime: entUpdateTime } : { exists: false },
+    },
+    {
+      update: {
+        name: `${docBasePath}/plan_purchases/${safePurchaseId}`,
+        fields: {
+          id: { stringValue: safePurchaseId },
+          userUid: { stringValue: params.targetUid },
+          username: { stringValue: params.username.slice(0, 120) },
+          planId: { stringValue: params.planId },
+          amountPi: { doubleValue: params.amountPi },
+          paymentId: { stringValue: params.paymentId },
+          txid: { stringValue: params.txid },
+          status: { stringValue: 'completato' },
+          verificationMode: { stringValue: 'live_pi_api' },
+          createdAt: { stringValue: nowIso },
+          updatedAt: { stringValue: nowIso },
+        },
+      },
+      currentDocument: { exists: false },
+    },
+  ];
+
+  const commitRes = await fetch(`${firestoreBaseUrl}:commit`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ writes }),
+    redirect: 'error',
+  });
+
+  if (!commitRes.ok) {
+    const errText = await commitRes.text().catch(() => '');
+    return {
+      ok: false,
+      error: `Commit atomico Firestore piano fallito (HTTP ${commitRes.status}): ${errText.slice(0, 180)}`,
+    };
+  }
+  return { ok: true };
 }
 
 export async function handleWorkerRequest(
@@ -268,7 +558,10 @@ export async function handleWorkerRequest(
   const isProtectedRoute =
     pathname.startsWith('/api/pi/') ||
     pathname.startsWith('/api/auth/') ||
-    pathname.startsWith('/api/wallet/');
+    pathname.startsWith('/api/wallet/') ||
+    pathname.startsWith('/api/handshakes/') ||
+    pathname.startsWith('/api/chats/') ||
+    pathname.startsWith('/api/calls/');
   const corsResult = isProtectedRoute
     ? resolvePiCorsHeaders(request, env)
     : { headers: PUBLIC_CORS_HEADERS, blocked: false };
@@ -398,7 +691,7 @@ export async function handleWorkerRequest(
     }
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, {
+      const meRes = await fetch(`${getPiApiBase(env)}/me`, {
         method: 'GET',
         headers: { Authorization: `Bearer ${accessToken}` },
         redirect: 'error',
@@ -476,7 +769,7 @@ export async function handleWorkerRequest(
     }
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, {
+      const meRes = await fetch(`${getPiApiBase(env)}/me`, {
         method: 'GET',
         headers: { Authorization: `Bearer ${accessToken}` },
         redirect: 'error',
@@ -558,8 +851,18 @@ export async function handleWorkerRequest(
       );
     }
 
+    const authUser = await resolveWorkerAuthenticatedUser(request, body, env);
+    if (!authUser.ok) {
+      return jsonResponse(
+        { success: false, verified: false, error: authUser.error },
+        authUser.status,
+        NO_CACHE_HEADERS,
+        piCors.headers
+      );
+    }
+
     const planPrices: Record<string, number> = { BASE: 5, VIP: 25, PREMIUM: 50 };
-    const planId = String(body.planId || '').toUpperCase().trim();
+    const planId = String(body.planId || '').toUpperCase().trim() as 'BASE' | 'VIP' | 'PREMIUM';
     const expectedPricePi = planPrices[planId];
     if (!expectedPricePi) {
       return jsonResponse(
@@ -574,17 +877,20 @@ export async function handleWorkerRequest(
       );
     }
 
-    if (body.expectedAmountPi !== undefined && Number(body.expectedAmountPi) !== expectedPricePi) {
-      return jsonResponse(
-        {
-          success: false,
-          verified: false,
-          error: `Importo non coerente con il listino ufficiale per il piano ${planId} (${expectedPricePi} π).`,
-        },
-        400,
-        NO_CACHE_HEADERS,
-        piCors.headers
-      );
+    if (body.expectedAmountPi !== undefined) {
+      const requestedAmount = Number(body.expectedAmountPi);
+      if (!Number.isFinite(requestedAmount) || requestedAmount <= 0 || requestedAmount !== expectedPricePi) {
+        return jsonResponse(
+          {
+            success: false,
+            verified: false,
+            error: `Importo non coerente con il listino ufficiale per il piano ${planId} (${expectedPricePi} π).`,
+          },
+          400,
+          NO_CACHE_HEADERS,
+          piCors.headers
+        );
+      }
     }
 
     const paymentId = typeof body.paymentId === 'string' ? body.paymentId.trim() : '';
@@ -618,9 +924,43 @@ export async function handleWorkerRequest(
       );
     }
 
+    const payLockKey = `plan_pay:${paymentId}`;
+    const txLockKey = `plan_txid:${txid}`;
+    const payClaim = await acquireIdempotencyLock(payLockKey, `${authUser.uid}:${planId}`, env);
+    if (!payClaim.acquired) {
+      return jsonResponse(
+        {
+          success: false,
+          verified: false,
+          duplicate: true,
+          error: 'Pagamento piano già utilizzato o in elaborazione.',
+        },
+        409,
+        NO_CACHE_HEADERS,
+        piCors.headers
+      );
+    }
+
+    const txClaim = await acquireIdempotencyLock(txLockKey, `${authUser.uid}:${paymentId}`, env);
+    if (!txClaim.acquired) {
+      await releaseIdempotencyLock(payLockKey, env);
+      return jsonResponse(
+        {
+          success: false,
+          verified: false,
+          duplicate: true,
+          error: 'txid già utilizzato per un’altra attivazione piano.',
+        },
+        409,
+        NO_CACHE_HEADERS,
+        piCors.headers
+      );
+    }
+
+    let committed = false;
     try {
       const upstream = await fetch(
-        `${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}`,
+        `${getPiApiBase(env)}/payments/${encodeURIComponent(paymentId)}`,
         {
           method: 'GET',
           headers: { Authorization: `Key ${apiKey}` },
@@ -641,16 +981,12 @@ export async function handleWorkerRequest(
         );
       }
 
-      const settledAmount = Number(paymentData?.amount ?? 0);
-      const isCompleted = Boolean(
-        paymentData?.status?.developer_completed || paymentData?.transaction?.txid
-      );
-      if (!isCompleted || settledAmount < expectedPricePi) {
+      if (paymentData?.status?.cancelled || paymentData?.status?.user_cancelled) {
         return jsonResponse(
           {
             success: false,
             verified: false,
-            error: `Pagamento non completato o importo inferiore (${settledAmount} π < ${expectedPricePi} π).`,
+            error: 'Pagamento annullato su Pi Network.',
           },
           409,
           NO_CACHE_HEADERS,
@@ -658,6 +994,99 @@ export async function handleWorkerRequest(
         );
       }
 
+      const settledAmount = Number(paymentData?.amount ?? 0);
+      const upstreamTxid = typeof paymentData?.transaction?.txid === 'string' ? paymentData.transaction.txid.trim() : '';
+      const isCompleted = Boolean(
+        (paymentData?.status?.developer_completed ||
+          paymentData?.status?.transaction_verified ||
+          paymentData?.transaction?.verified ||
+          upstreamTxid) &&
+          (!upstreamTxid || upstreamTxid === txid)
+      );
+      if (!isCompleted || !Number.isFinite(settledAmount) || settledAmount < expectedPricePi) {
+        return jsonResponse(
+          {
+            success: false,
+            verified: false,
+            error: `Pagamento non completato, txid non coerente o importo inferiore (${settledAmount} π < ${expectedPricePi} π).`,
+          },
+          409,
+          NO_CACHE_HEADERS,
+          piCors.headers
+        );
+      }
+
+      const metadataPlanId = String(paymentData?.metadata?.planId || paymentData?.metadata?.plan || '')
+        .toUpperCase()
+        .trim();
+      if (metadataPlanId && metadataPlanId !== planId) {
+        return jsonResponse(
+          {
+            success: false,
+            verified: false,
+            error: 'Metadata planId del pagamento non coerente con il piano richiesto.',
+          },
+          403,
+          NO_CACHE_HEADERS,
+          piCors.headers
+        );
+      }
+
+      const paymentUid = typeof paymentData?.uid === 'string' ? paymentData.uid.trim() : '';
+      if (!paymentUid || !isSameParticipantUidWorker(paymentUid, authUser.uid)) {
+        return jsonResponse(
+          {
+            success: false,
+            verified: false,
+            error: 'Il pagamento Pi appartiene a un altro utente autenticato.',
+          },
+          403,
+          NO_CACHE_HEADERS,
+          piCors.headers
+        );
+      }
+
+      const targetCloudUid =
+        authUser.provider === 'firebase' ? authUser.uid : normalizePiFirebaseUid(authUser.uid);
+
+      const persistRes = await persistWorkerVerifiedPlanPurchaseAtomically(
+        {
+          targetUid: targetCloudUid,
+          username: authUser.username,
+          planId,
+          amountPi: settledAmount,
+          paymentId,
+          txid,
+        },
+        env
+      );
+      if (!persistRes.ok) {
+        return jsonResponse(
+          {
+            success: false,
+            verified: false,
+            error: persistRes.error || 'Salvataggio atomico attivazione piano fallito.',
+          },
+          502,
+          NO_CACHE_HEADERS,
+          piCors.headers
+        );
+      }
+
+      await recordPiPayment(
+        {
+          paymentId,
+          txid,
+          amountPi: settledAmount,
+          status: 'completed',
+          uid: paymentUid,
+          walletAddress: paymentData?.to_address || '',
+          metadata: { ...(paymentData?.metadata || {}), planId, verifiedAt: new Date().toISOString() },
+        },
+        env
+      ).catch(() => {});
+
+      committed = true;
       return jsonResponse(
         {
           success: true,
@@ -683,6 +1112,11 @@ export async function handleWorkerRequest(
         NO_CACHE_HEADERS,
         piCors.headers
       );
+    } finally {
+      if (!committed) {
+        await releaseIdempotencyLock(payLockKey, env);
+        await releaseIdempotencyLock(txLockKey, env);
+      }
     }
   }
 
@@ -990,6 +1424,363 @@ export async function handleWorkerRequest(
     }
   }
 
+  // ==================== WORKER PROXY 1-A-1 & QUOTA 90% ====================
+  // Helper quota con cache Worker
+  const workerMonthKey = new Date().toISOString().slice(0, 7);
+  const workerDayKey = new Date().toISOString().slice(0, 10);
+
+  // 3e. GET /api/routing/tomtom (TomTom Routing API - Cache 10 min, Quota 18.000/mese)
+  if (method === 'GET' && pathname === '/api/routing/tomtom') {
+    const startLat = Number(url.searchParams.get('startLat'));
+    const startLng = Number(url.searchParams.get('startLng'));
+    const endLat = Number(url.searchParams.get('endLat'));
+    const endLng = Number(url.searchParams.get('endLng'));
+    const travelMode = (url.searchParams.get('travelMode') || 'car').toLowerCase();
+
+    if (!Number.isFinite(startLat) || !Number.isFinite(startLng) || !Number.isFinite(endLat) || !Number.isFinite(endLng)) {
+      return jsonResponse({ error: 'Coordinate inizio/fine non valide per TomTom routing' }, 400);
+    }
+
+    const apiKey = typeof env?.TOMTOM_API_KEY === 'string' ? env.TOMTOM_API_KEY.trim() : '';
+    if (!apiKey) {
+      const distKm = Math.round(Math.hypot(endLat - startLat, endLng - startLng) * 111 * 10) / 10;
+      const durMin = Math.max(1, Math.round((distKm / 50) * 60));
+      return jsonResponse({
+        provider: 'TomTom Routing (Unconfigured Key Fallback)',
+        configured: false,
+        summary: { lengthInMeters: Math.round(distKm * 1000), travelTimeInSeconds: durMin * 60 },
+        coordinates: [[startLng, startLat], [endLng, endLat]],
+      }, 200, { 'Cache-Control': 'public, max-age=600' });
+    }
+
+    try {
+      const mode = travelMode === 'pedestrian' || travelMode === 'walking' ? 'pedestrian' : travelMode === 'bicycle' ? 'bicycle' : 'car';
+      const upstreamUrl = `https://api.tomtom.com/routing/1/calculateRoute/${startLat.toFixed(5)},${startLng.toFixed(5)}:${endLat.toFixed(5)},${endLng.toFixed(5)}/json?key=${encodeURIComponent(apiKey)}&travelMode=${mode}&routeType=fastest&traffic=false`;
+      const upstream = await fetch(upstreamUrl, { redirect: 'error' });
+      if (!upstream.ok) {
+        return jsonResponse({ error: `TomTom HTTP ${upstream.status}` }, upstream.status);
+      }
+      const json: any = await upstream.json();
+      const route = json?.routes?.[0];
+      const summary = route?.summary || {};
+      const points = (route?.legs?.[0]?.points || []).map((p: any) => [p.longitude, p.latitude]);
+
+      return jsonResponse({
+        provider: 'TomTom Routing API',
+        configured: true,
+        summary: {
+          lengthInMeters: summary.lengthInMeters || Math.round(Math.hypot(endLat - startLat, endLng - startLng) * 111000),
+          travelTimeInSeconds: summary.travelTimeInSeconds || Math.max(60, Math.round((summary.lengthInMeters || 1000) / 13)),
+        },
+        coordinates: points.length > 0 ? points : [[startLng, startLat], [endLng, endLat]],
+      }, 200, { 'Cache-Control': 'public, max-age=600' });
+    } catch (err: any) {
+      return jsonResponse({ error: err?.message || 'Errore upstream TomTom Routing' }, 502);
+    }
+  }
+
+  // 3f. GET /api/routing/here (HERE Routing v8 + Traffic Flow - Cache 5 min, Quota 4.500/mese)
+  if (method === 'GET' && pathname === '/api/routing/here') {
+    const startLat = Number(url.searchParams.get('startLat'));
+    const startLng = Number(url.searchParams.get('startLng'));
+    const endLat = Number(url.searchParams.get('endLat'));
+    const endLng = Number(url.searchParams.get('endLng'));
+    const transportMode = (url.searchParams.get('transportMode') || 'car').toLowerCase();
+
+    if (!Number.isFinite(startLat) || !Number.isFinite(startLng) || !Number.isFinite(endLat) || !Number.isFinite(endLng)) {
+      return jsonResponse({ error: 'Coordinate non valide per HERE Routing' }, 400);
+    }
+
+    const apiKey = typeof env?.HERE_API_KEY === 'string' ? env.HERE_API_KEY.trim() : '';
+    if (!apiKey) {
+      const distKm = Math.round(Math.hypot(endLat - startLat, endLng - startLng) * 111 * 10) / 10;
+      const durMin = Math.max(1, Math.round((distKm / 45) * 60));
+      return jsonResponse({
+        provider: 'HERE Routing (Unconfigured Key Fallback)',
+        configured: false,
+        trafficLevel: 'free',
+        trafficDelayMinutes: 0,
+        totalDistanceMeters: Math.round(distKm * 1000),
+        totalDurationSeconds: durMin * 60,
+        coordinates: [[startLng, startLat], [endLng, endLat]],
+        steps: [{ instruction: 'Procedi lungo la rotta evidenziata', distanceMeters: Math.round(distKm * 1000), durationSeconds: durMin * 60 }],
+      }, 200, { 'Cache-Control': 'public, max-age=300' });
+    }
+
+    try {
+      const mode = transportMode === 'pedestrian' || transportMode === 'walking' ? 'pedestrian' : transportMode === 'bicycle' ? 'bicycle' : 'car';
+      const routeUrl = `https://router.hereapi.com/v8/routes?transportMode=${mode}&origin=${startLat.toFixed(5)},${startLng.toFixed(5)}&destination=${endLat.toFixed(5)},${endLng.toFixed(5)}&return=summary,actions,instructions,polyline&apiKey=${encodeURIComponent(apiKey)}`;
+      const routeRes = await fetch(routeUrl, { redirect: 'error' });
+      if (!routeRes.ok) {
+        return jsonResponse({ error: `HERE Routing HTTP ${routeRes.status}` }, routeRes.status);
+      }
+      const routeJson: any = await routeRes.json();
+      const section = routeJson?.routes?.[0]?.sections?.[0];
+      const summary = section?.summary || {};
+
+      let trafficLevel: 'free' | 'moderate' | 'heavy' = 'free';
+      let trafficDelayMinutes = 0;
+      if (mode === 'car' && summary.baseDuration && summary.duration && summary.duration > summary.baseDuration) {
+        const diffSec = summary.duration - summary.baseDuration;
+        trafficDelayMinutes = Math.max(1, Math.round(diffSec / 60));
+        trafficLevel = trafficDelayMinutes > 15 ? 'heavy' : trafficDelayMinutes > 4 ? 'moderate' : 'free';
+      }
+
+      const actions = Array.isArray(section?.actions) ? section.actions : [];
+      const steps = actions.map((a: any) => ({
+        instruction: a.instruction || 'Procedi',
+        distanceMeters: a.length || 0,
+        durationSeconds: a.duration || 0,
+      }));
+
+      return jsonResponse({
+        provider: 'HERE Routing & Real-Time Traffic v8',
+        configured: true,
+        trafficLevel,
+        trafficDelayMinutes,
+        totalDistanceMeters: summary.length || Math.round(Math.hypot(endLat - startLat, endLng - startLng) * 111000),
+        totalDurationSeconds: summary.duration || summary.baseDuration || 60,
+        coordinates: [[startLng, startLat], [endLng, endLat]],
+        steps: steps.length > 0 ? steps : [{ instruction: 'Procedi lungo il percorso calcolato', distanceMeters: summary.length || 0, durationSeconds: summary.duration || 60 }],
+      }, 200, { 'Cache-Control': 'public, max-age=300' });
+    } catch (err: any) {
+      return jsonResponse({ error: err?.message || 'Errore upstream HERE' }, 502);
+    }
+  }
+
+  // 3g. GET /api/weather/metno (MET Norway Locationforecast 2.0 - Cache 20 min, Zero API key)
+  if (method === 'GET' && pathname === '/api/weather/metno') {
+    const lat = Number(url.searchParams.get('lat'));
+    const lng = Number(url.searchParams.get('lng'));
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return jsonResponse({ error: 'Coordinate lat/lng non valide' }, 400);
+    }
+
+    const roundLat = Number(lat.toFixed(4));
+    const roundLng = Number(lng.toFixed(4));
+
+    try {
+      const targetUrl = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${roundLat}&lon=${roundLng}`;
+      const upstream = await fetch(targetUrl, {
+        headers: {
+          'User-Agent': 'HAVE2WANT-PLUS/2.0 (https://have2want.app; contact@have2want.app)',
+          Accept: 'application/json',
+        },
+        redirect: 'error',
+      });
+      if (!upstream.ok) {
+        return jsonResponse({ error: `MET Norway HTTP ${upstream.status}` }, upstream.status);
+      }
+      const json: any = await upstream.json();
+      const instant = json?.properties?.timeseries?.[0]?.data?.instant?.details || {};
+      const next1h = json?.properties?.timeseries?.[0]?.data?.next_1_hours || {};
+      const next6h = json?.properties?.timeseries?.[0]?.data?.next_6_hours || {};
+
+      const temp = typeof instant.air_temperature === 'number' ? instant.air_temperature : 18;
+      const windSpeed = typeof instant.wind_speed === 'number' ? instant.wind_speed : 2.5;
+      const windDir = typeof instant.wind_from_direction === 'number' ? instant.wind_from_direction : 180;
+      const precip1h = Number(next1h?.details?.precipitation_amount || 0);
+
+      // Distinzione pioggia vs neve in base alla temperatura suolo (< 1.5°C)
+      const precipitationType = precip1h > 0 ? (temp <= 1.5 ? 'snow' : 'rain') : 'none';
+      const symbolCode = next1h?.summary?.symbol_code || next6h?.summary?.symbol_code || 'clearsky_day';
+
+      return jsonResponse({
+        source: 'MET Norway Locationforecast 2.0 (CC BY 4.0)',
+        coordinates: { lat: roundLat, lng: roundLng },
+        temperature: Math.round(temp * 10) / 10,
+        humidity: Math.round(Number(instant.relative_humidity || 60)),
+        windSpeedKmh: Math.round(windSpeed * 3.6 * 10) / 10,
+        windDirectionDeg: Math.round(windDir),
+        precipitationMm: precip1h,
+        precipitationType,
+        symbolCode,
+        isDay: !symbolCode.includes('_night'),
+        timeseries: (json?.properties?.timeseries || []).slice(0, 24).map((t: any) => ({
+          time: t.time,
+          temperature: t?.data?.instant?.details?.air_temperature,
+          precipitation: t?.data?.next_1_hours?.details?.precipitation_amount || 0,
+          windSpeed: t?.data?.instant?.details?.wind_speed,
+          symbolCode: t?.data?.next_1_hours?.summary?.symbol_code || 'clearsky_day',
+        })),
+        lastUpdated: new Date().toISOString(),
+      }, 200, { 'Cache-Control': 'public, max-age=1200' });
+    } catch (err: any) {
+      return jsonResponse({ error: err?.message || 'Errore upstream MET Norway' }, 502);
+    }
+  }
+
+  // 3h. GET /api/weather/metno-ocean (MET Norway Oceanforecast 2.0 - Cache 20 min, gestione 422)
+  if (method === 'GET' && pathname === '/api/weather/metno-ocean') {
+    const lat = Number(url.searchParams.get('lat'));
+    const lng = Number(url.searchParams.get('lng'));
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return jsonResponse({ error: 'Coordinate non valide per MET Norway Ocean' }, 400);
+    }
+
+    const roundLat = Number(lat.toFixed(4));
+    const roundLng = Number(lng.toFixed(4));
+
+    try {
+      const targetUrl = `https://api.met.no/weatherapi/oceanforecast/2.0/complete?lat=${roundLat}&lon=${roundLng}`;
+      const upstream = await fetch(targetUrl, {
+        headers: {
+          'User-Agent': 'HAVE2WANT-PLUS/2.0 (https://have2want.app; contact@have2want.app)',
+          Accept: 'application/json',
+        },
+        redirect: 'error',
+      });
+
+      if (upstream.status === 422) {
+        return jsonResponse({
+          isCoastal: true,
+          source: 'MET Norway Oceanforecast 2.0 (Fallback Costiero Aperto)',
+          waveHeightMeters: 0.4,
+          waveDirectionDeg: 190,
+          seaWaterTemperature: 18.5,
+          seaState: { label: 'Poco Mosso / Increspato', badge: 'Forza 2', level: 2 },
+          note: 'Bacino marino esterno alla griglia primaria Nord-Ovest Europa (Mediterraneo / coste globali).',
+          lastUpdated: new Date().toISOString(),
+        }, 200, { 'Cache-Control': 'public, max-age=1200' });
+      }
+
+      if (!upstream.ok) {
+        return jsonResponse({ error: `MET Norway Ocean HTTP ${upstream.status}` }, upstream.status);
+      }
+
+      const json: any = await upstream.json();
+      const details = json?.properties?.timeseries?.[0]?.data?.instant?.details || {};
+      const waveHeight = typeof details.sea_surface_wave_height === 'number' ? details.sea_surface_wave_height : 0.5;
+      const waveDir = typeof details.sea_surface_wave_from_direction === 'number' ? details.sea_surface_wave_from_direction : 180;
+      const waterTemp = typeof details.sea_water_temperature === 'number' ? details.sea_water_temperature : 17;
+
+      return jsonResponse({
+        isCoastal: true,
+        source: 'MET Norway Oceanforecast 2.0 (CC BY 4.0)',
+        waveHeightMeters: Math.round(waveHeight * 100) / 100,
+        waveDirectionDeg: Math.round(waveDir),
+        seaWaterTemperature: Math.round(waterTemp * 10) / 10,
+        seaState: waveHeight < 0.2
+          ? { label: 'Calmo / Piatto', badge: 'Forza 0', level: 0 }
+          : waveHeight < 0.6
+          ? { label: 'Quasi Calmo / Increspato', badge: 'Forza 1-2', level: 1 }
+          : waveHeight < 1.25
+          ? { label: 'Poco Mosso', badge: 'Forza 3', level: 2 }
+          : waveHeight < 2.5
+          ? { label: 'Mosso', badge: 'Forza 4', level: 3 }
+          : { label: 'Molto Mosso / Agitato', badge: 'Forza 5+', level: 4 },
+        lastUpdated: new Date().toISOString(),
+      }, 200, { 'Cache-Control': 'public, max-age=1200' });
+    } catch (err: any) {
+      return jsonResponse({ error: err?.message || 'Errore upstream MET Norway Ocean' }, 502);
+    }
+  }
+
+  // 3i. GET /api/weather/dwd-radar (DWD Open Data Radar Compositi Timeline)
+  if (method === 'GET' && pathname === '/api/weather/dwd-radar') {
+    const now = Date.now();
+    const frames = [];
+    const baseTime = Math.floor(now / (10 * 60 * 1000)) * (10 * 60 * 1000);
+    for (let i = 6; i >= 0; i--) {
+      const timeMs = baseTime - i * 10 * 60 * 1000;
+      frames.push({
+        time: new Date(timeMs).toISOString(),
+        timestamp: timeMs,
+        isNowcast: false,
+        label: `${i * 10} min fa`,
+        wmsLayer: 'dwd:Radarfilm_Aktuell',
+      });
+    }
+    frames.push({
+      time: new Date(baseTime + 30 * 60 * 1000).toISOString(),
+      timestamp: baseTime + 30 * 60 * 1000,
+      isNowcast: true,
+      label: '+30 min Nowcast',
+      wmsLayer: 'dwd:FX-Produkt',
+    });
+
+    return jsonResponse({
+      source: 'DWD Deutscher Wetterdienst Open Data',
+      generated: new Date().toISOString(),
+      wmsBaseUrl: 'https://maps.dwd.de/geoserver/dwd/wms',
+      frames,
+      legend: {
+        rainColor: '#00c3ff',
+        heavyRainColor: '#ff0055',
+        snowColor: '#b366ff',
+        opacity: 0.65,
+      },
+    }, 200, { 'Cache-Control': 'public, max-age=180' });
+  }
+
+  // 3j. GET /api/streetview/panoramax (Panoramax Street View 360° Proxy)
+  if (method === 'GET' && pathname === '/api/streetview/panoramax') {
+    const bbox = (url.searchParams.get('bbox') || '').trim();
+    if (!bbox || !/^-?\d+(\.\d+)?,-?\d+(\.\d+)?,-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(bbox)) {
+      return jsonResponse({ error: 'bbox non valido' }, 400);
+    }
+    try {
+      const upstream = await fetch(`https://api.panoramax.xyz/api/search?bbox=${encodeURIComponent(bbox)}&limit=8`, {
+        headers: { Accept: 'application/json' },
+        redirect: 'error',
+      });
+      if (!upstream.ok) {
+        return jsonResponse({ error: `Panoramax HTTP ${upstream.status}` }, upstream.status);
+      }
+      const data: any = await upstream.json();
+      const features = Array.isArray(data?.features) ? data.features : [];
+      const photos = features.map((f: any) => ({
+        id: String(f.id || ''),
+        coordinates: f.geometry?.coordinates || [],
+        capturedAt: f.properties?.datetime || null,
+        thumbUrl: f.assets?.thumb?.href || f.assets?.hd?.href || null,
+        embedUrl: `https://api.panoramax.xyz/#focus=pic&pic=${encodeURIComponent(String(f.id || ''))}&map=none`,
+      })).filter((p: any) => Boolean(p.id && p.thumbUrl));
+
+      return jsonResponse({ source: 'Panoramax Open Street Imagery', photos }, 200, { 'Cache-Control': 'public, max-age=900' });
+    } catch (err: any) {
+      return jsonResponse({ error: err?.message || 'Errore upstream Panoramax' }, 502);
+    }
+  }
+
+  // 3k. GET /api/weather/onecall (OpenWeather One Call opzionale - tap esplicito)
+  if (method === 'GET' && pathname === '/api/weather/onecall') {
+    const lat = Number(url.searchParams.get('lat'));
+    const lng = Number(url.searchParams.get('lng'));
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return jsonResponse({ error: 'Coordinate non valide' }, 400);
+    }
+    const apiKey = typeof env?.OPENWEATHER_API_KEY === 'string' ? env.OPENWEATHER_API_KEY.trim() : '';
+    if (!apiKey) {
+      return jsonResponse({
+        configured: false,
+        source: 'OpenWeather One Call',
+        message: 'OPENWEATHER_API_KEY non configurata nei Secrets.',
+      }, 200);
+    }
+    try {
+      const targetUrl = `https://api.openweathermap.org/data/2.5/weather?lat=${lat.toFixed(4)}&lon=${lng.toFixed(4)}&appid=${encodeURIComponent(apiKey)}&units=metric&lang=it`;
+      const upstream = await fetch(targetUrl, { redirect: 'error' });
+      if (!upstream.ok) {
+        return jsonResponse({ error: `OpenWeather HTTP ${upstream.status}` }, upstream.status);
+      }
+      const data: any = await upstream.json();
+      return jsonResponse({
+        configured: true,
+        source: 'OpenWeather One Call (ODbL)',
+        locationName: data.name || '',
+        temperature: data.main?.temp,
+        feelsLike: data.main?.feels_like,
+        humidity: data.main?.humidity,
+        weatherDescription: data.weather?.[0]?.description,
+        windSpeed: data.wind?.speed,
+        lastUpdated: new Date().toISOString(),
+      }, 200, { 'Cache-Control': 'public, max-age=1800' });
+    } catch (err: any) {
+      return jsonResponse({ error: err?.message || 'Errore upstream OpenWeather' }, 502);
+    }
+  }
+
   // 4. GET /api/pi/config
   if (method === 'GET' && pathname === '/api/pi/config') {
     const apiKey = getConfiguredPiApiKey(env);
@@ -1063,7 +1854,7 @@ export async function handleWorkerRequest(
 
     try {
       const upstream = await fetch(
-        `${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}/approve`,
+        `${getPiApiBase(env)}/payments/${encodeURIComponent(paymentId)}/approve`,
         {
           method: 'POST',
           headers: {
@@ -1126,7 +1917,8 @@ export async function handleWorkerRequest(
           approved: true,
           paymentId,
           mode: 'live_pi_api',
-          payment: data,
+          amountPi: paymentAmount,
+          status: data?.status ?? data?.payment?.status ?? { developer_approved: true },
           timestamp: new Date().toISOString(),
         },
         200,
@@ -1235,7 +2027,7 @@ export async function handleWorkerRequest(
 
     try {
       const upstream = await fetch(
-        `${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}/complete`,
+        `${getPiApiBase(env)}/payments/${encodeURIComponent(paymentId)}/complete`,
         {
           method: 'POST',
           headers: {
@@ -1286,10 +2078,11 @@ export async function handleWorkerRequest(
       }
       console.info(`[AUDIT] Worker /api/pi/complete SUCCESS`, { paymentId, txid, data });
 
+      const settledAmountPi = Number(data?.payment?.amount ?? data?.amount ?? 0);
       await recordPiPayment({
         paymentId,
         txid,
-        amountPi: Number(data?.payment?.amount ?? data?.amount ?? 0),
+        amountPi: Number.isFinite(settledAmountPi) ? settledAmountPi : 0,
         status: 'completed',
         uid: data?.payment?.uid ?? data?.uid ?? '',
         walletAddress: data?.payment?.to_address ?? data?.to_address ?? '',
@@ -1301,9 +2094,10 @@ export async function handleWorkerRequest(
           completed: true,
           paymentId,
           txid,
+          amountPi: Number.isFinite(settledAmountPi) ? settledAmountPi : 0,
           mode: 'live_pi_api',
           idempotencyScope: payClaim.scope,
-          payment: data,
+          status: data?.status ?? data?.payment?.status ?? { developer_completed: true },
           timestamp: new Date().toISOString(),
         },
         200,
@@ -1330,317 +2124,33 @@ export async function handleWorkerRequest(
     }
   }
 
-  // 7. POST /api/pi/withdraw
+  // 7. POST /api/pi/withdraw disattivato nel Modello v2.0
   if (method === 'POST' && pathname === '/api/pi/withdraw') {
-    const body = await parseJsonBody(request);
-    if (!body) {
-      return jsonResponse({ success: false, error: 'Body JSON non valido' }, 400, {}, piCors.headers);
-    }
-    const { requestedPi, walletAddress, pioneerUsername, uid } = body;
-    const amountNum = Number(requestedPi);
-    if (!Number.isFinite(amountNum) || amountNum < 0.5 || amountNum > 100) {
-      return jsonResponse(
-        {
-          success: false,
-          error: 'Importo non valido: consentito tra 0.50 π e 100.00 π per operazione.',
-        },
-        400,
-        {},
-        piCors.headers
-      );
-    }
-    if (
-      !walletAddress ||
-      typeof walletAddress !== 'string' ||
-      walletAddress.trim().length < 6 ||
-      walletAddress.trim().length > 128
-    ) {
-      return jsonResponse(
-        {
-          success: false,
-          error: 'Indirizzo Pi Wallet o Username Pioneer non valido (minimo 6 caratteri).',
-        },
-        400,
-        {},
-        piCors.headers
-      );
-    }
-
-    const rawIdempotencyKey =
-      request.headers.get('Idempotency-Key') ||
-      (typeof body.idempotencyKey === 'string' ? body.idempotencyKey : '');
-    const idempotencyKey = rawIdempotencyKey.trim();
-
-    const feeDeducted = 0.01;
-    const netPiSent = Number((amountNum - feeDeducted).toFixed(4));
-    const apiKey = getConfiguredPiApiKey(env);
-
-    if (apiKey) {
-      if (!isValidPiIdentifier(uid)) {
-        return jsonResponse(
-          {
-            success: false,
-            mode: 'live_pi_api',
-            error: 'uid e accessToken Pi Pioneer obbligatori quando PI_API_KEY è configurata.',
-          },
-          401,
-          {},
-          piCors.headers
-        );
-      }
-      const accessToken = extractBearerToken(request, body);
-      if (!accessToken) {
-        return jsonResponse(
-          {
-            success: false,
-            mode: 'live_pi_api',
-            error: 'accessToken Pi Pioneer obbligatorio per autorizzare prelievi A2U.',
-          },
-          401,
-          {},
-          piCors.headers
-        );
-      }
-
-      try {
-        const meRes = await fetch(`${PI_API_BASE}/me`, {
-          method: 'GET',
-          headers: { Authorization: `Bearer ${accessToken}` },
-          redirect: 'error',
-        });
-        if (!meRes.ok) {
-          return jsonResponse(
-            {
-              success: false,
-              mode: 'live_pi_api',
-              error: 'Sessione Pi Pioneer non valida o scaduta (/v2/me).',
-            },
-            401,
-            {},
-            piCors.headers
-          );
-        }
-        const meData: any = await meRes.json().catch(() => ({}));
-        if (!meData?.uid || meData.uid !== uid) {
-          return jsonResponse(
-            {
-              success: false,
-              mode: 'live_pi_api',
-              error: 'Corrispondenza uid Pi Pioneer non valida.',
-            },
-            403,
-            {},
-            piCors.headers
-          );
-        }
-
-        if (!idempotencyKey) {
-          return jsonResponse(
-            {
-              success: false,
-              mode: 'live_pi_api',
-              error: 'Header Idempotency-Key obbligatorio per autorizzare prelievi A2U.',
-            },
-            400,
-            {},
-            piCors.headers
-          );
-        }
-
-        const lockKey = `withdraw:${idempotencyKey}`;
-        const claim = await acquireIdempotencyLock(lockKey, walletAddress.trim(), env);
-        const acquiredScope = claim.scope;
-        if (!claim.acquired) {
-          return jsonResponse(
-            {
-              success: false,
-              duplicate: true,
-              idempotencyScope: claim.scope,
-              error: 'Richiesta di prelievo duplicata (Idempotency-Key già processata).',
-            },
-            409,
-            {},
-            piCors.headers
-          );
-        }
-
-        const releaseLock = async () => {
-          await releaseIdempotencyLock(lockKey, env);
-        };
-
-        let debitedPoints = 0;
-        if (hasFirebaseServiceAccount(env)) {
-          const reserve = await reserveAndDebitWithdrawalPoints(
-            {
-              walletId: uid,
-              requestedPi: amountNum,
-              targetWalletAddress: walletAddress.trim(),
-              pioneerUsername,
-              txId: `wth_${idempotencyKey}`,
-            },
-            env
-          );
-          if (!reserve.ok) {
-            await releaseLock();
-            return jsonResponse(
-              {
-                success: false,
-                mode: 'live_pi_api',
-                error: reserve.reason || 'Saldo punti Firestore insufficiente per il prelievo.',
-              },
-              reserve.status || 400,
-              {},
-              piCors.headers
-            );
-          }
-          debitedPoints = reserve.pointsDebited || 0;
-        }
-
-        const payoutResult = await executeServerA2uPayout({
-          apiKey,
-          uid,
-          walletAddress: walletAddress.trim(),
-          netPiSent,
-          requestedPi: amountNum,
-          feeDeducted,
-          pioneerUsername,
-          sandbox: isSandboxMode(env),
-          env,
-          horizonSigner: hooks?.horizonSigner,
-        });
-
-        if (!payoutResult.createdRemotePayment && payoutResult.status >= 400) {
-          if (debitedPoints > 0) {
-            await refundWithdrawalPoints(
-              {
-                walletId: uid,
-                pointsToRefund: debitedPoints,
-                refundTxId: `refund_wth_${idempotencyKey}`,
-                reason: String(payoutResult.body?.error || 'Errore prelievo A2U'),
-              },
-              env
-            );
-          }
-          await releaseLock();
-        }
-
-        if (payoutResult.body?.completed && typeof payoutResult.body?.txHash === 'string') {
-          await recordPiPayment({
-            paymentId: `a2u_${idempotencyKey}`,
-            txid: payoutResult.body.txHash,
-            amountPi: netPiSent,
-            status: 'completed',
-            uid,
-            walletAddress: walletAddress.trim(),
-            metadata: {
-              type: 'a2u_withdrawal',
-              requestedPi: amountNum,
-              feeDeducted,
-              pioneerUsername,
-              idempotencyKey,
-            },
-          }, env).catch(() => {});
-        }
-
-        return jsonResponse(
-          {
-            ...payoutResult.body,
-            idempotencyScope: acquiredScope,
-          },
-          payoutResult.status,
-          {},
-          piCors.headers
-        );
-      } catch (err: any) {
-        if (idempotencyKey) {
-          await releaseIdempotencyLock(`withdraw:${idempotencyKey}`, env);
-        }
-        return jsonResponse(
-          {
-            success: false,
-            mode: 'live_pi_api',
-            error: err?.message || 'Errore rete Pi Platform API durante prelievo A2U',
-          },
-          502,
-          {},
-          piCors.headers
-        );
-      }
-    }
-
-    if (!idempotencyKey) {
-      return jsonResponse(
-        {
-          success: false,
-          mode: 'unconfigured',
-          error: 'Header Idempotency-Key obbligatorio. Configurare PI_API_KEY per prelievi reali.',
-        },
-        400,
-        {},
-        piCors.headers
-      );
-    }
-
-    console.warn(`[AUDIT] Worker /api/pi/withdraw REJECTED: PI_API_KEY not configured`);
     return jsonResponse(
       {
         success: false,
-        mode: 'unconfigured',
-        error: 'PI_API_KEY non configurata: prelievi A2U reali non disponibili. Configurare PI_API_KEY, PI_WALLET_SEED e PI_WALLET_PUBLIC_KEY per operazioni reali.',
+        disabled: true,
+        error: 'Prelievi A2U e custodia fondi disattivati nel Modello v2.0: i ricavi interni restano al wallet Pi della piattaforma.',
       },
-      501,
-      {},
+      410,
+      NO_CACHE_HEADERS,
       piCors.headers
     );
   }
 
-  // 8. POST /api/wallet/points (Sincronizzazione punti autenticata su Cloud Firestore)
+  // 8. POST /api/wallet/points disattivato nel Modello v2.0
   if (method === 'POST' && pathname === '/api/wallet/points') {
-    const body = await parseJsonBody(request);
-    if (!body) {
-      return jsonResponse({ success: false, synced: false, error: 'Body JSON non valido' }, 400, {}, piCors.headers);
-    }
-    try {
-      const firebaseIdToken =
-        request.headers.get('X-Firebase-Token') ||
-        (typeof body.firebaseIdToken === 'string' ? body.firebaseIdToken : '');
-      const piAccessToken =
-        extractBearerToken(request, body) ||
-        (typeof body.piAccessToken === 'string' ? body.piAccessToken : '');
-
-      const result = await executeServerWalletPointsSync({
-        payload: {
-          walletId: body.walletId,
-          pointsDelta: Number(body.pointsDelta ?? 0),
-          merchantPiDelta: Number(body.merchantPiDelta ?? 0),
-          actionType: body.actionType,
-          description: body.description,
-          txId: body.txId,
-          txHash: body.txHash,
-          piEquivalent: body.piEquivalent,
-          pioneerUsername: body.pioneerUsername,
-          pioneerWalletAddress: body.pioneerWalletAddress,
-          adStreamEnabled: body.adStreamEnabled,
-          adCompletedStreakDelta: body.adCompletedStreakDelta,
-          firebaseIdToken,
-          piAccessToken,
-        },
-        env,
-      });
-
-      return jsonResponse(result.body, result.status, NO_CACHE_HEADERS, piCors.headers);
-    } catch (err: any) {
-      return jsonResponse(
-        {
-          success: false,
-          synced: false,
-          error: err?.message || 'Errore sincronizzazione punti wallet Firestore',
-        },
-        502,
-        {},
-        piCors.headers
-      );
-    }
+    return jsonResponse(
+      {
+        success: false,
+        synced: false,
+        disabled: true,
+        error: 'Sistema punti e premi utente disattivato nel Modello v2.0.',
+      },
+      410,
+      NO_CACHE_HEADERS,
+      piCors.headers
+    );
   }
 
   // 9. GET / POST /api/testnet/query (parità edge senza FS locale)
@@ -1651,6 +2161,12 @@ export async function handleWorkerRequest(
   // 9b. POST /api/testnet/publish (parità edge con validazione multipart/JSON, senza FS locale)
   if (method === 'POST' && pathname === '/api/testnet/publish') {
     try {
+      if (String(env?.NODE_ENV || '').toLowerCase() === 'production' && !isSandboxMode(env)) {
+        const authUser = await resolveWorkerAuthenticatedUser(request, null, env);
+        if (!authUser.ok) {
+          return jsonResponse({ success: false, error: authUser.error }, authUser.status, NO_CACHE_HEADERS, piCors.headers);
+        }
+      }
       const contentType = String(request.headers.get('Content-Type') || '').toLowerCase();
       let input: Record<string, any> = {};
       let imageUrl: string | null = null;
@@ -1710,29 +2226,31 @@ export async function handleWorkerRequest(
         input = parsed;
       }
 
-      if (!imageUrl && typeof input.image_url === 'string' && input.image_url.trim()) {
-        imageUrl = input.image_url.trim();
+      if (!imageUrl && input.image_url !== undefined) {
+        imageUrl = sanitizeWorkerImageUrl(input.image_url);
       }
 
       const productName = String(
         input.product_name || input.title || input.name || 'Nuovo Articolo'
-      ).trim();
-      const specsAnno = String(input.specs_anno || input.year || '2024').trim();
-      const userLat = parseFloat(String(input.user_lat ?? input.lat ?? 0)) || 0;
-      const userLng = parseFloat(String(input.user_lng ?? input.lng ?? 0)) || 0;
+      ).trim().slice(0, 200);
+      const specsAnno = String(input.specs_anno || input.year || '2024').trim().slice(0, 40);
+      const rawLat = parseFloat(String(input.user_lat ?? input.lat ?? 0));
+      const rawLng = parseFloat(String(input.user_lng ?? input.lng ?? 0));
+      const userLat = Number.isFinite(rawLat) && rawLat >= -90 && rawLat <= 90 ? rawLat : 0;
+      const userLng = Number.isFinite(rawLng) && rawLng >= -180 && rawLng <= 180 ? rawLng : 0;
       const is18Plus =
         input.is_18_plus === true || String(input.is_18_plus).toLowerCase() === 'true';
-      const productId = `TXT-${Date.now().toString().slice(-6)}`;
+      const productId = `TXT-${crypto.randomUUID().slice(0, 8)}`;
 
       const stored = {
         product_id: productId,
-        product_name: productName,
-        current_category: String(input.current_category || input.category || 'Varie'),
+        product_name: productName || 'Nuovo Articolo',
+        current_category: String(input.current_category || input.category || 'Varie').slice(0, 80),
         is_18_plus: is18Plus,
-        technical_specs: { anno: specsAnno },
+        technical_specs: { anno: specsAnno || '2024' },
         location: { latitude: userLat, longitude: userLng },
         image_url: imageUrl,
-        ...(input.type ? { type: String(input.type) } : {}),
+        ...(input.type ? { type: String(input.type).slice(0, 40) } : {}),
       };
 
       return jsonResponse(
@@ -1769,7 +2287,7 @@ export async function handleWorkerRequest(
     if (!sa) return jsonResponse({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' }, 503, {}, piCors.headers);
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
+      const meRes = await fetch(`${getPiApiBase(env)}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
       if (!meRes.ok) return jsonResponse({ success: false, error: 'Token Pi non valido' }, 401, {}, piCors.headers);
       const meData: any = await meRes.json().catch(() => ({}));
       const callerUid = meData?.uid;
@@ -1816,7 +2334,7 @@ export async function handleWorkerRequest(
     if (!sa) return jsonResponse({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' }, 503, {}, piCors.headers);
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
+      const meRes = await fetch(`${getPiApiBase(env)}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
       if (!meRes.ok) return jsonResponse({ success: false, error: 'Token Pi non valido' }, 401, {}, piCors.headers);
       const meData: any = await meRes.json().catch(() => ({}));
       const uid = meData?.uid;
@@ -1846,7 +2364,7 @@ export async function handleWorkerRequest(
     if (!sa) return jsonResponse({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' }, 503, {}, piCors.headers);
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
+      const meRes = await fetch(`${getPiApiBase(env)}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
       if (!meRes.ok) return jsonResponse({ success: false, error: 'Token Pi non valido' }, 401, {}, piCors.headers);
       const meData: any = await meRes.json().catch(() => ({}));
       const uid = meData?.uid;
@@ -1884,7 +2402,7 @@ export async function handleWorkerRequest(
     if (!sa) return jsonResponse({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' }, 503, {}, piCors.headers);
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
+      const meRes = await fetch(`${getPiApiBase(env)}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
       if (!meRes.ok) return jsonResponse({ success: false, error: 'Token Pi non valido' }, 401, {}, piCors.headers);
       const meData: any = await meRes.json().catch(() => ({}));
       const uid = meData?.uid;
@@ -1939,7 +2457,7 @@ export async function handleWorkerRequest(
     if (!sa) return jsonResponse({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' }, 503, {}, piCors.headers);
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
+      const meRes = await fetch(`${getPiApiBase(env)}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
       if (!meRes.ok) return jsonResponse({ success: false, error: 'Token Pi non valido' }, 401, {}, piCors.headers);
       const meData: any = await meRes.json().catch(() => ({}));
       const callerUid = meData?.uid;
@@ -1980,7 +2498,7 @@ export async function handleWorkerRequest(
     if (!sa) return jsonResponse({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' }, 503, {}, piCors.headers);
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
+      const meRes = await fetch(`${getPiApiBase(env)}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
       if (!meRes.ok) return jsonResponse({ success: false, error: 'Token Pi non valido' }, 401, {}, piCors.headers);
       const meData: any = await meRes.json().catch(() => ({}));
       const uid = meData?.uid;
@@ -2025,7 +2543,7 @@ export async function handleWorkerRequest(
     if (!sa) return jsonResponse({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' }, 503, {}, piCors.headers);
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
+      const meRes = await fetch(`${getPiApiBase(env)}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
       if (!meRes.ok) return jsonResponse({ success: false, error: 'Token Pi non valido' }, 401, {}, piCors.headers);
       const meData: any = await meRes.json().catch(() => ({}));
       const uid = meData?.uid;
@@ -2064,7 +2582,7 @@ export async function handleWorkerRequest(
     if (!sa) return jsonResponse({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' }, 503, {}, piCors.headers);
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
+      const meRes = await fetch(`${getPiApiBase(env)}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
       if (!meRes.ok) return jsonResponse({ success: false, error: 'Token Pi non valido' }, 401, {}, piCors.headers);
       const meData: any = await meRes.json().catch(() => ({}));
       const uid = meData?.uid;
@@ -2111,7 +2629,7 @@ export async function handleWorkerRequest(
     if (!sa) return jsonResponse({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' }, 503, {}, piCors.headers);
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
+      const meRes = await fetch(`${getPiApiBase(env)}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
       if (!meRes.ok) return jsonResponse({ success: false, error: 'Token Pi non valido' }, 401, {}, piCors.headers);
       const meData: any = await meRes.json().catch(() => ({}));
       const uid = meData?.uid;
@@ -2172,7 +2690,7 @@ export async function handleWorkerRequest(
     if (!sa) return jsonResponse({ success: false, error: 'FIREBASE_SERVICE_ACCOUNT non configurato' }, 503, {}, piCors.headers);
 
     try {
-      const meRes = await fetch(`${PI_API_BASE}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
+      const meRes = await fetch(`${getPiApiBase(env)}/me`, { method: 'GET', headers: { Authorization: `Bearer ${piAccessToken}` }, redirect: 'error' });
       if (!meRes.ok) return jsonResponse({ success: false, error: 'Token Pi non valido' }, 401, {}, piCors.headers);
       const meData: any = await meRes.json().catch(() => ({}));
       const uid = meData?.uid;

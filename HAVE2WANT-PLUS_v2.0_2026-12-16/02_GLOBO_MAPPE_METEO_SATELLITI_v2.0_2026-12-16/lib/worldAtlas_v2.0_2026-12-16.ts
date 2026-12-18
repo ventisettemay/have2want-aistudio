@@ -2780,7 +2780,7 @@ export async function searchAnyWorldPlace(query: string): Promise<WorldPlaceResu
   return results.slice(0, 10);
 }
 
-// 2B. CALCOLO GEOGRAFICO: Identifica il Paese più vicino a qualsiasi coordinata valida (lat, lng) del globo
+// 2B. CALCOLO GEOGRAFICO: Identifica il Paese più vicino a qualsiasi coordinata valida (lat, lng) del globo (tutti i 195 Paesi sovrani + microstati cliccabili offline)
 export function findNearestCountry(lat: number, lng: number): WorldCountry {
   let closest: WorldCountry = WORLD_COUNTRIES[0];
   let minDistance = Infinity;
@@ -2790,6 +2790,24 @@ export function findNearestCountry(lat: number, lng: number): WorldCountry {
   }
 
   const normalizedLng = ((((lng + 180) % 360) + 360) % 360) - 180;
+
+  // Priorità microstati (Vaticano, Monaco, San Marino, Liechtenstein, Andorra, Malta, Singapore, etc.):
+  // Se il tocco cade entro ~35 km dal baricentro del microstato, seleziona direttamente il microstato
+  const MICROSTATES = ['VA', 'MC', 'SM', 'LI', 'AD', 'MT', 'SG', 'BH', 'NR', 'TV', 'PW', 'MH', 'FM', 'KN'];
+  for (const mCode of MICROSTATES) {
+    const micro = WORLD_COUNTRIES.find((c) => c.code === mCode);
+    if (micro && typeof micro.lat === 'number' && typeof micro.lng === 'number') {
+      const dLat = (micro.lat - lat) * (Math.PI / 180);
+      const dLng = (micro.lng - normalizedLng) * (Math.PI / 180);
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(lat * (Math.PI / 180)) * Math.cos(micro.lat * (Math.PI / 180)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      if (c < 0.0055) {
+        return micro;
+      }
+    }
+  }
 
   const isAfricaBounds = lat >= -35.5 && lat <= 38.0 && normalizedLng >= -18.5 && normalizedLng <= 52.0;
   const targetList = isAfricaBounds

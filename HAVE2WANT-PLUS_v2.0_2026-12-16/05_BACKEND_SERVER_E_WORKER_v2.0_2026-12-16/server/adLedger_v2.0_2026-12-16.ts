@@ -7,10 +7,7 @@
 //   - adStore per persistenza entità pubblicitarie (file locale fallback)
 // Nessuna dipendenza esterna aggiuntiva.
 
-import {
-  executeServerWalletPointsSync,
-  type WalletSyncEnv,
-} from './firestoreWalletSync';
+import crypto from 'crypto';
 import {
   getCampaign,
   saveCampaign,
@@ -46,7 +43,7 @@ import type {
 } from './adTypes';
 
 function genId(): string {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  return crypto.randomUUID();
 }
 
 function nowMs(): number {
@@ -55,38 +52,6 @@ function nowMs(): number {
 
 function todayKey(): string {
   return new Date().toISOString().slice(0, 10);
-}
-
-const WALLET_ENV: WalletSyncEnv = {};
-
-/**
- * Esegue una sincronizzazione wallet (best effort). Se non configurata, viene ignorata.
- */
-async function syncWallet(input: {
-  walletId: string;
-  pointsDelta: number;
-  merchantPiDelta?: number;
-  actionType: string;
-  description: string;
-  txId: string;
-}): Promise<void> {
-  try {
-    await executeServerWalletPointsSync({
-      payload: {
-        piAccessToken: '',
-        firebaseIdToken: '',
-        pioneerUsername: input.walletId,
-        pointsDelta: input.pointsDelta,
-        merchantPiDelta: input.merchantPiDelta ?? 0,
-        actionType: input.actionType,
-        description: input.description,
-        txId: input.txId,
-      },
-      env: WALLET_ENV,
-    });
-  } catch {
-    // wallet non configurato: continuiamo sul ledger locale
-  }
 }
 
 /**
@@ -139,8 +104,23 @@ export function getAccountBalance(account: AdLedgerAccount): number {
 }
 
 /**
+ * Calcola la spesa odierna (UTC) di una campagna sommando i debiti dal ledger.
+ */
+export function getTodayCampaignSpend(campaignId: string): number {
+  const today = todayKey();
+  const entries = listLedgerByReference(campaignId);
+  const todayDebits = entries.filter((e) => {
+    if (e.type !== 'debit' || e.account !== 'campaign_budget') return false;
+    if (typeof e.amount !== 'number' || !Number.isFinite(e.amount) || e.amount <= 0) return false;
+    const entryDate = new Date(e.timestamp).toISOString().slice(0, 10);
+    return entryDate === today;
+  });
+  return todayDebits.reduce((acc, e) => acc + e.amount, 0);
+}
+
+/**
  * Addebita il budget di una campagna. Idempotente.
- * Blocca qualsiasi spesa oltre il budget residuo disponibile.
+ * Blocca qualsiasi spesa oltre il budget residuo disponibile, budget giornaliero, date di validità e importi non validi.
  */
 export function debitCampaignBudget({
   campaignId,
@@ -158,6 +138,10 @@ export function debitCampaignBudget({
   entry?: import('./adTypes').AdLedgerEntry;
   error?: string;
 } {
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) {
+    return { ok: false, error: 'importo di addebito non valido' };
+  }
+
   const campaign = getCampaign(campaignId);
   if (!campaign) {
     return { ok: false, error: 'campagna non trovata' };
@@ -165,31 +149,36 @@ export function debitCampaignBudget({
   if (campaign.status !== 'active') {
     return { ok: false, error: 'campagna non attiva' };
   }
+
+  const now = nowMs();
+  const expiresAt = typeof campaign.expiresAt === 'number' ? campaign.expiresAt : campaign.endDate;
+  if (now < campaign.startDate || now > campaign.endDate || now > expiresAt) {
+    return { ok: false, error: 'campagna fuori dal periodo di validità (startDate / endDate / expiresAt)' };
+  }
+
   if (campaign.budgetRemaining < amount) {
     return { ok: false, error: 'budget residuo insufficiente' };
   }
 
+  if (campaign.dailyBudget !== undefined && campaign.dailyBudget > 0) {
+    const todaySpend = getTodayCampaignSpend(campaignId);
+    if (todaySpend + amount > campaign.dailyBudget) {
+      return { ok: false, error: 'budget giornaliero campagna superato' };
+    }
+  }
+
+  const compoundIdempotencyKey = `${campaignId}:campaign_budget:${idempotencyKey}`;
   const ledgerResult = recordLedgerEntry({
     type: 'debit',
     account: 'campaign_budget',
     amount,
     referenceId: campaignId,
     description: `Addebito budget campagna ${campaign.title}`,
-    idempotencyKey,
+    idempotencyKey: compoundIdempotencyKey,
     balanceAfter: campaign.budgetRemaining - amount,
   });
   if (ledgerResult.duplicate) {
     return { ok: true, duplicate: true, entry: ledgerResult.entry };
-  }
-
-  if (advertiserWalletId) {
-    syncWallet({
-      walletId: advertiserWalletId,
-      pointsDelta: -Math.round(amount),
-      actionType: 'AD_DEBIT',
-      description: `Addebito budget campagna ${campaignId}`,
-      txId: idempotencyKey,
-    }).catch(() => {});
   }
 
   const newRemaining = campaign.budgetRemaining - amount;
@@ -207,16 +196,13 @@ export function creditUserReward({
   userId,
   campaignId,
   impressionId,
-  points,
-  type = 'promo_points',
+  type = 'none',
   idempotencyKey,
-  walletId,
-  dailyCaps,
 }: {
   userId: string;
   campaignId: string;
   impressionId: string;
-  points: number;
+  points?: number;
   type?: AdRewardType;
   idempotencyKey: string;
   walletId?: string;
@@ -232,30 +218,14 @@ export function creditUserReward({
     return { reward: existing, duplicate: true, capped: false };
   }
 
-  // Rispetta i massimali giornalieri se forniti
-  let capped = false;
-  let pointsToCredit = points;
-  if (dailyCaps && dailyCaps.pointsEarned + points > dailyCaps.maxPoints) {
-    pointsToCredit = Math.max(0, dailyCaps.maxPoints - dailyCaps.pointsEarned);
-    capped = pointsToCredit < points;
-  }
-
-  const ledgerResult = recordLedgerEntry({
-    type: 'credit',
-    account: 'user_promo_points',
-    amount: pointsToCredit,
-    referenceId: userId,
-    description: `Reward pubblicitaria campagna ${campaignId}`,
-    idempotencyKey,
-  });
-
+  // Modello v2.0: nessuna custodia punti o premi utente da annunci (solo ricavi piattaforma)
   const reward: import('./adTypes').AdReward = {
     id: genId(),
     userId,
     campaignId,
     impressionId,
-    points: pointsToCredit,
-    type,
+    points: 0,
+    type: type === 'none' ? 'none' : 'none',
     status: 'completed',
     createdAt: nowMs(),
     idempotencyKey,
@@ -263,24 +233,7 @@ export function creditUserReward({
 
   saveReward(reward);
 
-  // Aggiorna daily caps
-  if (dailyCaps) {
-    incrementDailyCaps(userId, dailyCaps.date, {
-      points: pointsToCredit,
-    });
-  }
-
-  if (walletId && pointsToCredit > 0) {
-    syncWallet({
-      walletId,
-      pointsDelta: pointsToCredit,
-      actionType: 'AD_REWARD',
-      description: `Reward visualizzazione annuncio campagna ${campaignId}`,
-      txId: idempotencyKey,
-    }).catch(() => {});
-  }
-
-  return { reward, duplicate: false, entry: ledgerResult.entry, capped };
+  return { reward, duplicate: false, capped: false };
 }
 
 /**
@@ -394,24 +347,33 @@ export function reverseReward({
 }
 
 /**
- * Calcola i punti reward da accreditare in base alla campagna.
+ * Calcola i punti reward da accreditare (Modello v2.0: 0 punti utente, ricavi esclusivi alla piattaforma).
  */
-export function computeRewardPoints(campaign: AdCampaign): number {
-  const cost = campaign.costPerImpression;
-  const pct = campaign.rewardPercentToUser / 100;
-  return Math.max(0, Math.floor(cost * pct));
+export function computeRewardPoints(_campaign: AdCampaign): number {
+  return 0;
 }
 
 /**
  * Verifica che una campagna possa sostenere un addebito.
  */
 export function canAfford(campaign: AdCampaign, amount: number): boolean {
-  return campaign.status === 'active' && campaign.budgetRemaining >= amount;
+  const now = nowMs();
+  const expiresAt = typeof campaign.expiresAt === 'number' ? campaign.expiresAt : campaign.endDate;
+  return (
+    typeof amount === 'number' &&
+    Number.isFinite(amount) &&
+    amount > 0 &&
+    campaign.status === 'active' &&
+    now >= campaign.startDate &&
+    now <= campaign.endDate &&
+    now <= expiresAt &&
+    campaign.budgetRemaining >= amount
+  );
 }
 
 /**
  * Controlla i massimali giornalieri per utente.
- * Ritorna se l'operazione è consentita e i punti residui consentiti.
+ * Ritorna se l'operazione è consentita e i limiti residui.
  */
 export function checkDailyCaps(
   userId: string,
@@ -429,18 +391,18 @@ export function checkDailyCaps(
     impressionsCount: 0,
     pointsEarned: 0,
     maxImpressions: maxImpressions ?? 10,
-    maxPoints: maxPoints ?? 500,
+    maxPoints: maxPoints ?? 0,
   };
 
   const remainingImpressions = Math.max(0, (caps.maxImpressions ?? 10) - caps.impressionsCount);
-  const remainingPoints = Math.max(0, (caps.maxPoints ?? 500) - caps.pointsEarned);
+  const remainingPoints = Math.max(0, (caps.maxPoints ?? 0) - caps.pointsEarned);
 
   return {
-    allowed: remainingImpressions > 0 && remainingPoints > 0,
+    allowed: remainingImpressions > 0,
     remainingImpressions,
     remainingPoints,
     caps,
-  }
+  };
 }
 
 /**

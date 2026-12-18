@@ -41,11 +41,13 @@ export default function MeteoMapView({
   country = null,
   listings = [],
   businesses = [],
+  chatUsers = [],
   weatherEffectsEnabled: controlledEffectsEnabled,
   onToggleWeatherEffects,
   onOpenCountrySelector = null,
   onSelectListing = null,
   onSelectBusiness = null,
+  onSelectChatUser = null,
   onBackToGlobe = null,
 }) {
   const mapContainerRef = useRef(null);
@@ -213,8 +215,27 @@ export default function MeteoMapView({
         raw: biz,
       });
     });
+
+    const usersSource = Array.isArray(chatUsers) ? chatUsers : [];
+    usersSource
+      .filter((u) => u && u.isOnline && u.hasGeoConsent !== false)
+      .forEach((u, idx) => {
+        if (!isValidCoord(u?.lat, u?.lng)) return;
+        out.push({
+          kind: 'user',
+          id: u.id || `m_u_${idx}`,
+          title: u.displayName || u.name || 'Pioneer',
+          subtitle: `${u.city || ''} • Online`,
+          lat: Number(u.lat),
+          lng: Number(u.lng),
+          color: u.gender === 'woman' ? '#ec4899' : '#38bdf8',
+          emoji: u.gender === 'woman' ? '👩' : '👨',
+          raw: u,
+        });
+      });
+
     return out;
-  }, [listings, businesses]);
+  }, [listings, businesses, chatUsers]);
 
   useEffect(() => {
     if (!mapContainerRef.current) return;
@@ -416,6 +437,8 @@ export default function MeteoMapView({
           onSelectBusiness(pin.raw);
         } else if (pin.kind === 'listing' && onSelectListing) {
           onSelectListing(pin.raw);
+        } else if (pin.kind === 'user' && onSelectChatUser) {
+          onSelectChatUser(pin.raw);
         }
       };
 
@@ -424,7 +447,7 @@ export default function MeteoMapView({
         .addTo(map);
       pinMarkersRef.current.push(marker);
     });
-  }, [allPins, pinsEnabled, onSelectBusiness, onSelectListing]);
+  }, [allPins, pinsEnabled, onSelectBusiness, onSelectListing, onSelectChatUser]);
 
   // Opzioni drill-down sulla mappa (mondo -> paese -> stato -> città)
   const drillChildren = useMemo(() => {

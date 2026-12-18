@@ -393,26 +393,9 @@ export async function savePiIdentityToCloud(identity: Record<string, any>): Prom
   }
 }
 
-export async function saveUserEntitlementToCloud(entitlement: Record<string, any>): Promise<boolean> {
-  const authenticatedUid = auth.currentUser?.uid;
-  if (!authenticatedUid) return false;
-  const path = `${USER_ENTITLEMENTS_COLLECTION}/${authenticatedUid}`;
-  try {
-    await setDoc(
-      doc(db, USER_ENTITLEMENTS_COLLECTION, authenticatedUid),
-      cleanData({
-        ...entitlement,
-        userUid: authenticatedUid,
-        updatedAt: new Date().toISOString(),
-        serverTimestamp: serverTimestamp(),
-      }),
-      { merge: true }
-    );
-    return true;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path, { silentReturn: true });
-    return false;
-  }
+export async function saveUserEntitlementToCloud(_entitlement: Record<string, any>): Promise<boolean> {
+  // Modello v2.0 + Lotto 3: scrittura user_entitlements consentita solo lato server (/api/pi/plans/verify)
+  return false;
 }
 
 export function subscribeToUserEntitlement(
@@ -434,28 +417,9 @@ export function subscribeToUserEntitlement(
   }
 }
 
-export async function savePlanPurchaseToCloud(purchase: Record<string, any>): Promise<boolean> {
-  const authenticatedUid = auth.currentUser?.uid;
-  const purchaseId = String(purchase?.id || '').trim();
-  if (!authenticatedUid || !purchaseId) return false;
-  const path = `${PLAN_PURCHASES_COLLECTION}/${purchaseId}`;
-  try {
-    await setDoc(
-      doc(db, PLAN_PURCHASES_COLLECTION, purchaseId),
-      cleanData({
-        ...purchase,
-        id: purchaseId,
-        userUid: authenticatedUid,
-        updatedAt: new Date().toISOString(),
-        serverTimestamp: serverTimestamp(),
-      }),
-      { merge: true }
-    );
-    return true;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path, { silentReturn: true });
-    return false;
-  }
+export async function savePlanPurchaseToCloud(_purchase: Record<string, any>): Promise<boolean> {
+  // Modello v2.0 + Lotto 3: scrittura plan_purchases consentita solo lato server (/api/pi/plans/verify)
+  return false;
 }
 
 export function subscribeToPlanPurchases(
@@ -504,61 +468,11 @@ export interface CloudWalletPayload {
  * Sincronizza in sicurezza il profilo wallet dell'utente autenticato su Cloud Firestore.
  */
 export async function saveWalletToCloud(
-  walletId: string,
-  walletData: CloudWalletPayload
+  _walletId: string,
+  _walletData: CloudWalletPayload
 ): Promise<boolean> {
-  const safeId = normalizeWalletId(walletId);
-  const authenticatedUid = auth.currentUser?.uid;
-  if (!authenticatedUid || authenticatedUid !== safeId) {
-    return false;
-  }
-
-  const path = `${WALLETS_COLLECTION}/${safeId}`;
-  try {
-    const docRef = doc(db, WALLETS_COLLECTION, safeId);
-    let existsRemotely = knownExistingCloudWallets.has(safeId);
-
-    if (!existsRemotely) {
-      const snap = await getDoc(docRef);
-      existsRemotely = snap.exists();
-      if (existsRemotely) knownExistingCloudWallets.add(safeId);
-    }
-
-    if (existsRemotely) {
-      await updateDoc(
-        docRef,
-        cleanData({
-          pioneerUsername: String(walletData.pioneerUsername || '@pioneer_user').slice(0, 120),
-          pioneerWalletAddress: String(walletData.pioneerWalletAddress || '').slice(0, 128),
-          adStreamEnabled: Boolean(walletData.adStreamEnabled ?? true),
-          updatedAt: walletData.updatedAt || Date.now(),
-          serverTimestamp: serverTimestamp(),
-        })
-      );
-    } else {
-      const initialPayload = cleanData({
-        walletId: safeId,
-        pointsBalance: 0,
-        totalPointsEarned: 0,
-        piBalance: Number(walletData.piBalance ?? 0.12),
-        totalPiEarned: Number(walletData.totalPiEarned ?? 0.12),
-        merchantPiBalance: 0,
-        pioneerUsername: String(walletData.pioneerUsername || '@pioneer_user').slice(0, 120),
-        pioneerWalletAddress: String(walletData.pioneerWalletAddress || '').slice(0, 128),
-        adStreamEnabled: Boolean(walletData.adStreamEnabled ?? true),
-        adCompletedStreak: 0,
-        history: Array.isArray(walletData.history) ? walletData.history.slice(0, 5) : [],
-        updatedAt: walletData.updatedAt || Date.now(),
-        serverTimestamp: serverTimestamp(),
-      });
-      await setDoc(docRef, initialPayload);
-      knownExistingCloudWallets.add(safeId);
-    }
-    return true;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path, { silentReturn: true });
-    return false;
-  }
+  // Modello v2.0: nessun saldo utente o scrittura wallet dal client
+  return false;
 }
 
 /**

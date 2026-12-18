@@ -811,7 +811,16 @@ export default function Urbano3D({
       minZoom: 1.5,
       maxZoom: 20,
       antialias: true,
+      projection: { type: 'globe' },
     });
+
+    try {
+      if (typeof map.setProjection === 'function') {
+        map.setProjection({ type: 'globe' });
+      }
+    } catch (e) {
+      console.warn('MapLibre projection globe setup notice:', e);
+    }
 
     mapRef.current = map;
 
@@ -2150,7 +2159,7 @@ export default function Urbano3D({
     }
   }, [isNavigating, voiceEnabled, nextTurnBanner]);
 
-  // Caricamento e rimozione overlay radar RainViewer direttamente su MapLibre
+  // Caricamento e rimozione overlay radar DWD Open Data pioggia/neve semitrasparente direttamente su MapLibre
   const updateMapLibreRadarLayer = (host, frame) => {
     const map = mapRef.current;
     if (!map || !frame) return;
@@ -2167,8 +2176,8 @@ export default function Urbano3D({
           type: 'raster',
           tiles: [tileUrl],
           tileSize: 256,
-          maxzoom: 12,
-          attribution: 'RainViewer Radar',
+          maxzoom: 16,
+          attribution: '© DWD Deutscher Wetterdienst Open Data',
         });
         const beforeId = map.getLayer('3d-buildings') ? '3d-buildings' : undefined;
         map.addLayer(
@@ -2181,7 +2190,7 @@ export default function Urbano3D({
           beforeId
         );
       } catch (e) {
-        console.warn('RainViewer MapLibre layer notice:', e);
+        console.warn('DWD Radar MapLibre layer notice:', e);
       }
     };
     if (map.isStyleLoaded()) {

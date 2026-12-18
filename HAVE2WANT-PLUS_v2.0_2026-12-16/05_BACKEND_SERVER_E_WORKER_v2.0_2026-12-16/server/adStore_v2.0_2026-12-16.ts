@@ -89,18 +89,28 @@ export function listAllCampaigns(): AdCampaign[] {
 }
 
 export function listActiveCampaigns(now: number = Date.now()): AdCampaign[] {
-  return Object.values(loadStore().campaigns).filter(
-    (c) =>
+  return Object.values(loadStore().campaigns).filter((c) => {
+    const expiresAt = typeof c.expiresAt === 'number' ? c.expiresAt : c.endDate;
+    return (
       c.status === 'active' &&
       c.startDate <= now &&
       c.endDate >= now &&
+      expiresAt >= now &&
       c.budgetRemaining > 0
-  );
+    );
+  });
 }
 
-export function findCampaignByIdempotencyKey(idempotencyKey: string): AdCampaign | null {
+export function findCampaignByIdempotencyKey(
+  idempotencyKey: string,
+  advertiserId?: string
+): AdCampaign | null {
   return (
-    Object.values(loadStore().campaigns).find((c) => c.idempotencyKey === idempotencyKey) ?? null
+    Object.values(loadStore().campaigns).find(
+      (c) =>
+        c.idempotencyKey === idempotencyKey &&
+        (advertiserId === undefined || c.advertiserId === advertiserId)
+    ) ?? null
   );
 }
 
@@ -172,11 +182,7 @@ export function listCreativesByCampaign(campaignId: string): AdCreative[] {
 
 export function getApprovedCreative(campaignId: string): AdCreative | null {
   const creatives = listCreativesByCampaign(campaignId);
-  return (
-    creatives.find((c) => c.status === 'approved') ||
-    creatives.find((c) => c.status === 'pending') ||
-    null
-  );
+  return creatives.find((c) => c.status === 'approved') ?? null;
 }
 
 export function saveCreative(creative: AdCreative): void {

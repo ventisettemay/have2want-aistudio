@@ -1,14 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import {
   User,
-  Wallet,
   Coins,
   MapPin,
   ShieldCheck,
   X,
-  ArrowDownToLine,
   PlayCircle,
-  CheckCircle2,
   Zap,
   Award,
   Wrench,
@@ -26,14 +23,8 @@ import {
 import { toast } from 'sonner';
 import { useAuth } from '@/lib/AuthContext';
 import { auth } from '@/lib/firebase';
-import {
-  getPioneerRewardsState,
-  subscribeRewardsState,
-  REWARDS_CONFIG,
-  PioneerRewardsState,
-} from '@/lib/communityRewardsService';
 import AdRewardHub from './AdRewardHub';
-import { PioneerRewardsHubModal } from './PioneerRewardsHubModal';
+import PiWalletPanel from './PiWalletPanel';
 import TrackTrickPage from './TrackTrickPage';
 import PageHeader from './PageHeader';
 import CommercialPlansModal from './CommercialPlansModal';
@@ -118,8 +109,6 @@ export default function ProfileWalletModal({
     resolveInitialSection(initialTab)
   );
   const [cityInput, setCityInput] = useState(savedCity || '');
-  const [rewardsState, setRewardsState] = useState<PioneerRewardsState>(() => getPioneerRewardsState());
-  const [showFullRewardsHub, setShowFullRewardsHub] = useState(false);
   const [showTrackTrick, setShowTrackTrick] = useState(false);
   const [showPlansModal, setShowPlansModal] = useState(false);
   const [showReviewsModal, setShowReviewsModal] = useState(false);
@@ -137,16 +126,13 @@ export default function ProfileWalletModal({
     if (!isOpen && !embedded) return;
     setActiveSection(resolveInitialSection(initialTab));
     setCityInput(savedCity || user?.city || '');
-    setRewardsState(getPioneerRewardsState());
     setVerifiedReviews(listVerifiedReviews());
     setEntitlement(getStoredUserEntitlement(user?.id));
     setPiIdentity(getStoredPiIdentitySnapshot());
-    const unsubRewards = subscribeRewardsState((next) => setRewardsState(next));
     const unsubReviews = subscribeToVerifiedReviews((items) => setVerifiedReviews(items));
     const unsubEntitlement = subscribeToUserEntitlement(user?.id, (next) => setEntitlement(next));
     const unsubIdentity = subscribePiIdentitySnapshot((next) => setPiIdentity(next));
     return () => {
-      unsubRewards();
       unsubReviews();
       unsubEntitlement();
       unsubIdentity();
@@ -155,8 +141,6 @@ export default function ProfileWalletModal({
 
   if (!isOpen && !embedded) return null;
 
-  const currentPiBalance = Number(rewardsState.piBalance || 0);
-  const merchantPiBalance = Number(rewardsState.merchantPiBalance || 0);
   const displayName = user?.name || 'Utente Have2Want';
   const displayHandle = user?.username || '@utente_locale';
   const cleanHandle = displayHandle.replace(/^@/, '');
@@ -459,38 +443,8 @@ export default function ProfileWalletModal({
                   </button>
                 </div>
 
-                {/* Wallet Pi Non-Custodial privato */}
-                <div className="p-4 rounded-xl bg-zinc-950 border-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-                      <Wallet className="w-4 h-4" />
-                      <span>Portafoglio Pi Privato</span>
-                    </div>
-                    <div className="text-2xl font-black font-mono text-white mt-1">
-                      {currentPiBalance.toFixed(4)} π
-                    </div>
-                    <div className="text-[11px] text-zinc-400">
-                      Vetrina commerciante: {merchantPiBalance.toFixed(2)} π · Soglia {REWARDS_CONFIG.MIN_WITHDRAWAL_PI} π
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowFullRewardsHub(true)}
-                    className="px-4 py-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-black font-black text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
-                  >
-                    <ArrowDownToLine className="w-4 h-4" />
-                    <span>Preleva / Gestisci</span>
-                  </button>
-                </div>
-
-                {/* Indirizzo Pi privato */}
-                <div className="p-3.5 rounded-xl bg-zinc-950 border-0 text-xs">
-                  <div className="text-[10px] font-bold uppercase text-zinc-400">Indirizzo Wallet Pi Non-Custodial</div>
-                  <div className="font-mono text-amber-200 break-all mt-1">
-                    {rewardsState.pioneerWalletAddress || 'Non configurato'}
-                  </div>
-                </div>
+                {/* Pagamenti diretti Pi Platform (Modello v2.0 senza saldi o prelievi utente) */}
+                <PiWalletPanel onManagePlans={() => setShowPlansModal(true)} />
 
                 {/* TrackTrick AI privato utente */}
                 <button
@@ -632,11 +586,6 @@ export default function ProfileWalletModal({
           </div>
         </div>
       </div>
-
-      <PioneerRewardsHubModal
-        isOpen={showFullRewardsHub}
-        onClose={() => setShowFullRewardsHub(false)}
-      />
 
       {showTrackTrick && (
         <TrackTrickPage isOpen={true} onClose={() => setShowTrackTrick(false)} />
