@@ -345,13 +345,15 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
       cityCoord = { lat: (currentUser as any).lat, lng: (currentUser as any).lng };
     }
 
-    const fuzzyOffsetLat = (Math.random() - 0.5) * 0.012;
-    const fuzzyOffsetLng = (Math.random() - 0.5) * 0.012;
+    const randBuf = new Uint32Array(3);
+    globalThis.crypto.getRandomValues(randBuf);
+    const fuzzyOffsetLat = ((randBuf[0] / 4294967296) - 0.5) * 0.012;
+    const fuzzyOffsetLng = ((randBuf[1] / 4294967296) - 0.5) * 0.012;
     const hasValidCoord = Boolean(cityCoord && isValidCoord(cityCoord.lat, cityCoord.lng));
     const fuzzyLat = hasValidCoord ? cityCoord!.lat + fuzzyOffsetLat : undefined;
     const fuzzyLng = hasValidCoord ? cityCoord!.lng + fuzzyOffsetLng : undefined;
 
-    const listingId = `list-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const listingId = `list-${Date.now()}-${randBuf[2] % 1000}`;
     const nowMs = Date.now();
     const expiresAt = computeListingExpiryIso(expiryDays, nowMs);
     const piPrice = newIntent === "VENDO" ? Math.max(0, Number(newPiPrice) || 0) : 0;

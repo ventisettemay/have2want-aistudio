@@ -1,3 +1,5 @@
+import { toSafeExternalUrl } from './urlSafety';
+
 export interface ActionFlowAppSlot {
   slotId: 'slot_1' | 'slot_2' | 'slot_3';
   name: string;
@@ -59,7 +61,7 @@ export function loadActionFlowSlots(): ActionFlowAppSlot[] {
         name: typeof candidate.name === 'string' && candidate.name.trim() ? candidate.name.trim() : def.name,
         tagline: typeof candidate.tagline === 'string' && candidate.tagline.trim() ? candidate.tagline.trim() : def.tagline,
         category: typeof candidate.category === 'string' && candidate.category.trim() ? candidate.category.trim() : def.category,
-        targetUrl: isSafeExternalUrl(candidate.targetUrl) ? candidate.targetUrl : def.targetUrl,
+        targetUrl: toSafeExternalUrl(candidate.targetUrl) ?? def.targetUrl,
         icon: typeof candidate.icon === 'string' && candidate.icon.trim() ? candidate.icon.trim() : def.icon,
         isConfigured: true,
       };
@@ -85,11 +87,5 @@ export function resetActionFlowSlots(): ActionFlowAppSlot[] {
 }
 
 export function isSafeExternalUrl(url: string): boolean {
-  if (!url || typeof url !== 'string') return false;
-  try {
-    const parsed = new URL(url.trim());
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
-  }
+  return toSafeExternalUrl(url) !== null;
 }

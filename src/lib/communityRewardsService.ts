@@ -398,8 +398,18 @@ export function creditPiReward(
     REAL_EXCHANGE_CONCLUDED: 'Accordo concluso',
   };
 
+  const secureIdSuffix = (len = 8): string => {
+    const c = globalThis.crypto;
+    if (c && typeof c.randomUUID === 'function') {
+      return c.randomUUID().replace(/-/g, '').slice(0, len);
+    }
+    const buf = new Uint8Array(Math.ceil(len / 2));
+    c.getRandomValues(buf);
+    return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('').slice(0, len);
+  };
+
   const newTx: RewardTransaction = {
-    id: 'pi_' + Math.random().toString(36).substring(2, 9),
+    id: `pi_${secureIdSuffix(8)}`,
     type: actionType.startsWith('REAL_LISTING')
       ? 'EARN_REAL_LISTING'
       : actionType === 'QUICK_SPONSOR_AD'
@@ -429,6 +439,16 @@ export function creditPiReward(
   };
 }
 
+function generateCryptoTxSuffix(len = 8): string {
+  const c = globalThis.crypto;
+  if (c && typeof c.randomUUID === 'function') {
+    return c.randomUUID().replace(/-/g, '').slice(0, len);
+  }
+  const buf = new Uint8Array(Math.ceil(len / 2));
+  c.getRandomValues(buf);
+  return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('').slice(0, len);
+}
+
 /**
  * Scala un importo in Pi Coin (π) dal wallet interno
  */
@@ -446,7 +466,7 @@ export function spendPiBalance(
   }
   state.piBalance = roundPi(state.piBalance - safeCost);
   const tx: RewardTransaction = {
-    id: `tx_spend_pi_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+    id: `tx_spend_pi_${Date.now()}_${generateCryptoTxSuffix(6)}`,
     type: 'SPEND_PI',
     description,
     piDelta: -safeCost,
@@ -491,7 +511,7 @@ export function addMerchantPiCredit(amount: number, piPaymentId?: string): numbe
     merchantPiDelta: amount,
     actionType: 'MERCHANT_REWARD_DEPOSIT',
     description: `Ricarica saldo vetrina (+${amount} π)`,
-    txId: `tx_merch_in_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+    txId: `tx_merch_in_${Date.now()}_${generateCryptoTxSuffix(6)}`,
     piPaymentId,
   });
   return state.merchantPiBalance;
@@ -507,7 +527,7 @@ export function spendMerchantPiBalance(
   }
   state.merchantPiBalance = roundPi(state.merchantPiBalance - costPi);
   const merchTx: RewardTransaction = {
-    id: `tx_merch_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+    id: `tx_merch_${Date.now()}_${generateCryptoTxSuffix(6)}`,
     type: 'WITHDRAW_PI',
     description: `${description} (-${costPi} π)`,
     piDelta: -costPi,
@@ -587,67 +607,56 @@ export async function executePiWithdrawal(
     };
   }
 
-  let txHash = 'pi_testnet_tx_' + Math.random().toString(36).substring(2, 12) + '_a2u';
-  let mode = 'structured_fallback';
+  if (typeof fetch !== 'function') {
+    throw new Error('Conferma di rete mancante: fetch non disponibile per autorizzare il prelievo Pi.');
+  }
+
+  let txHash = '';
+  let mode = '';
   let netPiSent = breakdown.netReceivedPi;
   let feeDeducted = breakdown.feePi;
 
-  if (typeof fetch === 'function') {
-    try {
-      const accessToken = getCurrentPiAccessToken();
-      const idempotencyKey = `wth_${state.walletId}_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        'Idempotency-Key': idempotencyKey,
-      };
-      if (accessToken) {
-        headers.Authorization = `Bearer ${accessToken}`;
-      }
-      const response = await fetch(buildApiUrl('/api/pi/withdraw'), {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          requestedPi,
-          walletAddress: walletAddress.trim(),
-          pioneerUsername: pioneerUsername || state.pioneerUsername,
-          uid,
-          idempotencyKey,
-        }),
-      });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok || payload?.success === false) {
-        return {
-          success: false,
-          error: payload?.error || `Errore server prelievo Pi (HTTP ${response.status})`,
-        };
-      }
-      if (payload?.txHash) {
-        txHash = payload.txHash;
-        mode = payload.mode || mode;
-        netPiSent = typeof payload.netPiSent === 'number' ? payload.netPiSent : netPiSent;
-        feeDeducted = typeof payload.feeDeducted === 'number' ? payload.feeDeducted : feeDeducted;
-      }
-    } catch (err: any) {
-      if (!isTestEnvironment()) {
-        return {
-          success: false,
-          error: err?.message || 'Impossibile raggiungere il server per autorizzare il prelievo Pi.',
-        };
-      }
-    }
-  } else if (!isTestEnvironment()) {
+  const accessToken = getCurrentPiAccessToken();
+  const idempotencyKey = `wth_${state.walletId}_${Date.now()}_${generateCryptoTxSuffix(6)}`;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'Idempotency-Key': idempotencyKey,
+  };
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  }
+  const response = await fetch(buildApiUrl('/api/pi/withdraw'), {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      requestedPi,
+      walletAddress: walletAddress.trim(),
+      pioneerUsername: pioneerUsername || state.pioneerUsername,
+      uid,
+      idempotencyKey,
+    }),
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || payload?.success === false) {
     return {
       success: false,
-      error: 'Connettività server assente per il prelievo Pi Network.',
+      error: payload?.error || `Errore server prelievo Pi (HTTP ${response.status})`,
     };
   }
+  if (!payload?.txHash || typeof payload.txHash !== 'string') {
+    throw new Error('Conferma di rete mancante: txHash non restituito dal server Pi.');
+  }
+  txHash = payload.txHash;
+  mode = payload.mode || 'live_pi_api';
+  netPiSent = typeof payload.netPiSent === 'number' ? payload.netPiSent : netPiSent;
+  feeDeducted = typeof payload.feeDeducted === 'number' ? payload.feeDeducted : feeDeducted;
 
   state.piBalance = roundPi(Math.max(0, state.piBalance - requestedPi));
   if (pioneerUsername) state.pioneerUsername = pioneerUsername;
   state.pioneerWalletAddress = walletAddress;
 
   const withdrawTx: RewardTransaction = {
-    id: 'wth_' + Math.random().toString(36).substring(2, 9),
+    id: `wth_${generateCryptoTxSuffix(8)}`,
     type: 'WITHDRAW_PI',
     description: `Prelievo su Pi Wallet (${walletAddress.substring(0, 10)}...)`,
     piDelta: -requestedPi,

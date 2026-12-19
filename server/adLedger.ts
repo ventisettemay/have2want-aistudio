@@ -7,11 +7,13 @@
 //   - adStore per persistenza entità pubblicitarie (file locale fallback)
 // Nessuna dipendenza esterna aggiuntiva.
 
+import crypto from 'crypto';
 import {
   executeServerWalletPointsSync,
   type WalletSyncEnv,
 } from './firestoreWalletSync';
 import {
+  safeKey,
   getCampaign,
   saveCampaign,
   updateCampaignBudget,
@@ -46,7 +48,7 @@ import type {
 } from './adTypes';
 
 function genId(): string {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  return crypto.randomUUID();
 }
 
 function nowMs(): number {
@@ -158,7 +160,11 @@ export function debitCampaignBudget({
   entry?: import('./adTypes').AdLedgerEntry;
   error?: string;
 } {
-  const campaign = getCampaign(campaignId);
+  const safeCampaignId = safeKey(campaignId);
+  if (!safeCampaignId) {
+    return { ok: false, error: 'campagna non valida' };
+  }
+  const campaign = getCampaign(safeCampaignId);
   if (!campaign) {
     return { ok: false, error: 'campagna non trovata' };
   }
@@ -325,7 +331,11 @@ export function refundCampaign({
   entry?: import('./adTypes').AdLedgerEntry;
   error?: string;
 } {
-  const campaign = getCampaign(campaignId);
+  const safeCampaignId = safeKey(campaignId);
+  if (!safeCampaignId) {
+    return { ok: false, error: 'campagna non valida' };
+  }
+  const campaign = getCampaign(safeCampaignId);
   if (!campaign) {
     return { ok: false, error: 'campagna non trovata' };
   }
@@ -367,7 +377,11 @@ export function reverseReward({
   entry?: import('./adTypes').AdLedgerEntry;
   error?: string;
 } {
-  const reward = getReward(rewardId);
+  const safeRewardId = safeKey(rewardId);
+  if (!safeRewardId) {
+    return { ok: false, error: 'reward non valido' };
+  }
+  const reward = getReward(safeRewardId);
   if (!reward) {
     return { ok: false, error: 'reward non trovato' };
   }

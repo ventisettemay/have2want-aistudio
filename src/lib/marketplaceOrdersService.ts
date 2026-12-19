@@ -94,8 +94,18 @@ function writeInternalOrders(orders: MarketplaceOrder[]): void {
   }
 }
 
+function secureOrderSuffix(len = 6): string {
+  const c = globalThis.crypto;
+  if (c && typeof c.randomUUID === 'function') {
+    return c.randomUUID().replace(/-/g, '').slice(0, len).toUpperCase();
+  }
+  const bytes = new Uint8Array(Math.ceil(len / 2));
+  c.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').slice(0, len).toUpperCase();
+}
+
 export function generateKmZeroPickupQrCode(orderId: string): string {
-  const randomSuffix = Math.random().toString(36).substring(2, 7).toUpperCase();
+  const randomSuffix = secureOrderSuffix(5);
   return `H2W-QR-${orderId.slice(-5).toUpperCase()}-${randomSuffix}`;
 }
 
@@ -125,7 +135,7 @@ export function createMarketplaceOrder(
       listingTitle: input.listingTitle.trim(),
       sellerName: input.sellerName || 'Pioniere',
       sellerUsername: input.sellerUsername || '',
-      id: `h2w_ord_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      id: `h2w_ord_${Date.now()}_${secureOrderSuffix(6).toLowerCase()}`,
       status: 'pending_payment',
       ecoFeePi: ecoFeeCalc.ecoFeePi,
       netToSellerPi: ecoFeeCalc.netToSellerPi,
@@ -144,7 +154,7 @@ export function createMarketplaceOrder(
   const totalPi = Math.round((itemPricePi + shippingFeePi) * 100) / 100;
 
   const now = new Date().toISOString();
-  const id = `ord_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const id = `ord_${Date.now()}_${secureOrderSuffix(4).toLowerCase()}`;
   const qrPickupCode = input.isKmZeroPickup ? generateKmZeroPickupQrCode(id) : undefined;
   const hasTx = Boolean(input.handshakeTxId && input.handshakeTxId.trim().length > 0);
 

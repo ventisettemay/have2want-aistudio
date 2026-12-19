@@ -729,15 +729,19 @@ export default function Globo3D({
     const starPos = new Float32Array(starsCount * 3);
     const starColors = new Float32Array(starsCount * 3);
 
+    const randStarBuf = new Uint32Array(starsCount * 4);
+    globalThis.crypto.getRandomValues(randStarBuf);
     for (let i = 0; i < starsCount; i++) {
-      const radius = 550 + Math.random() * 350;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(Math.random() * 2 - 1);
+      const r0 = randStarBuf[i * 4] / 4294967296;
+      const r1 = randStarBuf[i * 4 + 1] / 4294967296;
+      const r2 = randStarBuf[i * 4 + 2] / 4294967296;
+      const rand = randStarBuf[i * 4 + 3] / 4294967296;
+      const radius = 550 + r0 * 350;
+      const theta = r1 * Math.PI * 2;
+      const phi = Math.acos(r2 * 2 - 1);
       starPos[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
       starPos[i * 3 + 1] = radius * Math.sin(phi) * Math.sin(theta);
       starPos[i * 3 + 2] = radius * Math.cos(phi);
-
-      const rand = Math.random();
       if (rand > 0.6) {
         starColors[i * 3] = 0.2; starColors[i * 3 + 1] = 0.8; starColors[i * 3 + 2] = 1.0;
       } else if (rand > 0.3) {

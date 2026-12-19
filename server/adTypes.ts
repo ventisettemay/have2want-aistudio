@@ -193,6 +193,7 @@ export interface CertifyImpressionInput {
   creativeId: string;
   userId: string;
   sessionToken: string;
+  sessionSignature?: string;
   nonce: string;
   idempotencyKey: string;
   visibilityDurationMs?: number;

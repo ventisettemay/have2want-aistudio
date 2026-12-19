@@ -8,6 +8,7 @@ import {
   resetActionFlowSlots,
   isSafeExternalUrl,
 } from '@/lib/actionFlowAppsConfig';
+import { toSafeExternalUrl } from '@/lib/urlSafety';
 import PageHeader from './PageHeader';
 import TrackTrickPage from './TrackTrickPage';
 import DisappearingAdBanner from './DisappearingAdBanner';
@@ -202,7 +203,7 @@ export default function ActionFlowHubModal({
 
                         <div className="flex items-center gap-2 pt-2">
                           <a
-                            href={slot.targetUrl}
+                            href={toSafeExternalUrl(slot.targetUrl) ?? undefined}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="flex-1 py-2 px-3 bg-lime-400 hover:bg-lime-300 text-black font-black text-xs flex items-center justify-center gap-1.5"

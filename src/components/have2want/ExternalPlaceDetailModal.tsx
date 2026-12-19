@@ -15,6 +15,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { ExternalPlaceService } from '@/lib/externalGatewayServices';
+import { toSafeExternalUrl } from '@/lib/urlSafety';
 
 interface ExternalPlaceDetailModalProps {
   place: ExternalPlaceService | null;
@@ -161,15 +162,17 @@ export default function ExternalPlaceDetailModal({
             </button>
 
             {/* 2. Navigatore Esterno Alternativo Smartphone (Opzionale per supporto auto) */}
-            {place.navigationUrl && (
+            {toSafeExternalUrl(place.navigationUrl) && (
               <a
-                href={place.navigationUrl}
+                href={toSafeExternalUrl(place.navigationUrl) ?? undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => {
                   e.preventDefault();
+                  const safeNav = toSafeExternalUrl(place.navigationUrl);
+                  if (!safeNav) return;
                   setPendingExternalTarget({
-                    url: place.navigationUrl!,
+                    url: safeNav,
                     storeName: 'Navigatore esterno (Google Maps / Apple Maps)',
                   });
                 }}
@@ -182,15 +185,17 @@ export default function ExternalPlaceDetailModal({
             )}
 
             {/* 3. Collegamento Diretto Ufficiale (Volantino, Sito Ufficiale, Locker Info) */}
-            {place.externalLink && (
+            {toSafeExternalUrl(place.externalLink) && (
               <a
-                href={place.externalLink}
+                href={toSafeExternalUrl(place.externalLink) ?? undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => {
                   e.preventDefault();
+                  const safeExt = toSafeExternalUrl(place.externalLink);
+                  if (!safeExt) return;
                   setPendingExternalTarget({
-                    url: place.externalLink!,
+                    url: safeExt,
                     storeName: place.name || 'Sito ufficiale esterno',
                   });
                 }}
@@ -258,7 +263,7 @@ export default function ExternalPlaceDetailModal({
                 Annulla
               </button>
               <a
-                href={pendingExternalTarget.url}
+                href={toSafeExternalUrl(pendingExternalTarget.url) ?? undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setPendingExternalTarget(null)}

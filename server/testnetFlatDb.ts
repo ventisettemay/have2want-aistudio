@@ -165,14 +165,21 @@ export function parseMultipartTestnetBody(
   contentType: string,
   uploadsDir = TESTNET_UPLOADS_DIR
 ): Record<string, string | null> {
-  const out: Record<string, string | null> = {};
+  if (!Buffer.isBuffer(buffer)) {
+    throw new TypeError('Il payload multipart deve essere un Buffer valido.');
+  }
+  const out: Record<string, string | null> = Object.create(null);
   if (buffer.length > MAX_UPLOAD_BYTES + 1024 * 1024) {
     throw new Error('Payload multipart troppo grande (max 6 MB).');
   }
-  const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
+  const boundaryMatch = contentType.match(/boundary=(?:"([^"]{1,70})"|([^;\s]{1,70}))/i);
   if (!boundaryMatch) return out;
 
-  const boundary = boundaryMatch[1] || boundaryMatch[2];
+  const boundary = (boundaryMatch[1] || boundaryMatch[2] || '').trim();
+  if (!boundary || boundary.length > 70) {
+    throw new Error('Boundary multipart non valido (max 70 caratteri).');
+  }
+  const forbiddenFieldNames = new Set(['__proto__', 'constructor', 'prototype']);
   const parts = buffer.toString('binary').split(`--${boundary}`).slice(0, MAX_MULTIPART_PARTS);
   for (const part of parts) {
     const headerEndIndex = part.indexOf('\r\n\r\n');
@@ -186,6 +193,9 @@ export function parseMultipartTestnetBody(
     const nameMatch = headersText.match(/name="([^"]+)"/);
     if (!nameMatch) continue;
     const fieldName = nameMatch[1];
+    if (forbiddenFieldNames.has(fieldName)) {
+      throw new Error(`Nome campo multipart non consentito: ${fieldName}`);
+    }
 
     const filenameMatch = headersText.match(/filename="([^"]+)"/);
     if (filenameMatch && filenameMatch[1]) {

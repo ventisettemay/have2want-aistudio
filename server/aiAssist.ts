@@ -196,7 +196,7 @@ function normalizeSuggestion(
   else if (/\b(scambio|baratto|permuta)\b/.test(lower)) defaultIntent = 'BARATTO_SCAMBIO';
   else if (section === 'LAVORO') defaultIntent = 'OFFRO_SERVIZIO';
 
-  const priceMatch = prompt.match(/(\d+(?:[.,]\d+)?)\s*(?:€|eur|euro|pi|π)/i);
+  const priceMatch = prompt.slice(0, 4000).match(/(\d{1,12}(?:[.,]\d{1,4})?)[ \t]{0,4}(?:€|eur|euro|pi|π)/i);
   const detectedNum = priceMatch ? Number(priceMatch[1].replace(',', '.')) : 25;
   const fallbackTitle = prompt
     ? prompt.replace(/\s+/g, ' ').slice(0, 44)
@@ -505,6 +505,12 @@ export async function runStructuredPrompt(
  * Catena fallback 3 AI: Gemini (gemini-2.5-flash) -> Groq -> Cloudflare Workers AI -> fallback locale.
  */
 export async function runAiAssist(input: AiAssistInput, env?: AiAssistEnv): Promise<AiAssistResult> {
+  const rawPromptText = String(input.textPrompt || '');
+  if (rawPromptText.length > 4000) {
+    const err: any = new Error('Prompt AI troppo lungo (max 4000 caratteri).');
+    err.status = 413;
+    throw err;
+  }
   const section = String(input.targetSection || 'LISTING').toUpperCase();
   const isTrackTrick = section === 'TRACKTRICK';
   const promptText = isTrackTrick ? buildTrackTrickPrompt(input) : buildGeneralAssistPrompt(input);

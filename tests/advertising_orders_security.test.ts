@@ -12,6 +12,7 @@ import {
   expect,
   beforeEach,
   afterEach,
+  vi,
 } from 'vitest';
 import {
   createOrder,
@@ -386,44 +387,68 @@ describe('Punto 12 — Autenticazione server-side', () => {
     resetOrders();
   });
 
-  it('autentica con Pi Network Bearer token', () => {
+  it('rifiuta Pi Bearer se PI_API_KEY manca e autentica solo con /v2/me valido', async () => {
+    delete process.env.PI_API_KEY;
     const req = {
       headers: { authorization: 'Bearer pi_access_token_12345' },
       ip: '1.2.3.4',
     } as any;
-    const result = authenticateRequest(req);
+    const denied = await authenticateRequest(req);
+    expect(denied.authenticated).toBe(false);
+
+    process.env.PI_API_KEY = 'test_pi_key';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ uid: 'pi_verified_uid_999', username: '@pioneer' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+    const result = await authenticateRequest(req);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://api.minepi.com/v2/me',
+      expect.objectContaining({ redirect: 'error' })
+    );
     expect(result.authenticated).toBe(true);
-    expect(result.userId).toBe('pi_pi_access_token_');
+    expect(result.userId).toBe('pi_verified_uid_999');
     expect(result.tokenType).toBe('pi_bearer');
     expect(result.role).toBe('user');
+    fetchSpy.mockRestore();
+    delete process.env.PI_API_KEY;
   });
 
-  it('autentica con Firebase ID token (X-Firebase-Token)', () => {
+  it('rifiuta Firebase ID token non verificabile (fail-closed, mai raw token)', async () => {
     const req = {
       headers: { 'x-firebase-token': 'firebase_id_token_abcdef' },
       ip: '1.2.3.4',
     } as any;
-    const result = authenticateRequest(req);
-    expect(result.authenticated).toBe(true);
-    expect(result.tokenType).toBe('firebase_id');
+    const result = await authenticateRequest(req);
+    expect(result.authenticated).toBe(false);
+    expect(result.userId).toBeUndefined();
   });
 
-  it('autentica con API key server-to-server', () => {
+  it('autentica con API key server-to-server con timingSafeEqual', async () => {
     process.env.PI_API_KEY = 'test_secret_key';
     const req = {
       headers: { 'x-api-key': 'test_secret_key' },
       ip: '1.2.3.4',
     } as any;
-    const result = authenticateRequest(req);
+    const result = await authenticateRequest(req);
     expect(result.authenticated).toBe(true);
     expect(result.role).toBe('platform');
     expect(result.tokenType).toBe('api_key');
+
+    const badReq = {
+      headers: { 'x-api-key': 'wrong_secret_key' },
+      ip: '1.2.3.4',
+    } as any;
+    const badResult = await authenticateRequest(badReq);
+    expect(badResult.authenticated).toBe(false);
     delete process.env.PI_API_KEY;
   });
 
-  it('rifiuta richiesta senza autenticazione', () => {
+  it('rifiuta richiesta senza autenticazione', async () => {
     const req = { headers: {}, ip: '1.2.3.4' } as any;
-    const result = authenticateRequest(req);
+    const result = await authenticateRequest(req);
     expect(result.authenticated).toBe(false);
     expect(result.error).toContain('Autenticazione richiesta');
   });

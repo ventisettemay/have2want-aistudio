@@ -21,6 +21,7 @@ import DisappearingAdBanner from './DisappearingAdBanner';
 import { TerritorialAdBanner } from './TerritorialAdBanner';
 import { ExternalListings } from './ExternalListings';
 import { getMarketplaces } from '@/lib/externalMarketplaces';
+import { toSafeExternalUrl } from '@/lib/urlSafety';
 import { WORLD_COUNTRIES } from '@/lib/worldAtlas';
 import {
   HOME_HORIZONTAL_INDEX,
@@ -309,19 +310,21 @@ export function MarketEsterniPage({
         {quickMarketplaces.length > 0 && (
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {quickMarketplaces.slice(0, 6).map((mp, idx) => {
-              const searchUrl = mp.url.replace(
+              const rawSearchUrl = mp.url.replace(
                 '{query}',
                 encodeURIComponent((externalSearchQuery || 'offerte').trim())
               );
+              const searchUrl = toSafeExternalUrl(rawSearchUrl);
               const photoUrl = EXTERNAL_QUICK_PHOTOS[idx % EXTERNAL_QUICK_PHOTOS.length];
               return (
                 <a
                   key={mp.id}
-                  href={searchUrl}
+                  href={searchUrl ?? undefined}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={(e) => {
                     e.preventDefault();
+                    if (!searchUrl) return;
                     setPendingExternalTarget({
                       url: searchUrl,
                       storeName: mp.name || 'Marketplace esterno',
@@ -403,7 +406,7 @@ export function MarketEsterniPage({
                 Annulla
               </button>
               <a
-                href={pendingExternalTarget.url}
+                href={toSafeExternalUrl(pendingExternalTarget.url) ?? undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setPendingExternalTarget(null)}

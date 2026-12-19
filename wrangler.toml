@@ -15,11 +15,14 @@ ALLOWED_ORIGINS = ""
 #   npx wrangler secret put FIREBASE_SERVICE_ACCOUNT_JSON
 #   npx wrangler secret put PI_WALLET_SEED
 #   npx wrangler secret put PI_WALLET_PUBLIC_KEY
+# D1: idempotenza atomica edge e PRICE_LOCKED persistente.
+# Il Worker NON emette blocchi prezzo senza questo binding (risposta 503 fail-closed),
+# perche' il consumo del blocco deve essere persistente e non riutilizzabile.
+# Setup:
+#   npx wrangler d1 create urbano3d-idempotency
+#   npx wrangler d1 execute urbano3d-idempotency --remote --file=server/migrations/0001_price_locks.sql
 #   npx wrangler secret put PRICE_LOCK_HMAC_SECRET
-#   npx wrangler secret put AD_SESSION_SECRET
-#
-# Opzionale (tier gratuito D1 per idempotenza atomica edge, price_locks, ads e media):
-# Migrazione schema: npx wrangler d1 execute urbano3d-idempotency --file=server/migrations/0001_price_locks.sql
+# Poi decommentare:
 # [[d1_databases]]
 # binding = "DB"
 # database_name = "urbano3d-idempotency"

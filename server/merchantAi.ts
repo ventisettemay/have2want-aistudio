@@ -145,11 +145,20 @@ export function computeMissingFields(draft: MerchantDraft): string[] {
 }
 
 function stripPattern(text: string, regex: RegExp): string {
-  return text
-    .replace(regex, '')
-    .replace(/\s{2,}/g, ' ')
-    .replace(/\s+([,.;:!?])/g, '$1')
-    .trim();
+  const normalized = text.replace(regex, '').split(/\s+/).filter(Boolean).join(' ');
+  let out = '';
+  for (let i = 0; i < normalized.length; i++) {
+    const ch = normalized[i];
+    if (
+      ch === ' ' &&
+      i + 1 < normalized.length &&
+      ',.;:!?'.includes(normalized[i + 1])
+    ) {
+      continue;
+    }
+    out += ch;
+  }
+  return out.trim();
 }
 
 export function auditSuggestion(
@@ -167,11 +176,11 @@ export function auditSuggestion(
   const draftSourceText = `${String(draft.title || '')} ${String(draft.description || '')} ${normalizeCertificationsList(draft)}`.toLowerCase();
 
   const priceRegex =
-    /(?:\d+(?:[.,]\d+)?\s*(?:€|π|(?:eur|euro|pi)\b)|(?:€|π|\b(?:eur|pi))\s*\d+(?:[.,]\d+)?)/gi;
-  const comparisonRegex = /(?:prezzo\s+di\s+mercato|risparmio\s+del\s+\d+%?|meno\s+caro|sotto\s+costo|più\s+basso\s+del\s+mercato|rispetto\s+alla\s+concorrenza)/gi;
-  const stockRegex = /(?:ultimi\s+\d*\s*pezzi|solo\s+\d+\s*disponibil[ei]|scorte\s+limitate|in\s+esaurimento|disponibilità\s+immediata\s+di\s+\d+)/gi;
-  const guaranteeRegex = /(?:100%\s*garantit[oaie]|garanzia\s+totale|soddisfatti\s+o\s+rimborsati|risultato\s+assicurato|zero\s+rischi)/gi;
-  const certificationRegex = /\b(?:biologico|bio\s+certificat[oa]|dop|igp|docg?|iso\s*\d+)\b/gi;
+    /(?:\d{1,12}(?:[.,]\d{1,4})?[ \t]{0,4}(?:€|π|(?:eur|euro|pi)\b)|(?:€|π|\b(?:eur|pi))[ \t]{0,4}\d{1,12}(?:[.,]\d{1,4})?)/gi;
+  const comparisonRegex = /(?:prezzo[ \t]{1,4}di[ \t]{1,4}mercato|risparmio[ \t]{1,4}del[ \t]{1,4}\d{1,3}%?|meno[ \t]{1,4}caro|sotto[ \t]{1,4}costo|più[ \t]{1,4}basso[ \t]{1,4}del[ \t]{1,4}mercato|rispetto[ \t]{1,4}alla[ \t]{1,4}concorrenza)/gi;
+  const stockRegex = /(?:ultimi[ \t]{1,4}(?:\d{1,6}[ \t]{1,4})?pezzi|solo[ \t]{1,4}\d{1,6}[ \t]{1,4}disponibil[ei]|scorte[ \t]{1,4}limitate|in[ \t]{1,4}esaurimento|disponibilità[ \t]{1,4}immediata[ \t]{1,4}di[ \t]{1,4}\d{1,6})/gi;
+  const guaranteeRegex = /(?:100%[ \t]{0,4}garantit[oaie]|garanzia[ \t]{1,4}totale|soddisfatti[ \t]{1,4}o[ \t]{1,4}rimborsati|risultato[ \t]{1,4}assicurato|zero[ \t]{1,4}rischi)/gi;
+  const certificationRegex = /\b(?:biologico|bio[ \t]{1,4}certificat[oa]|dop|igp|docg?|iso[ \t]{0,4}\d{1,6})\b/gi;
 
   const cleanTextField = (raw: string, fieldName: string): string => {
     let text = String(raw || '').trim();
@@ -437,6 +446,15 @@ export async function runMerchantAi(
   env?: AiAssistEnv
 ): Promise<MerchantAiResult> {
   const safeDraft: MerchantDraft = draft && typeof draft === 'object' ? draft : {};
+  const draftTotalLen =
+    String(safeDraft.title || '').length +
+    String(safeDraft.description || '').length +
+    String(safeDraft.origin || '').length;
+  if (draftTotalLen > 4000) {
+    const err: any = new Error('Testo bozza commerciante troppo lungo (max 4000 caratteri).');
+    err.status = 413;
+    throw err;
+  }
   const safeContext: MerchantContext = context && typeof context === 'object' ? context : {};
   const missingFields = computeMissingFields(safeDraft);
 

@@ -25,6 +25,7 @@ import {
   refundCampaign as refundCampaignFn,
 } from './adLedger';
 import {
+  safeKey,
   getCampaign,
   saveCampaign,
   listActiveCampaigns,
@@ -83,19 +84,47 @@ function hashValue(value: string): string {
 /**
  * Firma un payload e restituisce token + signature.
  */
-function signSessionPayload(payload: Record<string, unknown>): { token: string; signature: string } {
-  const token = `${genId()}.${Date.now()}.${crypto.randomBytes(8).toString('hex')}`;
-  const signature = sha256Hmac(token, SESSION_SECRET);
-  return { token, signature };
+function signSessionPayload(payload: {
+  userId: string;
+  campaignId: string;
+  nonce: string;
+  issuedAt: number;
+  expiresAt: number;
+}): { token: string; signature: string } {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signature = sha256Hmac(encoded, SESSION_SECRET);
+  return { token: `${encoded}.${signature}`, signature };
+}
+
+function timingSafeHexEqual(expectedBuf: Buffer, candidateHex: string): boolean {
+  if (typeof candidateHex !== 'string' || !/^[0-9a-f]{64}$/i.test(candidateHex)) {
+    return false;
+  }
+  const providedBuf = Buffer.from(candidateHex, 'hex');
+  if (providedBuf.length !== expectedBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(expectedBuf, providedBuf);
 }
 
 /**
- * Verifica la firma di un token di sessione. Ritorna null se non valido.
+ * Verifica la firma HMAC-SHA256 di un token di sessione in tempo costante.
  */
 function verifySessionTokenSignature(token: string, signature: string): boolean {
   try {
-    const expected = sha256Hmac(token, SESSION_SECRET);
-    return expected === signature;
+    if (typeof token !== 'string' || typeof signature !== 'string' || !token || !signature) {
+      return false;
+    }
+    const dotIdx = token.indexOf('.');
+    const secondDotIdx = dotIdx >= 0 ? token.indexOf('.', dotIdx + 1) : -1;
+    if (dotIdx > 0 && secondDotIdx === -1) {
+      const encoded = token.slice(0, dotIdx);
+      const embeddedSig = token.slice(dotIdx + 1);
+      const expectedBuf = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest();
+      return timingSafeHexEqual(expectedBuf, signature) && timingSafeHexEqual(expectedBuf, embeddedSig);
+    }
+    const expectedBuf = crypto.createHmac('sha256', SESSION_SECRET).update(token).digest();
+    return timingSafeHexEqual(expectedBuf, signature);
   } catch {
     return false;
   }
@@ -211,11 +240,15 @@ export async function toggleCampaign(
   campaignId: string,
   status: 'active' | 'paused'
 ): Promise<{ campaign: AdCampaign | null; error?: string }> {
-  const campaign = getCampaign(campaignId);
+  const safeCampaignId = safeKey(campaignId);
+  if (!safeCampaignId) {
+    return { campaign: null, error: 'campagna non valida' };
+  }
+  const campaign = getCampaign(safeCampaignId);
   if (!campaign) {
     return { campaign: null, error: 'campagna non trovata' };
   }
-  const updated = updateCampaignStatus(campaignId, status);
+  const updated = updateCampaignStatus(safeCampaignId, status);
   return { campaign: updated ?? null };
 }
 
@@ -223,14 +256,18 @@ export async function toggleCampaign(
  * Aggiunge una creatività a una campagna.
  */
 export async function addCreative(campaignId: string, creative: AdCreativeInput): Promise<AdCreative> {
-  const campaign = getCampaign(campaignId);
+  const safeCampaignId = safeKey(campaignId);
+  if (!safeCampaignId) {
+    throw new Error('campagna non valida');
+  }
+  const campaign = getCampaign(safeCampaignId);
   if (!campaign) {
     throw new Error('campagna non trovata');
   }
 
   const newCreative: AdCreative = {
     id: genId(),
-    campaignId,
+    campaignId: safeCampaignId,
     type: creative.type,
     title: creative.title,
     cta: creative.cta,
@@ -263,11 +300,13 @@ export async function reviewCreative(
   approved: boolean,
   rejectionReason?: string
 ): Promise<AdCreative | null> {
-  const creative = getCreative(creativeId);
+  const safeCreativeId = safeKey(creativeId);
+  if (!safeCreativeId) return null;
+  const creative = getCreative(safeCreativeId);
   if (!creative) return null;
 
   if (approved) {
-    return approveCreative(creativeId);
+    return approveCreative(safeCreativeId);
   }
 
   creative.status = 'rejected';
@@ -308,40 +347,78 @@ export function createSessionToken({
 }
 
 /**
- * Verifica un token di sessione. Ritorna il payload decodificato o null.
+ * Verifica un token di sessione firmato (firma timingSafeEqual, integrità payload, scadenza).
  */
 export function verifySessionTokenFull(
   token: string,
-  signature: string
+  signature?: string
 ): {
   valid: boolean;
   payload?: { userId: string; campaignId: string; nonce: string; issuedAt: number; expiresAt: number };
   error?: string;
 } {
-  if (!token || !signature) {
-    return { valid: false, error: 'token o signature mancanti' };
+  if (typeof token !== 'string' || !token.trim()) {
+    return { valid: false, error: 'token mancante' };
   }
 
   const parts = token.split('.');
-  if (parts.length !== 3) {
-    return { valid: false, error: 'formato token non valido' };
+  const isSignedCompound = parts.length === 2 && Boolean(parts[0]) && Boolean(parts[1]);
+  const effectiveSignature = signature !== undefined ? signature : (isSignedCompound ? parts[1] : '');
+
+  if (!effectiveSignature) {
+    return { valid: false, error: 'signature mancante' };
   }
 
-  const [tokenId, issuedAtStr] = parts;
-  const issuedAt = Number(issuedAtStr);
-  const expiresAt = issuedAt + 10 * 60 * 1000; // stesso TTL usato in createSessionToken
-
-  if (!verifySessionTokenSignature(token, signature)) {
+  if (!verifySessionTokenSignature(token, effectiveSignature)) {
     return { valid: false, error: 'firma token non valida' };
   }
 
-  if (nowMs() > expiresAt) {
+  if (!isSignedCompound && parts.length !== 1) {
+    return { valid: false, error: 'formato token non valido' };
+  }
+
+  const encoded = isSignedCompound ? parts[0] : token;
+  let decoded: any;
+  try {
+    decoded = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+  } catch {
+    return { valid: false, error: 'payload token non valido' };
+  }
+
+  if (
+    !decoded ||
+    typeof decoded !== 'object' ||
+    typeof decoded.userId !== 'string' ||
+    !decoded.userId ||
+    typeof decoded.campaignId !== 'string' ||
+    !decoded.campaignId ||
+    typeof decoded.nonce !== 'string' ||
+    !decoded.nonce ||
+    typeof decoded.issuedAt !== 'number' ||
+    !Number.isFinite(decoded.issuedAt) ||
+    typeof decoded.expiresAt !== 'number' ||
+    !Number.isFinite(decoded.expiresAt)
+  ) {
+    return { valid: false, error: 'payload token non valido' };
+  }
+
+  if (nowMs() > decoded.expiresAt) {
     return { valid: false, error: 'token scaduto' };
+  }
+
+  if (decoded.expiresAt <= decoded.issuedAt) {
+    return { valid: false, error: 'payload token non valido' };
   }
 
   return {
     valid: true,
-    payload: { userId: '', campaignId: '', nonce: tokenId, issuedAt, expiresAt },
+    payload: {
+      userId: decoded.userId,
+      campaignId: decoded.campaignId,
+      nonce: decoded.nonce,
+      issuedAt: decoded.issuedAt,
+      expiresAt: decoded.expiresAt,
+    },
   };
 }
 
@@ -405,8 +482,11 @@ export async function getAdFeed(userId?: string): Promise<{
     });
   }
 
-  // Rotazione semplice: mescola per evitare sempre lo stesso ordine
-  items.sort(() => Math.random() - 0.5);
+  // Rotazione Fisher-Yates crittograficamente sicura
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(0, i + 1);
+    [items[i], items[j]] = [items[j], items[i]];
+  }
 
   return { items, rateLimited: false, remaining: rate.remaining };
 }
@@ -436,6 +516,55 @@ export async function certifyImpression(input: CertifyImpressionInput): Promise<
 }> {
   const now = nowMs();
 
+  // 0. Verifica crittografica token di sessione PRIMA di toccare qualsiasi store/rate-limit/budget
+  if (
+    !input ||
+    typeof input.sessionToken !== 'string' ||
+    !input.sessionToken.trim() ||
+    typeof input.userId !== 'string' ||
+    !input.userId.trim() ||
+    typeof input.campaignId !== 'string' ||
+    !input.campaignId.trim() ||
+    typeof input.nonce !== 'string' ||
+    !input.nonce.trim()
+  ) {
+    return {
+      duplicate: false,
+      error: 'sessionToken, campaignId, userId e nonce obbligatori',
+      impression: {} as AdImpression,
+    };
+  }
+
+  const sessionCheck = verifySessionTokenFull(input.sessionToken, input.sessionSignature);
+  if (!sessionCheck.valid || !sessionCheck.payload) {
+    return {
+      duplicate: false,
+      error: sessionCheck.error || 'sessionToken non valido o scaduto',
+      impression: {} as AdImpression,
+    };
+  }
+  if (sessionCheck.payload.campaignId !== input.campaignId) {
+    return {
+      duplicate: false,
+      error: 'sessionToken non valido per questa campagna',
+      impression: {} as AdImpression,
+    };
+  }
+  if (sessionCheck.payload.userId !== input.userId) {
+    return {
+      duplicate: false,
+      error: 'sessionToken non valido per questo utente',
+      impression: {} as AdImpression,
+    };
+  }
+  if (sessionCheck.payload.nonce !== input.nonce) {
+    return {
+      duplicate: false,
+      error: 'sessionToken non corrispondente al nonce',
+      impression: {} as AdImpression,
+    };
+  }
+
   // 1. Idempotenza pre-check
   const existing = findImpressionByIdempotencyKey(input.idempotencyKey);
   if (existing) {
@@ -451,7 +580,8 @@ export async function certifyImpression(input: CertifyImpressionInput): Promise<
     };
   }
 
-  const campaign = getCampaign(input.campaignId);
+  const safeCampaignId = safeKey(input.campaignId);
+  const campaign = safeCampaignId ? getCampaign(safeCampaignId) : null;
   if (!campaign) {
     return { error: 'campagna non trovata', duplicate: false, impression: {} as AdImpression };
   }

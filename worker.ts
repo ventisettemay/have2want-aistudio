@@ -397,6 +397,9 @@ function jsonResponse(
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Permissions-Policy': 'camera=(self), microphone=(self), geolocation=(self), payment=(self)',
       ...corsHeaders,
       ...extraHeaders,
     },
@@ -2225,7 +2228,7 @@ export async function handleWorkerRequest(
       const p2 = chat.fields?.participant2Uid?.stringValue;
       if (p1 !== uid && p2 !== uid) return jsonResponse({ success: false, error: 'Accesso negato' }, 403, {}, piCors.headers);
 
-      const messageId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const messageId = `msg_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
       const now = new Date().toISOString();
       const msgFields = {
         id: { stringValue: messageId }, chatId: { stringValue: chatId }, senderUid: { stringValue: uid },
@@ -2273,7 +2276,7 @@ export async function handleWorkerRequest(
       const accessToken = await getGoogleDatastoreAccessToken(sa);
       const baseUrl = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
 
-      const callId = `call_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const callId = `call_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
       const now = new Date().toISOString();
       const fieldsPayload = {
         id: { stringValue: callId }, callerUid: { stringValue: callerUid }, calleeUid: { stringValue: calleeUid },
@@ -2321,7 +2324,7 @@ export async function handleWorkerRequest(
       const callee = call.fields?.calleeUid?.stringValue;
       if (caller !== uid && callee !== uid) return jsonResponse({ success: false, error: 'Accesso negato' }, 403, {}, piCors.headers);
 
-      const signalId = `sig_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const signalId = `sig_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
       const now = new Date().toISOString();
       const signalFields = {
         id: { stringValue: signalId }, callId: { stringValue: callId }, senderUid: { stringValue: uid },
@@ -2445,7 +2448,7 @@ export async function handleWorkerRequest(
       const accessToken = await getGoogleDatastoreAccessToken(sa);
       const baseUrl = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
 
-      const guideId = `salv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const guideId = `salv-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
       const now = new Date().toISOString();
       const fieldsPayload = {
         id: { stringValue: guideId }, authorUid: { stringValue: uid }, title: { stringValue: title },
@@ -2598,7 +2601,7 @@ export async function handleWorkerRequest(
           NO_CACHE_HEADERS
         );
       }
-      const id = String(body.id || `prj_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+      const id = String(body.id || `prj_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`);
       const now = new Date().toISOString();
       const project: Record<string, any> = {
         id,
@@ -2691,7 +2694,7 @@ export async function handleWorkerRequest(
           NO_CACHE_HEADERS
         );
       }
-      const id = String(body.id || `med_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+      const id = String(body.id || `med_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`);
       const item: Record<string, any> = {
         id,
         advertiserId: String(body.advertiserId || request.headers.get('x-user-id') || ''),
@@ -2934,6 +2937,7 @@ export async function handleWorkerRequest(
       fromUserId,
       toUserId: String(body.toUserId || body.sellerId || ''),
       message: typeof body.message === 'string' ? body.message : undefined,
+      pin: typeof body.pin === 'string' ? body.pin : undefined,
     });
     if (result.error) return jsonResponse({ success: false, error: result.error }, result.status, NO_CACHE_HEADERS);
     return jsonResponse(
@@ -2951,6 +2955,7 @@ export async function handleWorkerRequest(
     const result = await confirmHandshake(env, {
       handshakeId: String(body.handshakeId || body.id || ''),
       userId,
+      pinCode: typeof body.pinCode === 'string' ? body.pinCode : undefined,
     });
     if (result.error) return jsonResponse({ success: false, error: result.error }, result.status, NO_CACHE_HEADERS);
     return jsonResponse({ success: true, handshake: result.record }, result.status, NO_CACHE_HEADERS);

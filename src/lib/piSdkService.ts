@@ -84,9 +84,15 @@ export function resolvePiSandboxMode(explicitSandbox?: boolean): boolean {
 
   if (typeof window !== 'undefined' && window.location) {
     const href = window.location.href || '';
-    const host = window.location.hostname || '';
-    if (host.includes('sandbox.minepi.com') || href.includes('sandbox=true')) {
-      return true;
+    const hostname = window.location.hostname || '';
+    try {
+      if (hostname === 'sandbox.minepi.com' || new URL(href).searchParams.get('sandbox') === 'true') {
+        return true;
+      }
+    } catch {
+      if (hostname === 'sandbox.minepi.com') {
+        return true;
+      }
     }
   }
 
@@ -234,7 +240,14 @@ export async function authenticateWithPiPortal(sandboxOverride?: boolean): Promi
     } else {
       setCurrentPiAccessToken(null);
       const storedPioneer = localStorage.getItem('have2want_pioneer_user');
-      const pioneerUsername = storedPioneer || `@pioneer_${Math.floor(1000 + Math.random() * 9000)}`;
+      const numBuf = new Uint32Array(1);
+      globalThis.crypto.getRandomValues(numBuf);
+      const randomTag = 1000 + (numBuf[0] % 9000);
+      const randomUidSuffix =
+        typeof globalThis.crypto.randomUUID === 'function'
+          ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 8)
+          : numBuf[0].toString(36);
+      const pioneerUsername = storedPioneer || `@pioneer_${randomTag}`;
       if (!storedPioneer) {
         localStorage.setItem('have2want_pioneer_user', pioneerUsername);
       }
@@ -242,7 +255,7 @@ export async function authenticateWithPiPortal(sandboxOverride?: boolean): Promi
       return {
         success: true,
         user: {
-          uid: 'pi_uid_' + Math.random().toString(36).substring(2, 10),
+          uid: `pi_uid_${randomUidSuffix}`,
           username: pioneerUsername,
         },
         firebaseUid: null,

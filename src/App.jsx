@@ -26,6 +26,7 @@ import {
   wrapVerticalLevel,
 } from '@/lib/invertedTNavigation';
 import { detectUserIpGeo } from '@/lib/ipGeoService';
+import { toSafeExternalUrl } from '@/lib/urlSafety';
 import { CountrySelectorModal } from '@/components/CountrySelectorModal';
 import { COUNTRIES, getCountryForListing } from '@/data/countries';
 import {
@@ -1188,7 +1189,8 @@ function Have2WantPlusMain() {
                     <span>Catalogo Fisico &amp; Wallet Pi (π)</span>
                   </button>
                   {getMarketplaces(selectedCountry?.id || 'GLOBAL').slice(0, 6).map((mp) => {
-                    const searchUrl = mp.url.replace('{query}', encodeURIComponent(searchQuery.trim()));
+                    const searchUrl = toSafeExternalUrl(mp.url.replace('{query}', encodeURIComponent(searchQuery.trim())));
+                    if (!searchUrl) return null;
                     return (
                       <a
                         key={mp.id}

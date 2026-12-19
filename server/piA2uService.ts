@@ -78,7 +78,13 @@ function base32Encode(bytes: Uint8Array): string {
 }
 
 function base32Decode(encoded: string): Uint8Array {
-  const clean = encoded.trim().toUpperCase().replace(/=+$/, '');
+  let clean = encoded.trim().toUpperCase();
+  if (clean.length > 128) {
+    throw new Error('Lunghezza chiave Base32 StrKey non valida (max 128 caratteri).');
+  }
+  while (clean.endsWith('=')) {
+    clean = clean.slice(0, -1);
+  }
   let bits = 0;
   let value = 0;
   const out: number[] = [];

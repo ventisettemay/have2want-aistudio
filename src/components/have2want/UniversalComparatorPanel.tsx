@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { HaveWantListing } from '@/types';
+import { toSafeExternalUrl } from '@/lib/urlSafety';
 import { GLOBAL_PHYSICAL_PRODUCTS } from '@/lib/globalProductsCatalog';
 import {
   subscribeToCloudKmZeroProducts,
@@ -242,16 +243,17 @@ export default function UniversalComparatorPanel({
         </button>
       );
     }
-    if (offer.sourceUrl) {
+    const safeSourceUrl = toSafeExternalUrl(offer.sourceUrl);
+    if (safeSourceUrl) {
       return (
         <a
-          href={offer.sourceUrl}
+          href={safeSourceUrl}
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => {
             e.preventDefault();
             setPendingExternalTarget({
-              url: offer.sourceUrl!,
+              url: safeSourceUrl,
               storeName: offer.sourceName || 'Fonte esterna',
             });
           }}
@@ -720,16 +722,19 @@ export default function UniversalComparatorPanel({
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {report.externalSearchReferences.map((ext, idx) => (
+            {report.externalSearchReferences.map((ext, idx) => {
+              const safeExtUrl = toSafeExternalUrl(ext.url);
+              return (
               <a
                 key={ext.id}
-                href={ext.url}
+                href={safeExtUrl ?? undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => {
                   e.preventDefault();
+                  if (!safeExtUrl) return;
                   setPendingExternalTarget({
-                    url: ext.url,
+                    url: safeExtUrl,
                     storeName: ext.marketplaceName || 'Marketplace esterno',
                   });
                 }}
@@ -755,7 +760,8 @@ export default function UniversalComparatorPanel({
                   <ExternalLink className="w-3.5 h-3.5 text-zinc-400 shrink-0 mt-0.5" />
                 </div>
               </a>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -823,7 +829,7 @@ export default function UniversalComparatorPanel({
                 Annulla
               </button>
               <a
-                href={pendingExternalTarget.url}
+                href={toSafeExternalUrl(pendingExternalTarget.url) ?? undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setPendingExternalTarget(null)}

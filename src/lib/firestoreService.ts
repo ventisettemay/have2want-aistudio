@@ -60,6 +60,16 @@ export function normalizeWalletId(rawId?: string | null): string {
   return cleaned || 'pioneer_default';
 }
 
+function generateFirestoreSuffix(len = 6): string {
+  const c = globalThis.crypto;
+  if (c && typeof c.randomUUID === 'function') {
+    return c.randomUUID().replace(/-/g, '').slice(0, len);
+  }
+  const bytes = new Uint8Array(Math.ceil(len / 2));
+  c.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').slice(0, len);
+}
+
 /**
  * Ascolta in tempo reale tutti gli annunci pubblicati sul Cloud Firestore
  */
@@ -75,9 +85,10 @@ export function subscribeToCloudListings(
         snapshot.forEach((docSnap) => {
           const data = docSnap.data();
           if (data && data.title) {
+            const { handshake_pin: _strippedPin, ...safeData } = data as Record<string, any>;
             items.push({
               id: docSnap.id,
-              ...data,
+              ...safeData,
             } as HaveWantListing);
           }
         });
@@ -102,7 +113,7 @@ export function subscribeToCloudListings(
  */
 export async function publishListingToCloud(listing: HaveWantListing): Promise<boolean> {
   const authenticatedUid = auth.currentUser?.uid;
-  const docId = listing.id || `h2w_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const docId = listing.id || `h2w_${Date.now()}_${generateFirestoreSuffix(5)}`;
   const path = `${LISTINGS_COLLECTION}/${docId}`;
 
   if (!authenticatedUid) {
@@ -179,7 +190,7 @@ export async function publishShopToCloud(shop: Record<string, any>): Promise<boo
     console.warn('[Firestore] Utente non autenticato su Firebase Auth: negozio salvato solo in locale.');
     return false;
   }
-  const shopId = shop.id || `biz_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  const shopId = shop.id || `biz_${Date.now()}_${generateFirestoreSuffix(4)}`;
   const path = `${SHOPS_COLLECTION}/${shopId}`;
   try {
     const docRef = doc(db, SHOPS_COLLECTION, shopId);
@@ -717,7 +728,7 @@ export async function saveGuideToCloud(guide: {
     .slice(0, 12000);
   if (!safeContent) return false;
 
-  const docId = guide.id || `guide_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  const docId = guide.id || `guide_${Date.now()}_${generateFirestoreSuffix(4)}`;
   const path = `${GUIDES_COLLECTION}/${docId}`;
   try {
     await setDoc(
@@ -1055,7 +1066,7 @@ export async function publishDefiancePostToCloud(post: {
   const safeTitle = String(post?.title || '').trim().slice(0, 200);
   if (!safeTitle) return { ok: false, id: '' };
 
-  const safeId = (post.id || `def_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`)
+  const safeId = (post.id || `def_${Date.now()}_${generateFirestoreSuffix(5)}`)
     .replace(/[^a-zA-Z0-9_-]/g, '_')
     .slice(0, 128);
 
@@ -1137,7 +1148,7 @@ export async function saveTrackTrickReportToCloud(report: {
   const authenticatedUid = auth.currentUser?.uid;
   const safeEntity = String(report?.entityName || '').trim().slice(0, 200);
   const safeSummary = String(report?.summary || '').trim().slice(0, 1000);
-  const safeId = (report.id || `tt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`)
+  const safeId = (report.id || `tt_${Date.now()}_${generateFirestoreSuffix(5)}`)
     .replace(/[^a-zA-Z0-9_-]/g, '_')
     .slice(0, 128);
 

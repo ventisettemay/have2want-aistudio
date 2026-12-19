@@ -5,6 +5,7 @@ import {
   subscribeSyncMessages,
   resolveCreatorMediaSource,
 } from '@/lib/freeServicesConfig';
+import { toSafeExternalUrl } from '@/lib/urlSafety';
 
 export interface VideoBannerAndPinProps {
   mode?: 'PIN' | 'BANNER';
@@ -212,9 +213,9 @@ export default function VideoBannerAndPin({
           >
             {isExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
-          {resolvedMedia && resolvedMedia.kind === 'external_url' && (
+          {resolvedMedia && resolvedMedia.kind === 'external_url' && toSafeExternalUrl(resolvedMedia.url) && (
             <a
-              href={resolvedMedia.url}
+              href={toSafeExternalUrl(resolvedMedia.url) ?? undefined}
               target="_blank"
               rel="noopener noreferrer"
               className="min-h-[36px] min-w-[36px] p-2 bg-zinc-900 hover:bg-zinc-800 border-0 text-amber-300 flex items-center justify-center"

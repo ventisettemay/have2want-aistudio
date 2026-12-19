@@ -535,7 +535,7 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
               </div>
             )}
 
-            {/* TAB 4: COME INTERAGIRE: NOTE VOCALI P2P & STRETTA DI MANO */}
+            {/* TAB 4: COME INTERAGIRE: NOTE VOCALI P2P & PUNTO D'INCONTRO */}
             {activeTab === "p2p_voice" && (
               <div className="space-y-4">
                 <div className="space-y-3">
@@ -1033,7 +1033,7 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
                     </div>
                   </div>
 
-                  {/* SPUNTA 5: STRETTA DI MANO P2P & SUPPORTO SOLIDALE NON MEDICO */}
+                  {/* SPUNTA 5: PUNTO D'INCONTRO P2P & SUPPORTO SOLIDALE NON MEDICO */}
                   <div
                     onClick={() => setCheckP2PHealth(!checkP2PHealth)}
                     className={`p-3.5 rounded-2xl border-2 transition-all cursor-pointer select-none ${

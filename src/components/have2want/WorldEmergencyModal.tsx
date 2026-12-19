@@ -16,6 +16,7 @@ import {
   CountryEmergencyNumbers,
   getEmergencyServicesForCountry
 } from '@/lib/externalGatewayServices';
+import { toSafeExternalUrl } from '@/lib/urlSafety';
 import PageHeader from './PageHeader';
 import DisappearingAdBanner from './DisappearingAdBanner';
 
@@ -215,17 +216,19 @@ export default function WorldEmergencyModal({
           </a>
 
           {/* Collegamento esterno UFFICIALE Protezione Civile / Portale Emergenze */}
-          <div className="pt-2">
-            <a
-              href={activeServices.officialEmergencyPortal}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full py-2.5 px-4 rounded-xl bg-zinc-950 hover:bg-zinc-900 text-slate-300 hover:text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors border-0"
-            >
-              <span>Portale Istituzionale di Emergenza Ufficiale</span>
-              <ExternalLink className="w-3.5 h-3.5 text-sky-400" />
-            </a>
-          </div>
+          {toSafeExternalUrl(activeServices.officialEmergencyPortal) && (
+            <div className="pt-2">
+              <a
+                href={toSafeExternalUrl(activeServices.officialEmergencyPortal) ?? undefined}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2.5 px-4 rounded-xl bg-zinc-950 hover:bg-zinc-900 text-slate-300 hover:text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors border-0"
+              >
+                <span>Portale Istituzionale di Emergenza Ufficiale</span>
+                <ExternalLink className="w-3.5 h-3.5 text-sky-400" />
+              </a>
+            </div>
+          )}
         </div>
 
         {/* Footer Privacy */}

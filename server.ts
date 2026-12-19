@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import crypto from 'node:crypto';
 import path from 'path';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
@@ -129,6 +130,7 @@ import type {
   CreateCampaignInput,
   CertifyImpressionInput,
 } from './server/adTypes';
+import { securityHeadersMiddleware } from './server/securityHeaders';
 
 const VALIDATION_KEY =
   '41d098c27068bf811f67caeefe5dc094a6304c413d84b17e9e0c5ae364e3af4ac4086bc073ce287d5bdc3f21cdf45a09ea1f1a842d5a6ccd784777aae7a286b7';
@@ -152,6 +154,42 @@ function checkRateLimit(ip: string): { allowed: boolean; remaining: number; rese
   }
   record.count++;
   return { allowed: true, remaining: RATE_LIMIT_MAX_REQUESTS - record.count, resetAt: record.windowStart + RATE_LIMIT_WINDOW_MS };
+}
+
+function createApiRateLimiter(options: {
+  windowMs: number;
+  maxRequests: number;
+  scope: string;
+}): express.RequestHandler {
+  const buckets = new Map<string, { count: number; windowStart: number }>();
+  return (req, res, next) => {
+    const now = Date.now();
+    const userId = (req as any).adAuth?.userId;
+    const key = userId
+      ? `user:${String(userId)}`
+      : `ip:${req.ip || req.socket.remoteAddress || 'unknown'}`;
+    let entry = buckets.get(key);
+    if (!entry || now - entry.windowStart >= options.windowMs) {
+      entry = { count: 1, windowStart: now };
+      buckets.set(key, entry);
+      if (buckets.size > 10000) {
+        const oldest = buckets.keys().next().value;
+        if (oldest !== undefined) buckets.delete(oldest);
+      }
+      return next();
+    }
+    if (entry.count >= options.maxRequests) {
+      const retryAfterSec = Math.max(1, Math.ceil((entry.windowStart + options.windowMs - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      return res.status(429).json({
+        success: false,
+        error: `Rate limit (${options.scope}) superato. Riprova tra ${retryAfterSec}s.`,
+        retryAfter: retryAfterSec,
+      });
+    }
+    entry.count++;
+    return next();
+  };
 }
 
 function createLocalFileHooks(): LocalFilePersistenceHooks {
@@ -219,20 +257,17 @@ function getPriceLockSecret(): string {
   return (process.env.PRICE_LOCK_HMAC_SECRET || '').trim();
 }
 
-function sendPriceLockError(res: express.Response, err: unknown) {
+function sendPriceLockError(res: any, err: any) {
   if (err instanceof PriceLockError) {
     return res.status(err.status).json({
       success: false,
-      code: err.code,
       error: err.message,
-      ...(err.details ? { details: err.details } : {}),
+      code: err.code,
+      details: err.details ?? null,
     });
   }
-  return res.status(502).json({
-    success: false,
-    code: 'pricing-error',
-    error: (err as Error)?.message || 'Errore servizio prezzi',
-  });
+  console.error('[PRICING] errore inatteso', err);
+  return res.status(500).json({ success: false, error: err?.message || 'Errore interno prezzi' });
 }
 
 function getConfiguredPiApiKey(): string {
@@ -251,6 +286,7 @@ function isAllowedRainViewerUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:') return false;
+    if (parsed.port && parsed.port !== '443') return false;
     if (parsed.username || parsed.password) return false;
     return parsed.hostname === 'tilecache.rainviewer.com' || parsed.hostname === 'api.rainviewer.com';
   } catch {
@@ -388,6 +424,9 @@ async function resolveAuthenticatedUser(
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+  app.use(securityHeadersMiddleware);
   app.use(express.json({ limit: '8mb' }));
 
   const args = process.argv.slice(2);
@@ -443,6 +482,21 @@ async function startServer() {
     }
     next();
   });
+
+  // Limiter globale (/api/*: 100 req / 15 min) e stretto (/api/ai, /api/merchant, /api/testnet, /api/pricing, /api/osm: 20 req / 15 min) prima di tutte le rotte
+  const fifteenMinutesMs = 15 * 60 * 1000;
+  const globalApiLimiter = createApiRateLimiter({
+    windowMs: fifteenMinutesMs,
+    maxRequests: 100,
+    scope: 'api-global',
+  });
+  const strictApiLimiter = createApiRateLimiter({
+    windowMs: fifteenMinutesMs,
+    maxRequests: 20,
+    scope: 'api-strict',
+  });
+  app.use(['/api/ai', '/api/merchant', '/api/testnet', '/api/pricing', '/api/osm'], strictApiLimiter);
+  app.use('/api', globalApiLimiter);
 
   // Rate limiting middleware per endpoint Pi sensibili
   app.use('/api/pi/', (req, res, next) => {
@@ -869,6 +923,7 @@ async function startServer() {
       }
       const upstream = await fetch('https://api.rainviewer.com/public/weather-maps.json', {
         redirect: 'error',
+        signal: AbortSignal.timeout(8000),
       });
       if (!upstream.ok) {
         return res.status(upstream.status).json({ error: `RainViewer HTTP ${upstream.status}` });
@@ -896,7 +951,15 @@ async function startServer() {
         return res.status(400).json({ error: 'URL tile RainViewer non valido' });
       }
 
-      const upstream = await fetch(targetUrl, { redirect: 'error' });
+      const parsedTarget = new URL(targetUrl);
+      if (!/^\/v2\/radar\/[A-Za-z0-9/_.-]+\.png$/.test(parsedTarget.pathname)) {
+        return res.status(400).json({ error: 'Path tile RainViewer non consentito' });
+      }
+
+      const upstream = await fetch(parsedTarget.toString(), {
+        redirect: 'error',
+        signal: AbortSignal.timeout(8000),
+      });
       if (!upstream.ok) {
         return res.status(upstream.status).end();
       }
@@ -1321,37 +1384,49 @@ async function startServer() {
       const paymentUid = data?.payment?.uid ?? data?.uid ?? '';
       const paymentWalletAddress = data?.payment?.to_address ?? data?.to_address ?? '';
       const paymentMetadata = data?.payment?.metadata ?? data?.metadata ?? {};
-      const priceLockId = String(paymentMetadata?.priceLockId || req.body?.priceLockId || '').trim();
-      let consumedPriceLock: any = null;
-
-      if (priceLockId) {
+      // Il client puo' dichiarare qualsiasi importo: l'unica fonte di verita' e' il PRICE_LOCKED salvato.
+      const rawPriceLockId =
+        typeof (paymentMetadata as any)?.priceLockId === 'string'
+          ? String((paymentMetadata as any).priceLockId).trim()
+          : '';
+      if (rawPriceLockId) {
         try {
-          const consumed = await consumePriceLock(priceLockId, paymentAmount, paymentId, {
+          await consumePriceLock(rawPriceLockId, paymentAmount, `pi_payment:${paymentId}`, {
             store: priceLockStore,
             secret: getPriceLockSecret(),
           });
-          consumedPriceLock = {
-            id: consumed.record.id,
-            amountPi: consumed.amountPi,
-            countryCode: consumed.countryCode,
-            durationDays: consumed.durationDays,
-            consumedAt: consumed.record.consumedAt,
-          };
-        } catch (lockErr) {
-          console.warn(`[AUDIT] /api/pi/approve PRICE_LOCKED rejected, cancelling payment`, {
+          console.info('[PRICING] blocco prezzo consumato', {
+            priceLockId: rawPriceLockId,
             paymentId,
-            priceLockId,
-            error: (lockErr as Error)?.message,
+            amountPi: paymentAmount,
           });
-          await fetch(`${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}/cancel`, {
-            method: 'POST',
-            headers: {
-              Authorization: `Key ${apiKey}`,
-              'Content-Type': 'application/json',
-            },
-            redirect: 'error',
-          }).catch(() => {});
-          return sendPriceLockError(res, lockErr);
+        } catch (lockErr: any) {
+          const status = lockErr instanceof PriceLockError ? lockErr.status : 409;
+          console.error('[PRICING] pagamento rifiutato: blocco prezzo non valido', {
+            priceLockId: rawPriceLockId,
+            paymentId,
+            amountPi: paymentAmount,
+            code: lockErr?.code,
+            error: lockErr?.message,
+          });
+          try {
+            await fetch(`${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}/cancel`, {
+              method: 'POST',
+              headers: { Authorization: `Key ${apiKey}`, 'Content-Type': 'application/json' },
+              redirect: 'error',
+            });
+          } catch {
+            // annullamento best effort: il pagamento resta approvato ma non completato
+          }
+          return res.status(status).json({
+            success: false,
+            approved: false,
+            paymentId,
+            mode: 'live_pi_api',
+            code: lockErr?.code || 'price-lock-invalid',
+            error: lockErr?.message || 'Blocco prezzo non valido: pagamento rifiutato',
+            details: lockErr?.details ?? null,
+          });
         }
       }
 
@@ -1361,9 +1436,7 @@ async function startServer() {
         status: 'approved',
         uid: paymentUid,
         walletAddress: paymentWalletAddress,
-        metadata: consumedPriceLock
-          ? { ...paymentMetadata, priceLock: consumedPriceLock }
-          : paymentMetadata,
+        metadata: paymentMetadata,
       }, env).catch(() => {});
 
       return res.status(200).json({
@@ -1371,7 +1444,6 @@ async function startServer() {
         paymentId,
         mode: 'live_pi_api',
         payment: data,
-        ...(consumedPriceLock ? { priceLock: consumedPriceLock } : {}),
         timestamp: new Date().toISOString(),
       });
     } catch (err: any) {
@@ -1780,7 +1852,11 @@ async function startServer() {
   app.post(
     '/api/testnet/publish',
     express.raw({ type: 'multipart/form-data', limit: '6mb' }),
-    (req, res) => {
+    async (req, res) => {
+      const authUser = await resolveAuthenticatedUser(req, getServerEnv());
+      if (!authUser.ok) {
+        return res.status(authUser.status).json({ success: false, error: authUser.error });
+      }
       try {
         const contentType = String(req.headers['content-type'] || '');
         const input =
@@ -1791,7 +1867,7 @@ async function startServer() {
         return res.status(200).json(result);
       } catch (err: any) {
         const msg = err?.message || 'Errore publish testnet';
-        const statusCode = /estensione|mime|dimensione|payload/i.test(msg) ? 400 : 500;
+        const statusCode = /estensione|mime|dimensione|payload|boundary|campo/i.test(msg) ? 400 : 500;
         return res.status(statusCode).json({ success: false, error: msg });
       }
     }
@@ -1991,7 +2067,7 @@ async function startServer() {
         return res.status(403).json({ success: false, error: 'Accesso negato' });
       }
 
-      const messageId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const messageId = `msg_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
       const now = new Date().toISOString();
 
       const msgFields: Record<string, any> = {
@@ -2062,7 +2138,7 @@ async function startServer() {
       const accessToken = await getGoogleDatastoreAccessToken(sa);
       const baseUrl = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
 
-      const callId = `call_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const callId = `call_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
       const now = new Date().toISOString();
 
       const fieldsPayload = {
@@ -2131,7 +2207,7 @@ async function startServer() {
         return res.status(403).json({ success: false, error: 'Accesso negato' });
       }
 
-      const signalId = `sig_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const signalId = `sig_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
       const now = new Date().toISOString();
 
       const signalFields = {
@@ -2301,7 +2377,7 @@ async function startServer() {
       const guideId =
         typeof requestedId === 'string' && /^[A-Za-z0-9_-]{4,80}$/.test(requestedId)
           ? requestedId
-          : `salv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          : `salv-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
       const now = new Date().toISOString();
       const authorLabel = author || authorName || authUser.username || 'Autore Locale';
 
@@ -2921,7 +2997,15 @@ async function startServer() {
       }
       const result = await adCertifyImpression(body);
       if (result.error) {
-        return res.status(400).json({ success: false, error: result.error, duplicate: result.duplicate, rateLimited: result.rateLimited });
+        const isSessionAuthError =
+          result.error.includes('sessionToken') ||
+          result.error.includes('firma token') ||
+          result.error.includes('token scaduto') ||
+          result.error.includes('token mancante') ||
+          result.error.includes('payload token') ||
+          result.error.includes('signature mancante');
+        const status = result.rateLimited ? 429 : isSessionAuthError ? 401 : 400;
+        return res.status(status).json({ success: false, error: result.error, duplicate: result.duplicate, rateLimited: result.rateLimited });
       }
       return res.status(result.duplicate ? 200 : 201).json({
         success: true,
@@ -3951,7 +4035,9 @@ async function startServer() {
         });
         return res.json({ success: true, project: updated });
       } catch (err: any) {
-        return res.status(500).json({ success: false, error: err?.message || 'Errore aggiornamento progetto' });
+        const msg = err?.message || 'Errore aggiornamento progetto';
+        const status = msg.startsWith('Campo ') || msg.startsWith('Patch ') || msg.startsWith('canvasState ') ? 400 : 500;
+        return res.status(status).json({ success: false, error: msg });
       }
     }
   );
@@ -4020,7 +4106,9 @@ async function startServer() {
         }
         return res.json({ success: true, project: updated });
       } catch (err: any) {
-        return res.status(500).json({ success: false, error: err?.message || 'Errore esportazione progetto' });
+        const msg = err?.message || 'Errore esportazione progetto';
+        const status = msg.startsWith('Campo ') || msg.startsWith('Patch ') || msg.startsWith('canvasState ') ? 400 : 500;
+        return res.status(status).json({ success: false, error: msg });
       }
     }
   );
@@ -4147,11 +4235,25 @@ async function startServer() {
 
   // Commerciante AI (/api/merchant/ai): testo commerciale verificato e anti-allucinazione
   app.post('/api/merchant/ai', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req, getServerEnv());
+    if (!authUser.ok) {
+      return res.status(authUser.status).json({ success: false, error: authUser.error });
+    }
     const body = req.body;
     if (!body || typeof body.draft !== 'object' || body.draft === null) {
       return res.status(400).json({
         success: false,
         error: 'Campo obbligatorio: draft (oggetto con i dati del venditore).',
+      });
+    }
+    const draftLen =
+      String(body.draft.title || '').length +
+      String(body.draft.description || '').length +
+      String(body.draft.origin || '').length;
+    if (draftLen > 4000) {
+      return res.status(413).json({
+        success: false,
+        error: 'Testo bozza commerciante troppo lungo (max 4000 caratteri).',
       });
     }
     try {
@@ -4161,7 +4263,7 @@ async function startServer() {
       );
       return res.status(200).json(result);
     } catch (err: any) {
-      return res.status(502).json({
+      return res.status(err?.status === 413 ? 413 : 502).json({
         success: false,
         error: err?.message || 'Errore Commerciante AI',
       });
@@ -4170,6 +4272,10 @@ async function startServer() {
 
   // Unified 3-AI Assist Route (/api/ai/assist): Gemini (gemini-2.5-flash) -> Groq -> Cloudflare -> local
   app.post('/api/ai/assist', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req, getServerEnv());
+    if (!authUser.ok) {
+      return res.status(authUser.status).json({ success: false, error: authUser.error });
+    }
     const {
       targetSection = 'LISTING',
       textPrompt = '',
@@ -4182,6 +4288,13 @@ async function startServer() {
     const trimmedPrompt = String(textPrompt || '').trim();
     const trimmedUrl = String(mediaUrl || '').trim();
     const trimmedImg = String(imageBase64 || '').trim();
+
+    if (trimmedPrompt.length > 4000) {
+      return res.status(413).json({
+        success: false,
+        error: 'Prompt AI troppo lungo (max 4000 caratteri).',
+      });
+    }
 
     if (!trimmedPrompt && !trimmedImg && !trimmedUrl) {
       return res.status(400).json({
@@ -4201,7 +4314,7 @@ async function startServer() {
       });
       return res.status(200).json(result);
     } catch (err: any) {
-      return res.status(502).json({
+      return res.status(err?.status === 413 ? 413 : 502).json({
         success: false,
         error: err?.message || 'Errore generazione AI',
       });
@@ -4229,6 +4342,74 @@ async function startServer() {
       },
       appType: 'spa',
     });
+
+    // Con watch: null (HMR disabilitato), invalida i moduli modificati su disco al refresh della preview
+    const seenDevFileMtimes = new Map<string, number>();
+    const syncDevFileMtime = (filePath: string): boolean => {
+      if (!filePath || filePath.includes('node_modules')) return false;
+      const cleanFile = filePath.split('?')[0];
+      try {
+        if (!fs.existsSync(cleanFile)) return false;
+        const mtime = fs.statSync(cleanFile).mtimeMs;
+        const prev = seenDevFileMtimes.get(cleanFile);
+        seenDevFileMtimes.set(cleanFile, mtime);
+        return prev !== undefined && mtime > prev;
+      } catch {
+        return false;
+      }
+    };
+
+    app.use((req, res, next) => {
+      if (req.method !== 'GET') return next();
+      const reqPath = req.path || '/';
+      const isHtmlNav =
+        reqPath === '/' ||
+        reqPath === '/index.html' ||
+        (typeof req.headers.accept === 'string' &&
+          req.headers.accept.includes('text/html') &&
+          !reqPath.startsWith('/src/') &&
+          !reqPath.startsWith('/@') &&
+          !reqPath.startsWith('/node_modules/'));
+
+      if (isHtmlNav) {
+        delete req.headers['if-none-match'];
+        delete req.headers['if-modified-since'];
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+        for (const mod of vite.moduleGraph.idToModuleMap.values()) {
+          if (mod.file && syncDevFileMtime(mod.file)) {
+            vite.moduleGraph.invalidateModule(mod);
+          }
+        }
+        return next();
+      }
+
+      if (reqPath.startsWith('/src/') || reqPath.startsWith('/@fs/')) {
+        const cleanReqPath = reqPath.startsWith('/@fs/')
+          ? reqPath.slice(4).split('?')[0]
+          : path.resolve(process.cwd(), reqPath.slice(1).split('?')[0]);
+        const changed = syncDevFileMtime(cleanReqPath);
+        const mods = vite.moduleGraph.getModulesByFile(cleanReqPath);
+        let needsFreshResponse = changed;
+        if (mods && mods.size > 0) {
+          for (const mod of mods) {
+            if (changed) {
+              vite.moduleGraph.invalidateModule(mod);
+            }
+            if (!mod.transformResult) {
+              needsFreshResponse = true;
+            }
+          }
+        }
+        if (needsFreshResponse) {
+          delete req.headers['if-none-match'];
+          delete req.headers['if-modified-since'];
+          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+        }
+      }
+
+      next();
+    });
+
     app.use(vite.middlewares);
   } else {
     app.use(express.static(distDir, {

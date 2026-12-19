@@ -77,18 +77,29 @@ export function resolveCreatorMediaSource(
     }
 
     const lowerHref = parsed.href.toLowerCase();
+    const hostname = parsed.hostname.toLowerCase();
+    const isArchiveOrgHost =
+      hostname === 'archive.org' || hostname.endsWith('.archive.org');
     const isArchiveOrgDetails =
-      parsed.hostname.includes('archive.org') && parsed.pathname.startsWith('/details/');
+      isArchiveOrgHost && parsed.pathname.startsWith('/details/');
     if (isArchiveOrgDetails) {
       const identifier = parsed.pathname.replace('/details/', '').replace(/^\/+|\/+$/g, '');
+      const segments = identifier.split('/').filter(Boolean);
+      if (
+        segments.length === 0 ||
+        segments.some((seg) => seg === '.' || seg === '..' || !/^[A-Za-z0-9._-]+$/.test(seg))
+      ) {
+        return null;
+      }
+      const safePath = segments.map((seg) => encodeURIComponent(seg)).join('/');
       return {
-        url: `https://archive.org/embed/${identifier}`,
+        url: `https://archive.org/embed/${safePath}`,
         kind: 'archive_embed',
         isEmbed: true,
       };
     }
 
-    if (parsed.hostname.includes('archive.org') && parsed.pathname.startsWith('/embed/')) {
+    if (isArchiveOrgHost && parsed.pathname.startsWith('/embed/')) {
       return {
         url: parsed.href,
         kind: 'archive_embed',
@@ -137,7 +148,17 @@ export interface SyncMessage<T = unknown> {
   senderId: string;
 }
 
-const TAB_SENDER_ID = `h2w_tab_${Math.random().toString(36).slice(2, 10)}`;
+function generateTabSenderId(): string {
+  const c = globalThis.crypto;
+  if (c && typeof c.randomUUID === 'function') {
+    return `h2w_tab_${c.randomUUID().replace(/-/g, '').slice(0, 8)}`;
+  }
+  const bytes = new Uint8Array(4);
+  c.getRandomValues(bytes);
+  return `h2w_tab_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+const TAB_SENDER_ID = generateTabSenderId();
 
 export function publishSyncMessage<T = unknown>(type: SyncEventType, payload: T): SyncMessage<T> {
   const message: SyncMessage<T> = {

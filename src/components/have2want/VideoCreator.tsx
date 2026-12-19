@@ -453,7 +453,7 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
       const url = URL.createObjectURL(file);
       const isVideo = file.type.startsWith('video/');
       const clip: Clip = {
-        id: `clip_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        id: `clip_${Date.now()}_${typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 6) : Array.from(globalThis.crypto.getRandomValues(new Uint8Array(3)), (b) => b.toString(16).padStart(2, '0')).join('')}`,
         type: isVideo ? 'video' : 'image',
         url,
         startTime: clips.length === 0 ? 0 : duration,
@@ -478,7 +478,7 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
     setTexts((prev) => [
       ...prev,
       {
-        id: `txt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        id: `txt_${Date.now()}_${typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 4) : Array.from(globalThis.crypto.getRandomValues(new Uint8Array(2)), (b) => b.toString(16).padStart(2, '0')).join('')}`,
         content: projectName || 'Testo Video',
         startTime: currentTime,
         duration: 3,

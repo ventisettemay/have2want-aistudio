@@ -24,6 +24,7 @@ import {
   buildMonetizedProductUrl,
   PartnerWalletConfig,
 } from '@/lib/globalProductsCatalog';
+import { toSafeExternalUrl } from '@/lib/urlSafety';
 import { AbuseReportPayload, HaveWantListing, PioneerUser } from '@/types';
 import { auth } from '@/lib/firebase';
 import MarketplaceOrderModal, { MarketplaceOrderTarget } from './MarketplaceOrderModal';
@@ -600,13 +601,15 @@ export function GlobalMarketplaceView({
                         Ordina
                       </button>
                       <a
-                        href={buildMonetizedProductUrl(item, walletConfig)}
+                        href={toSafeExternalUrl(buildMonetizedProductUrl(item, walletConfig)) ?? undefined}
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={(e) => {
                           e.preventDefault();
+                          const safePartnerUrl = toSafeExternalUrl(buildMonetizedProductUrl(item, walletConfig));
+                          if (!safePartnerUrl) return;
                           setPendingExternalTarget({
-                            url: buildMonetizedProductUrl(item, walletConfig),
+                            url: safePartnerUrl,
                             storeName: item.store || 'Store esterno',
                           });
                         }}
@@ -866,7 +869,7 @@ export function GlobalMarketplaceView({
                 Annulla
               </button>
               <a
-                href={pendingExternalTarget.url}
+                href={toSafeExternalUrl(pendingExternalTarget.url) ?? undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setPendingExternalTarget(null)}

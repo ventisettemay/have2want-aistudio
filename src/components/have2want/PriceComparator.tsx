@@ -6,6 +6,7 @@ import {
   type ClassifiedOffer,
   type ComparisonCriterion,
 } from '@/lib/universalComparatorLegacy';
+import { toSafeExternalUrl } from '@/lib/urlSafety';
 
 interface PriceComparatorProps {
   listings?: Record<string, any>[];
@@ -52,8 +53,8 @@ function OfferRow({ offer, best }: { offer: ClassifiedOffer; best: boolean }) {
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="text-[11px] font-bold text-white truncate">
-            {offer.url ? (
-              <a href={offer.url} target="_blank" rel="noreferrer" className="underline">
+            {toSafeExternalUrl(offer.url) ? (
+              <a href={toSafeExternalUrl(offer.url) ?? undefined} target="_blank" rel="noopener noreferrer" className="underline">
                 {offer.title}
               </a>
             ) : (

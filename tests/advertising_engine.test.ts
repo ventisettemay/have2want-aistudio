@@ -305,7 +305,8 @@ describe('Motore Distribuzione Annunci (Punto 5)', () => {
   afterEach(() => resetStore());
 
   it('feed restituisce solo campagne attive con budget', async () => {
-    await createCampaign(makeCampaignInput());
+    const { campaign: active } = await createCampaign(makeCampaignInput());
+    await addCreative(active.id, { type: 'banner' });
     // Crea una campagna e poi esaurisci il suo budget
     const { campaign: exhausted } = await createCampaign(makeCampaignInput({
       idempotencyKey: 'camp_test_002',
@@ -313,6 +314,7 @@ describe('Motore Distribuzione Annunci (Punto 5)', () => {
       budgetTotal: 10,
       costPerImpression: 10,
     }));
+    await addCreative(exhausted.id, { type: 'banner' });
     debitCampaignBudget({
       campaignId: exhausted.id,
       amount: 10,
@@ -339,17 +341,20 @@ describe('Motore Distribuzione Annunci (Punto 5)', () => {
   });
 
   it('feed applica rotazione annunci (ordine variabile ma stesse campagne)', async () => {
-    await createCampaign(makeCampaignInput());
-    await createCampaign(makeCampaignInput({
+    const { campaign: c1 } = await createCampaign(makeCampaignInput());
+    await addCreative(c1.id, { type: 'banner' });
+    const { campaign: c2 } = await createCampaign(makeCampaignInput({
       idempotencyKey: 'camp_test_003',
       title: 'Campagna seconda',
     }));
+    await addCreative(c2.id, { type: 'banner' });
 
     const feed1 = await getAdFeed('user_rot_001');
     const feed2 = await getAdFeed('user_rot_001');
     const ids1 = feed1.items.map((i) => i.campaign.id).sort();
     const ids2 = feed2.items.map((i) => i.campaign.id).sort();
     expect(ids1).toEqual(ids2);
+    expect(ids1.length).toBe(2);
   });
 
   it('feed esclude campagne con budget esaurito', async () => {
@@ -376,13 +381,15 @@ describe('Motore Verifica Impronta (Punto 6)', () => {
   it('certifica un\'impressione con successo', async () => {
     const { campaign } = await createCampaign(makeCampaignInput());
     const creative = await addCreative(campaign.id, { type: 'banner' });
+    const session = createSessionToken({ userId: 'user_cert_001', campaignId: campaign.id });
 
     const result = await certifyImpression({
       campaignId: campaign.id,
       creativeId: creative.id,
       userId: 'user_cert_001',
-      sessionToken: 'session_xyz',
-      nonce: 'nonce_xyz',
+      sessionToken: session.token,
+      sessionSignature: session.signature,
+      nonce: session.nonce,
       idempotencyKey: 'imp_cert_001',
       visibilityDurationMs: 3000,
       ipHash: '10.0.0.1',
@@ -399,13 +406,15 @@ describe('Motore Verifica Impronta (Punto 6)', () => {
   it('certificazione è idempotente (anti-duplicazione)', async () => {
     const { campaign } = await createCampaign(makeCampaignInput());
     const creative = await addCreative(campaign.id, { type: 'banner' });
+    const session = createSessionToken({ userId: 'user_idem_001', campaignId: campaign.id });
 
     const input: CertifyImpressionInput = {
       campaignId: campaign.id,
       creativeId: creative.id,
       userId: 'user_idem_001',
-      sessionToken: 'session_idem',
-      nonce: 'nonce_idem',
+      sessionToken: session.token,
+      sessionSignature: session.signature,
+      nonce: session.nonce,
       idempotencyKey: 'imp_idem_001',
       visibilityDurationMs: 3000,
     };
@@ -421,13 +430,15 @@ describe('Motore Verifica Impronta (Punto 6)', () => {
   it('anti-replay: stesso nonce rifiutato', async () => {
     const { campaign } = await createCampaign(makeCampaignInput());
     const creative = await addCreative(campaign.id, { type: 'banner' });
+    const session = createSessionToken({ userId: 'user_replay_001', campaignId: campaign.id });
 
     const input1: CertifyImpressionInput = {
       campaignId: campaign.id,
       creativeId: creative.id,
       userId: 'user_replay_001',
-      sessionToken: 'session_replay',
-      nonce: 'nonce_replay_shared',
+      sessionToken: session.token,
+      sessionSignature: session.signature,
+      nonce: session.nonce,
       idempotencyKey: 'imp_replay_001',
       visibilityDurationMs: 3000,
     };
@@ -448,13 +459,15 @@ describe('Motore Verifica Impronta (Punto 6)', () => {
       costPerImpression: 10,
     }));
     const creative = await addCreative(campaign.id, { type: 'banner' });
+    const session = createSessionToken({ userId: 'user_broke_001', campaignId: campaign.id });
 
     const result = await certifyImpression({
       campaignId: campaign.id,
       creativeId: creative.id,
       userId: 'user_broke_001',
-      sessionToken: 'session_broke',
-      nonce: 'nonce_broke',
+      sessionToken: session.token,
+      sessionSignature: session.signature,
+      nonce: session.nonce,
       idempotencyKey: 'imp_broke_001',
       visibilityDurationMs: 3000,
     });
@@ -464,13 +477,15 @@ describe('Motore Verifica Impronta (Punto 6)', () => {
   it('blocca certificazione con durata visibilità insufficiente', async () => {
     const { campaign } = await createCampaign(makeCampaignInput());
     const creative = await addCreative(campaign.id, { type: 'banner' });
+    const session = createSessionToken({ userId: 'user_vis_001', campaignId: campaign.id });
 
     const result = await certifyImpression({
       campaignId: campaign.id,
       creativeId: creative.id,
       userId: 'user_vis_001',
-      sessionToken: 'session_vis',
-      nonce: 'nonce_vis',
+      sessionToken: session.token,
+      sessionSignature: session.signature,
+      nonce: session.nonce,
       idempotencyKey: 'imp_vis_001',
       visibilityDurationMs: 500, // sotto il minimo di 2000ms
     });
@@ -483,13 +498,15 @@ describe('Motore Verifica Impronta (Punto 6)', () => {
       budgetTotal: 100,
     }));
     const creative = await addCreative(campaign.id, { type: 'banner' });
+    const session = createSessionToken({ userId: 'user_conc_001', campaignId: campaign.id });
 
     const inputBase: CertifyImpressionInput = {
       campaignId: campaign.id,
       creativeId: creative.id,
       userId: 'user_conc_001',
-      sessionToken: 'session_conc',
-      nonce: 'nonce_conc',
+      sessionToken: session.token,
+      sessionSignature: session.signature,
+      nonce: session.nonce,
       idempotencyKey: 'imp_conc_001',
       visibilityDurationMs: 3000,
     };
@@ -530,9 +547,13 @@ describe('Motore Verifica Impronta (Punto 6)', () => {
   });
 
   it('campagna inesistente nella certificazione', async () => {
+    const session = createSessionToken({ userId: baseImpression.userId, campaignId: 'camp_inesistente' });
     const result = await certifyImpression({
       ...baseImpression,
       campaignId: 'camp_inesistente',
+      sessionToken: session.token,
+      sessionSignature: session.signature,
+      nonce: session.nonce,
     });
     expect(result.error).toContain('campagna non trovata');
   });
@@ -596,12 +617,15 @@ describe('Motore Premiazione e Punti (Punto 7)', () => {
     const { campaign } = await createCampaign(makeCampaignInput());
     const creative = await addCreative(campaign.id, { type: 'banner' });
 
+    const session = createSessionToken({ userId: 'user_hist_001', campaignId: campaign.id });
+
     await certifyImpression({
       campaignId: campaign.id,
       creativeId: creative.id,
       userId: 'user_hist_001',
-      sessionToken: 'session_hist',
-      nonce: 'nonce_hist',
+      sessionToken: session.token,
+      sessionSignature: session.signature,
+      nonce: session.nonce,
       idempotencyKey: 'imp_hist_001',
       visibilityDurationMs: 3000,
     });
@@ -770,12 +794,15 @@ describe('Motore Finanziario e Contabilità (Punto 8)', () => {
     const { campaign } = await createCampaign(makeCampaignInput());
     const creative = await addCreative(campaign.id, { type: 'banner' });
 
+    const session = createSessionToken({ userId: 'user_hist_full_001', campaignId: campaign.id });
+
     await certifyImpression({
       campaignId: campaign.id,
       creativeId: creative.id,
       userId: 'user_hist_full_001',
-      sessionToken: 'session_hist_full',
-      nonce: 'nonce_hist_full',
+      sessionToken: session.token,
+      sessionSignature: session.signature,
+      nonce: session.nonce,
       idempotencyKey: 'imp_hist_full_001',
       visibilityDurationMs: 3000,
     });

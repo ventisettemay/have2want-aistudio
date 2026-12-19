@@ -1,30 +1,68 @@
 import React, { useState } from 'react';
 import { submitHandshakeProposalToCloud, updateListingInCloud } from '@/lib/firestoreService';
 import { auth } from '@/lib/firebase';
+import { getCurrentPiAccessToken } from '@/lib/piSdkService';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
 import { CheckCircle2, Lock, Sparkles, MapPin, Handshake, ChevronDown, ChevronUp, UserCheck, Check } from 'lucide-react';
 import { getListingOriginBadge } from '@/lib/listingOrigin';
 
-
+async function buildHandshakeAuthHeaders(uid) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (uid) headers['x-user-id'] = uid;
+  const piToken = getCurrentPiAccessToken();
+  if (piToken) headers['Authorization'] = `Bearer ${piToken}`;
+  try {
+    const fbToken = await auth.currentUser?.getIdToken?.();
+    if (fbToken) headers['X-Firebase-Token'] = fbToken;
+  } catch {
+    // fallback to Pi/uid headers
+  }
+  return headers;
+}
 
 /**
  * Conferma di un punto d'incontro già proposto via API.
- * Restituisce ok:false se non c'è un id lato API o se la chiamata fallisce,
- * così il chiamante può proseguire con il flusso Firestore esistente.
+ * La verifica del PIN avviene esclusivamente lato server (handshakeService / /api/handshakes/confirm).
  */
-async function confirmPuntoIncontroViaApi({ handshakeId, uid }) {
-  if (!handshakeId || !uid) return { ok: false };
+async function confirmPuntoIncontroViaApi({ handshakeId, listingId, counterpartyUid, uid, pinCode }) {
+  if (!uid) return { ok: false, status: 401 };
+  const headers = await buildHandshakeAuthHeaders(uid);
+
+  if (handshakeId) {
+    try {
+      const res = await fetch('/api/punto-incontro/confirm', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ handshakeId, ...(pinCode ? { pinCode } : {}) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, status: res.status, error: data?.error || 'Conferma rifiutata dal server.' };
+      }
+      return { ok: Boolean(data?.success), handshake: data?.handshake || null, status: res.status };
+    } catch {
+      return { ok: false, status: 0 };
+    }
+  }
+
+  if (!listingId) return { ok: false, status: 400 };
   try {
-    const res = await fetch('/api/punto-incontro/confirm', {
+    const res = await fetch('/api/handshakes/confirm', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-user-id': uid },
-      body: JSON.stringify({ handshakeId }),
+      headers,
+      body: JSON.stringify({
+        listingId,
+        ...(counterpartyUid ? { counterpartyUid } : {}),
+        ...(pinCode ? { pinCode } : {}),
+      }),
     });
-    if (!res.ok) return { ok: false, status: res.status };
     const data = await res.json().catch(() => ({}));
-    return { ok: Boolean(data?.success), handshake: data?.handshake || null, status: res.status };
+    if (!res.ok) {
+      return { ok: false, status: res.status, error: data?.error || 'Conferma rifiutata dal server.' };
+    }
+    return { ok: Boolean(data?.success), status: res.status };
   } catch {
     return { ok: false, status: 0 };
   }
@@ -34,13 +72,14 @@ async function confirmPuntoIncontroViaApi({ handshakeId, uid }) {
  * Proposta di punto d'incontro tramite API del Worker, con identità negli header.
  * Se l'API non è raggiungibile il chiamante ricade sul salvataggio Firestore esistente.
  */
-async function proposePuntoIncontroViaApi({ listingId, toUserId, message, uid }) {
+async function proposePuntoIncontroViaApi({ listingId, toUserId, message, uid, pin }) {
   if (!uid) return { ok: false, status: 401 };
   try {
+    const headers = await buildHandshakeAuthHeaders(uid);
     const res = await fetch('/api/punto-incontro/propose', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-user-id': uid },
-      body: JSON.stringify({ listingId, toUserId, message }),
+      headers,
+      body: JSON.stringify({ listingId, toUserId, message, ...(pin ? { pin } : {}) }),
     });
     if (!res.ok) return { ok: false, status: res.status };
     const data = await res.json().catch(() => ({}));
@@ -59,7 +98,7 @@ async function proposePuntoIncontroViaApi({ listingId, toUserId, message, uid })
  * Consegna & Ritiro a Mano
  * Azione semplice e umana tra due persone che si incontrano di persona.
  * Con un solo tocco: "Ho ritirato l'oggetto (Tutto a posto)".
- * Codice di sicurezza numerico solo facoltativo.
+ * Codice di sicurezza numerico verificato solo lato server.
  */
 export default function PuntoIncontro({
   listing,
@@ -72,7 +111,6 @@ export default function PuntoIncontro({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isConfirmed, setIsConfirmed] = useState(false);
 
-  const expectedPin = listing?.handshake_pin ? String(listing.handshake_pin).trim() : '';
   const offererName = listing?.author?.name || listing?.author?.username || 'Chi consegna';
   const requesterName = currentProfile?.name || currentProfile?.username || 'Chi ritira';
   const currentUid = auth.currentUser?.uid || '';
@@ -80,22 +118,29 @@ export default function PuntoIncontro({
   const isMatchedBuyer = Boolean(currentUid && listing?.handshakeBuyerUid && currentUid === listing.handshakeBuyerUid);
 
   const handleConfirmExchange = async () => {
-    if (expectedPin) {
-      if (pinInput.trim() !== expectedPin) {
-        toast.error('Codice PIN obbligatorio errato o mancante. Richiedi il codice esatto all\'altra parte.');
-        setShowOptionalPin(true);
-        return;
-      }
-    }
-
     setIsSubmitting(true);
     try {
       if (listing?.id) {
         if (isOwner || isMatchedBuyer) {
           const apiConfirm = await confirmPuntoIncontroViaApi({
             handshakeId: listing.handshakeApiId,
+            listingId: listing.id,
+            counterpartyUid: isOwner ? listing.handshakeBuyerUid : listing.ownerUid,
             uid: currentUid,
+            pinCode: pinInput.trim() || undefined,
           });
+          if (!apiConfirm.ok && apiConfirm.status === 400) {
+            toast.error(
+              apiConfirm.error ||
+                'Codice PIN obbligatorio errato o mancante. Richiedi il codice esatto all\'altra parte.'
+            );
+            setShowOptionalPin(true);
+            return;
+          }
+          if (!apiConfirm.ok && apiConfirm.status === 403) {
+            toast.error(apiConfirm.error || 'Conferma non autorizzata per questo punto d\'incontro.');
+            return;
+          }
           const updated = await updateListingInCloud(listing.id, {
             handshake_confirmed: true,
             status: 'completed',
@@ -118,6 +163,7 @@ export default function PuntoIncontro({
             toUserId: listing.ownerUid,
             message: 'Proposta punto d\'incontro inviata dal ritirante',
             uid: currentUid,
+            pin: pinInput.trim() || undefined,
           });
           const propRes = apiProposal.ok
             ? { ok: true }
