@@ -31,7 +31,7 @@ import {
   recordPiPayment,
   type WalletSyncEnv,
 } from './server/firestoreWalletSync';
-import type { AiAssistEnv } from './server/aiAssist';
+import { runAiAssist, type AiAssistEnv } from './server/aiAssist';
 import { runMerchantAi } from './server/merchantAi';
 import {
   buildIntegrationsStatus,
@@ -108,6 +108,18 @@ export interface WorkerExecutionContext {
 export interface WorkerRequestHooks {
   horizonSigner?: HorizonSignerFn;
 }
+
+interface PiOrderPayload {
+  v: 1;
+  uid: string;
+  amountPi: number;
+  metadata: Record<string, unknown>;
+  iat: number;
+  exp: number;
+  nonce: string;
+}
+
+const PI_ORDER_TTL_MS = 30 * 60 * 1000;
 
 const VALIDATION_KEY =
   '41d098c27068bf811f67caeefe5dc094a6304c413d84b17e9e0c5ae364e3af4ac4086bc073ce287d5bdc3f21cdf45a09ea1f1a842d5a6ccd784777aae7a286b7';
@@ -439,6 +451,83 @@ function extractBearerToken(request: Request, body: Record<string, any>): string
     return auth.slice(7).trim();
   }
   return typeof body?.accessToken === 'string' ? body.accessToken.trim() : '';
+}
+
+async function createPiOrderToken(
+  secret: string,
+  uid: string,
+  amountPi: number,
+  metadata: Record<string, unknown> = {}
+): Promise<{ orderId: string; payload: PiOrderPayload }> {
+  const now = Date.now();
+  const payload: PiOrderPayload = {
+    v: 1,
+    uid,
+    amountPi,
+    metadata,
+    iat: now,
+    exp: now + PI_ORDER_TTL_MS,
+    nonce: base64UrlEncode(crypto.getRandomValues(new Uint8Array(9))),
+  };
+  const encoded = base64UrlEncode(new TextEncoder().encode(JSON.stringify(payload)));
+  const signature = await hmacSha256Base64Url(secret, encoded);
+  return { orderId: `ord_${encoded}.${signature}`, payload };
+}
+
+async function verifyPiOrderToken(
+  secret: string,
+  token: unknown
+): Promise<{ ok: boolean; payload?: PiOrderPayload; error?: string }> {
+  if (typeof token !== 'string' || !token.startsWith('ord_')) {
+    return { ok: false, error: 'Ordine di pagamento assente o non valido.' };
+  }
+  const [encoded, signature] = token.slice(4).split('.');
+  if (!encoded || !signature) return { ok: false, error: 'Ordine di pagamento malformato.' };
+
+  const expected = await hmacSha256Base64Url(secret, encoded);
+  if (!timingSafeEqual(expected, signature)) {
+    return { ok: false, error: "Firma dell'ordine non valida." };
+  }
+
+  let payload: PiOrderPayload;
+  try {
+    payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(encoded)));
+  } catch {
+    return { ok: false, error: 'Ordine di pagamento illeggibile.' };
+  }
+  if (payload?.v !== 1 || typeof payload.uid !== 'string' || !Number.isFinite(payload.amountPi)) {
+    return { ok: false, error: "Contenuto dell'ordine non valido." };
+  }
+  if (typeof payload.exp !== 'number' || payload.exp < Date.now()) {
+    return { ok: false, error: 'Ordine di pagamento scaduto.' };
+  }
+  return { ok: true, payload };
+}
+
+async function verifyPiCaller(
+  request: Request,
+  body: Record<string, any>
+): Promise<{ ok: boolean; uid?: string; status?: number; error?: string }> {
+  const accessToken = extractBearerToken(request, body);
+  if (!accessToken) {
+    return { ok: false, status: 401, error: 'accessToken Pi Pioneer obbligatorio.' };
+  }
+  try {
+    const meRes = await fetch(`${PI_API_BASE}/me`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      redirect: 'error',
+    });
+    if (!meRes.ok) {
+      return { ok: false, status: 401, error: 'Sessione Pi Pioneer non valida o scaduta (/v2/me).' };
+    }
+    const meData: any = await meRes.json().catch(() => ({}));
+    const uid = String(meData?.uid || '');
+    if (!uid) return { ok: false, status: 401, error: 'Identità Pi priva di uid.' };
+    return { ok: true, uid };
+  } catch (err: any) {
+    return { ok: false, status: 502, error: err?.message || 'Errore verifica identità Pi' };
+  }
 }
 
 export async function handleWorkerRequest(
@@ -2459,6 +2548,176 @@ export async function handleWorkerRequest(
     return jsonResponse(result, 200, NO_CACHE_HEADERS);
   }
 
+  if (method === 'POST' && pathname === '/api/ai/assist') {
+    const body = await parseJsonBody(request);
+    if (!body) {
+      return jsonResponse({ success: false, error: 'Body JSON non valido' }, 400, NO_CACHE_HEADERS);
+    }
+    const textPrompt = String(body.textPrompt || body.prompt || '').trim();
+    const imageBase64 = String(body.imageBase64 || '').trim();
+    if (!textPrompt && !imageBase64 && !body.mediaUrl) {
+      return jsonResponse(
+        { success: false, configured: true, error: 'prompt obbligatorio.' },
+        400,
+        NO_CACHE_HEADERS
+      );
+    }
+    const result = await runAiAssist(
+      {
+        targetSection: body.targetSection,
+        textPrompt,
+        imageBase64,
+        mimeType: body.mimeType,
+        mediaUrl: body.mediaUrl,
+        context: body.context,
+      },
+      env
+    );
+    return jsonResponse(result, 200, NO_CACHE_HEADERS);
+  }
+
+  // Creative Studio — progetti creativi (contratto invariato: /api/ads/creative/projects)
+  if (pathname === '/api/ads/creative/projects') {
+    if (method === 'GET') {
+      const advertiserId = url.searchParams.get('advertiserId') || '';
+      const projects = Array.from(workerCreativeProjects.values()).filter(
+        (item) => !advertiserId || item.advertiserId === advertiserId
+      );
+      return jsonResponse(
+        { success: true, projects, count: projects.length },
+        200,
+        NO_CACHE_HEADERS
+      );
+    }
+    if (method === 'POST') {
+      const body = await parseJsonBody(request);
+      if (!body?.name || !body?.type || !body?.width || !body?.height) {
+        return jsonResponse(
+          { success: false, error: 'Campi obbligatori: name, type, width, height' },
+          400,
+          NO_CACHE_HEADERS
+        );
+      }
+      const id = String(body.id || `prj_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+      const now = new Date().toISOString();
+      const project: Record<string, any> = {
+        id,
+        advertiserId: String(body.advertiserId || request.headers.get('x-user-id') || ''),
+        name: String(body.name),
+        type: body.type,
+        canvasState: body.canvasState && typeof body.canvasState === 'object' ? body.canvasState : {},
+        width: Number(body.width),
+        height: Number(body.height),
+        format: body.format ?? null,
+        status: body.status || 'draft',
+        exportedUrl: body.exportedUrl ?? null,
+        mimeType: body.mimeType ?? null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      workerCreativeProjects.set(id, project);
+    await saveAdsRow(env, 'project', id, project);
+      return jsonResponse({ success: true, project }, 201, NO_CACHE_HEADERS);
+    }
+  }
+
+  if (pathname.startsWith('/api/ads/creative/projects/')) {
+    const segments = pathname.split('/');
+    const id = segments[5] || '';
+    const action = segments[6] || '';
+    const existing = id ? workerCreativeProjects.get(id) : undefined;
+
+    if (method === 'GET' && !action) {
+      if (!existing) {
+        return jsonResponse({ success: false, error: 'Progetto non trovato' }, 404, NO_CACHE_HEADERS);
+      }
+      return jsonResponse({ success: true, project: existing }, 200, NO_CACHE_HEADERS);
+    }
+
+    if ((method === 'PUT' || method === 'PATCH') && !action) {
+      if (!existing) {
+        return jsonResponse({ success: false, error: 'Progetto non trovato' }, 404, NO_CACHE_HEADERS);
+      }
+      const body = (await parseJsonBody(request)) || {};
+      const project = { ...existing, ...body, id, updatedAt: new Date().toISOString() };
+      workerCreativeProjects.set(id, project);
+    await saveAdsRow(env, 'project', id, project);
+      return jsonResponse({ success: true, project }, 200, NO_CACHE_HEADERS);
+    }
+
+    if (method === 'DELETE' && !action) {
+      await deleteAdsRow(env, 'project', id);
+      if (!workerCreativeProjects.delete(id)) {
+        return jsonResponse({ success: false, error: 'Progetto non trovato' }, 404, NO_CACHE_HEADERS);
+      }
+      return jsonResponse({ success: true }, 200, NO_CACHE_HEADERS);
+    }
+
+    if (method === 'POST' && action === 'export') {
+      if (!existing) {
+        return jsonResponse({ success: false, error: 'Progetto non trovato' }, 404, NO_CACHE_HEADERS);
+      }
+      const body = (await parseJsonBody(request)) || {};
+      const now = new Date().toISOString();
+      const project = {
+        ...existing,
+        exportedUrl: body.exportedUrl || null,
+        exportedMimeType: body.mimeType || null,
+        exportedAt: now,
+        status: 'exported',
+        updatedAt: now,
+      };
+      workerCreativeProjects.set(id, project);
+    await saveAdsRow(env, 'project', id, project);
+      return jsonResponse({ success: true, project }, 200, NO_CACHE_HEADERS);
+    }
+  }
+
+  // Creative Studio — libreria media (contratto invariato: /api/ads/creative/media)
+  if (pathname === '/api/ads/creative/media') {
+    if (method === 'GET') {
+      const advertiserId = url.searchParams.get('advertiserId') || '';
+      const media = Array.from(workerCreativeMedia.values()).filter(
+        (item) => !advertiserId || item.advertiserId === advertiserId
+      );
+      return jsonResponse({ success: true, media, count: media.length }, 200, NO_CACHE_HEADERS);
+    }
+    if (method === 'POST') {
+      const body = await parseJsonBody(request);
+      if (!body?.fileKey || !body?.fileUrl || !body?.fileName || !body?.mimeType) {
+        return jsonResponse(
+          { success: false, error: 'Campi obbligatori: fileKey, fileUrl, fileName, mimeType' },
+          400,
+          NO_CACHE_HEADERS
+        );
+      }
+      const id = String(body.id || `med_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+      const item: Record<string, any> = {
+        id,
+        advertiserId: String(body.advertiserId || request.headers.get('x-user-id') || ''),
+        fileKey: String(body.fileKey),
+        fileUrl: String(body.fileUrl),
+        fileName: String(body.fileName),
+        mimeType: String(body.mimeType),
+        sizeBytes: Number(body.sizeBytes || 0),
+        tags: Array.isArray(body.tags) ? body.tags : [],
+        createdAt: new Date().toISOString(),
+      };
+      workerCreativeMedia.set(id, item);
+    await saveAdsRow(env, 'media', id, item);
+      return jsonResponse({ success: true, media: item }, 201, NO_CACHE_HEADERS);
+    }
+  }
+
+  if (method === 'DELETE' && pathname.startsWith('/api/ads/creative/media/')) {
+    const id = pathname.split('/')[5] || '';
+    await deleteAdsRow(env, 'media', id);
+    if (!workerCreativeMedia.delete(id)) {
+      return jsonResponse({ success: false, error: 'Media non trovato' }, 404, NO_CACHE_HEADERS);
+    }
+    return jsonResponse({ success: true }, 200, NO_CACHE_HEADERS);
+  }
+
   // ==================== INTEGRATIONS STATUS ====================
   if (method === 'GET' && pathname === '/api/integrations/status') {
     return jsonResponse(buildIntegrationsStatus(env), 200, NO_CACHE_HEADERS);
@@ -2578,6 +2837,61 @@ export async function handleWorkerRequest(
     } catch (err) {
       return workerPriceLockError(err, PUBLIC_CORS_HEADERS);
     }
+  }
+
+  if (method === 'POST' && pathname === '/api/pi/orders') {
+    const body = await parseJsonBody(request);
+    if (!body) {
+      return jsonResponse({ success: false, error: 'Body JSON non valido' }, 400, NO_CACHE_HEADERS);
+    }
+    const apiKey = getConfiguredPiApiKey(env);
+    if (!apiKey) {
+      return jsonResponse(
+        {
+          success: false,
+          mode: 'unconfigured',
+          error: 'PI_API_KEY non configurata: impossibile creare ordini di pagamento reali.',
+        },
+        503,
+        NO_CACHE_HEADERS
+      );
+    }
+    const caller = await verifyPiCaller(request, body);
+    if (!caller.ok || !caller.uid) {
+      return jsonResponse(
+        { success: false, error: caller.error || 'Identità Pi non verificata' },
+        caller.status || 401,
+        NO_CACHE_HEADERS
+      );
+    }
+    const amountPi = Number(body.amountPi);
+    if (!Number.isFinite(amountPi) || amountPi <= 0 || amountPi > 1000) {
+      return jsonResponse(
+        { success: false, error: 'Importo ordine non valido (0 < amountPi <= 1000).' },
+        400,
+        NO_CACHE_HEADERS
+      );
+    }
+    const metadata =
+      body.metadata && typeof body.metadata === 'object' && !Array.isArray(body.metadata)
+        ? (body.metadata as Record<string, unknown>)
+        : {};
+    const { orderId, payload } = await createPiOrderToken(apiKey, caller.uid, amountPi, metadata);
+    return jsonResponse(
+      {
+        success: true,
+        order: {
+          orderId,
+          userId: caller.uid,
+          amountPi,
+          metadata,
+          expiresAt: payload.exp,
+        },
+        duplicate: false,
+      },
+      201,
+      NO_CACHE_HEADERS
+    );
   }
 
   // ==================== A2U RECONCILIATION ====================

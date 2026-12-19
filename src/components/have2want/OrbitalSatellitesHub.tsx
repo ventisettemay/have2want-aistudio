@@ -26,7 +26,7 @@ export default function OrbitalSatellitesHub({
   return (
     <>
       {/* Dock fisso inferiore Flotta 11 Satelliti */}
-      <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 flex items-center shrink-0 px-2 py-1.5 rounded-2xl bg-black/75 backdrop-blur-md border border-zinc-800/90 shadow-2xl">
+      <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-30 flex items-center shrink-0 px-2 py-1.5 rounded-2xl bg-black/75 backdrop-blur-md border border-zinc-800/90 shadow-2xl">
         <button
           id="btn-orbital-satellites-menu"
           type="button"

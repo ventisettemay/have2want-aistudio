@@ -219,26 +219,26 @@ export default function TrackTrickPage({
       {embedded && (
         <div
           data-page="tracktrick"
-          className="pt-16 px-4 pb-4 border-b border-amber-500/25 bg-gradient-to-b from-amber-950/45 via-[#0a0800] to-[#0a0800]"
+          className="relative w-full border-b border-amber-500/25 bg-gradient-to-b from-amber-500/10 via-[#0a0800] to-[#0a0800] px-4 pt-4 pb-3"
         >
-          <div className="max-w-3xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="space-y-1">
-              <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-amber-300">
+          <div className="max-w-3xl w-full mx-auto flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[10px] font-mono uppercase tracking-[0.25em] text-amber-400/80">
                 Pagina 7 · Radar antifrode
-              </span>
-              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-                Track &amp; Trick
-              </h1>
-              <p className="text-xs text-zinc-400">
+              </div>
+              <div className="text-sm sm:text-base font-black tracking-wide text-white truncate">
+                Track <span className="text-amber-400">&amp;</span> Trick
+              </div>
+              <div className="text-[10px] font-mono text-zinc-400 truncate">
                 Tra Market interno e Market esterni · track, trick, act
-              </p>
+              </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               {onOpenLocalMarket && (
                 <button
                   type="button"
                   onClick={onOpenLocalMarket}
-                  className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-amber-500/30 hover:border-[#fbbf24] text-[11px] font-bold text-amber-200 cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-black text-emerald-300 hover:border-emerald-400 cursor-pointer"
                 >
                   ← Market interno
                 </button>
@@ -247,7 +247,7 @@ export default function TrackTrickPage({
                 <button
                   type="button"
                   onClick={onOpenExternalMarket}
-                  className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-amber-500/30 hover:border-[#fbbf24] text-[11px] font-bold text-amber-200 cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg bg-orange-500/10 border border-orange-500/30 text-[10px] font-black text-orange-300 hover:border-orange-400 cursor-pointer"
                 >
                   Market esterni →
                 </button>

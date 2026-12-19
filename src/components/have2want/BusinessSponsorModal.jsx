@@ -11,7 +11,9 @@ import { executePiSdkPayment } from '@/lib/piSdkService';
 import { findCountryByNameOrCode, WORLD_COUNTRIES } from '@/lib/worldAtlas';
 import { spendMerchantPiBalance } from '@/lib/communityRewardsService';
 import { HAVE2WANT_COMMERCIAL_CHARTER } from '@/data/commercialCharter';
+import PriceLockCheckout from '@/components/have2want/PriceLockCheckout';
 import { resolveApiUrl } from '@/lib/apiConfig';
+import { auth } from '@/lib/firebase';
 
 export default function BusinessSponsorModal({
   isOpen = false,
@@ -161,6 +163,32 @@ export default function BusinessSponsorModal({
         }
       } else {
         resolvedTxId = `PI-AD-NET-${Date.now()}`;
+      }
+
+      // Dopo il pagamento la campagna va registrata sul backend: senza questa
+      // chiamata l'annuncio sponsorizzato esisterebbe solo nel browser.
+      try {
+        const campaignRes = await fetch(resolveApiUrl('/api/ads/campaigns'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(auth.currentUser?.uid ? { 'x-user-id': auth.currentUser.uid } : {}),
+          },
+          body: JSON.stringify({
+            name: name.trim(),
+            advertiserId: auth.currentUser?.uid || '',
+            status: 'active',
+            budget: pricing.currentPricePi,
+            currency: 'PI',
+            countryCode: countryCode || undefined,
+            targeting: { city: city.trim(), adType: pricing.adType, durationDays: pricing.durationDays },
+          }),
+        });
+        if (!campaignRes.ok) {
+          toast.warning('Pagamento riuscito, ma la campagna non è stata registrata sul backend.');
+        }
+      } catch {
+        toast.warning('Pagamento riuscito, ma la campagna non è stata registrata sul backend.');
       }
 
       const effectivePromo = promo.trim() || 'Vetrina attiva su Have2Want Plus';
@@ -527,6 +555,12 @@ export default function BusinessSponsorModal({
               </div>
             )}
           </div>
+
+          {/* Prezzo internazionale bloccato lato server: 249 Paesi, durate 1/7/14/30 giorni */}
+          <PriceLockCheckout
+            initialCountryCode={countryCode && countryCode !== 'GLOBAL' ? countryCode : 'IT'}
+            initialDurationDays={durationTier === 'DAILY' ? 1 : durationTier === 'MONTHLY' ? 30 : 7}
+          />
 
           {/* Prezzo finale solo alla fine */}
           <div className="pt-3 border-t border-zinc-800 flex items-center justify-between gap-3">

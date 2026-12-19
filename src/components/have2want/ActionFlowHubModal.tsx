@@ -16,9 +16,15 @@ interface ActionFlowHubModalProps {
   isOpen: boolean;
   onClose?: () => void;
   embedded?: boolean;
+  onOpenTrackTrickPage?: () => void;
 }
 
-export default function ActionFlowHubModal({ isOpen, onClose, embedded = false }: ActionFlowHubModalProps) {
+export default function ActionFlowHubModal({
+  isOpen,
+  onClose,
+  embedded = false,
+  onOpenTrackTrickPage,
+}: ActionFlowHubModalProps) {
   const [slots, setSlots] = useState<ActionFlowAppSlot[]>(() => loadActionFlowSlots());
   const [editingSlotId, setEditingSlotId] = useState<string | null>(null);
   const [draftSlot, setDraftSlot] = useState<ActionFlowAppSlot | null>(null);
@@ -102,7 +108,9 @@ export default function ActionFlowHubModal({ isOpen, onClose, embedded = false }
             <div className="flex items-center gap-3.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setShowTrackTrick(true)}
+                onClick={() =>
+                  onOpenTrackTrickPage ? onOpenTrackTrickPage() : setShowTrackTrick(true)
+                }
                 className="bg-transparent border-0 p-0 text-[#00ff66] hover:text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
               >
                 <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" fill="none" aria-hidden="true">

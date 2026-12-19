@@ -33,6 +33,7 @@ import { TerritorialAdBanner } from './TerritorialAdBanner';
 import { ListingDetailModal, ListingDetailItem } from './ListingDetailModal';
 import PageHeader from './PageHeader';
 import UniversalComparatorPanel from './UniversalComparatorPanel';
+import PriceComparator from './PriceComparator';
 import CommercialPlansModal from './CommercialPlansModal';
 
 export type GlobalMarketSection = 'ANNUNCI_P2P' | 'CATALOGO' | 'COMPARATOR' | 'BARATTO' | 'LAVORO';
@@ -246,6 +247,8 @@ export function GlobalMarketplaceView({
           </button>
         </div>
       </div>
+
+      <PriceComparator listings={listings} embedded={embedded} />
 
       {/* Barra sezioni senza bottoni né cornici (solo testo e underline attivo) */}
       <div className="px-4 py-1.5 flex items-center gap-5 overflow-x-auto no-scrollbar shrink-0">
