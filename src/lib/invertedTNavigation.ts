@@ -1,5 +1,5 @@
 // HAVE2WANT PLUS — T Rovesciata (Riorganizzazione Strutturale ⊥)
-// Motore canonico di navigazione a 4 livelli verticali (Globi) e 11 pagine orizzontali con HOME al centro (indice 5).
+// Motore canonico di navigazione a 4 livelli verticali (Globi) e 12 pagine orizzontali con HOME al centro (indice 5).
 
 import { isValidCoord } from './worldAtlas';
 
@@ -11,6 +11,7 @@ export type HorizontalPageId =
   | 'chat'
   | 'home'
   | 'marketplace'
+  | 'tracktrick'
   | 'market_esterni'
   | 'km0'
   | 'actionflow'
@@ -45,10 +46,11 @@ export const HORIZONTAL_PAGES: readonly HorizontalPageDef[] = [
   { index: 4, id: 'chat', label: 'Chat', shortLabel: 'Chat', accentColor: '#06b6d4', satelliteId: 'PI_CHAT_SAT' },
   { index: 5, id: 'home', label: 'HOME', shortLabel: 'HOME', accentColor: '#00ff66' },
   { index: 6, id: 'marketplace', label: 'Marketplace', shortLabel: 'Marketplace', accentColor: '#10b981', satelliteId: 'GLOBAL_MARKET_SAT' },
-  { index: 7, id: 'market_esterni', label: 'Market Esterni', shortLabel: 'Esterni', accentColor: '#f97316', satelliteId: 'EXTERNAL_MARKET_SAT' },
-  { index: 8, id: 'km0', label: 'Km0', shortLabel: 'Km0', accentColor: '#22c55e', satelliteId: 'KM0_SAT' },
-  { index: 9, id: 'actionflow', label: 'ActionFlow Hub', shortLabel: 'ActionFlow Hub', accentColor: '#84cc16', satelliteId: 'ACTIONFLOW_SAT' },
-  { index: 10, id: 'profilo', label: 'Wallet', shortLabel: 'Wallet', accentColor: '#a855f7' },
+  { index: 7, id: 'tracktrick', label: 'Track & Trick', shortLabel: 'Track&Trick', accentColor: '#fbbf24', satelliteId: 'TRACKTRICK_SAT' },
+  { index: 8, id: 'market_esterni', label: 'Market Esterni', shortLabel: 'Esterni', accentColor: '#f97316', satelliteId: 'EXTERNAL_MARKET_SAT' },
+  { index: 9, id: 'km0', label: 'Km0', shortLabel: 'Km0', accentColor: '#22c55e', satelliteId: 'KM0_SAT' },
+  { index: 10, id: 'actionflow', label: 'ActionFlow Hub', shortLabel: 'ActionFlow Hub', accentColor: '#84cc16', satelliteId: 'ACTIONFLOW_SAT' },
+  { index: 11, id: 'profilo', label: 'Wallet', shortLabel: 'Wallet', accentColor: '#a855f7' },
 ] as const;
 
 // Disposizione dal basso (0) verso l'alto (3)
@@ -174,19 +176,24 @@ export function resolveSatelliteToInvertedT(rawIdOrChannel: string | null | unde
         subTab: key === 'LAVORO' ? 'LAVORO' : key === 'BARATTO' ? 'BARATTO' : 'CATALOGO',
       };
 
+    case 'TRACKTRICK_SAT':
+    case 'TRACKTRICK':
+    case 'TRACK_TRICK':
+      return { horizontalIndex: 7, satelliteChannel: 'TRACKTRICK' };
+
     case 'EXTERNAL_MARKET_SAT':
     case 'EXTERNAL':
     case 'ESTERNI':
-      return { horizontalIndex: 7, satelliteChannel: 'EXTERNAL' };
+      return { horizontalIndex: 8, satelliteChannel: 'EXTERNAL' };
 
     case 'KM0_SAT':
     case 'KMZERO':
     case 'KM0':
-      return { horizontalIndex: 8, satelliteChannel: 'KMZERO' };
+      return { horizontalIndex: 9, satelliteChannel: 'KMZERO' };
 
     case 'ACTIONFLOW_SAT':
     case 'ACTIONFLOW':
-      return { horizontalIndex: 9, satelliteChannel: 'ACTIONFLOW' };
+      return { horizontalIndex: 10, satelliteChannel: 'ACTIONFLOW' };
 
     case 'PROFILO':
     case 'PROFILE':
@@ -194,7 +201,7 @@ export function resolveSatelliteToInvertedT(rawIdOrChannel: string | null | unde
     case 'PI_ADS':
     case 'PI_HUB':
       return {
-        horizontalIndex: 10,
+        horizontalIndex: 11,
         satelliteChannel: null,
         subTab: key === 'PI_ADS' ? 'PI_ADS' : key === 'WALLET' ? 'WALLET' : key === 'PI_HUB' ? 'PI_HUB' : 'PROFILO',
       };

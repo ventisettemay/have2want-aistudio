@@ -14,13 +14,13 @@ export interface CountryData {
   lat: number;
   lng: number;
   capital: string;
-  continent: 'Europa' | 'Nord America' | 'Sud America' | 'Asia' | 'Africa' | 'Oceania';
+  continent: 'Europa' | 'Nord America' | 'Sud America' | 'Asia' | 'Africa' | 'Oceania' | 'Antartide';
 }
 
 export type Country = CountryData;
 
 function mapAtlasContinent(
-  continent: 'Europa' | 'Americhe' | 'Asia' | 'Africa' | 'Oceania',
+  continent: 'Europa' | 'Americhe' | 'Asia' | 'Africa' | 'Oceania' | 'Antartide',
   subContinent?: 'Nord America' | 'Sud America'
 ): CountryData['continent'] {
   if (continent === 'Americhe') {

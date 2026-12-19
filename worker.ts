@@ -33,6 +33,42 @@ import {
 } from './server/firestoreWalletSync';
 import type { AiAssistEnv } from './server/aiAssist';
 import { runMerchantAi } from './server/merchantAi';
+import {
+  buildIntegrationsStatus,
+  isApiPath,
+} from './server/integrationsStatus';
+import {
+  BASE_PRICE_USD,
+  DURATION_FACTORS,
+  LAUNCH_COEFFICIENT,
+  PRICE_LOCK_SCHEMA,
+  SUPPORTED_DURATIONS,
+  listCountries,
+} from './server/pricing/core';
+import {
+  PriceLockError,
+  consumePriceLock,
+  createPriceLock,
+  getPriceLock,
+} from './server/pricing/priceLock';
+import { D1PriceLockStore } from './server/pricing/priceLockD1';
+import { getCurrencyCatalog } from './server/pricing/currencyCatalog';
+import {
+  deleteAdsRow,
+  loadAdsSnapshot,
+  saveAdsRow,
+} from './server/adsStore';
+import { reconcileA2uWithdrawal } from './server/a2uReconciliation';
+import {
+  confirmHandshake,
+  createHandshake,
+  resolveUserIdFromHeaders,
+} from './server/handshakeService';
+import {
+  MAX_MEDIA_BYTES,
+  getMedia,
+  putMedia,
+} from './server/mediaStore';
 
 export interface WorkerEnv
   extends FirebaseTokenEnv,
@@ -44,7 +80,21 @@ export interface WorkerEnv
   VITE_PI_SANDBOX?: string;
   ALLOWED_ORIGINS?: string;
   WINDY_WEBCAMS_API_KEY?: string;
+  UPSTASH_REDIS_REST_URL?: string;
+  UPSTASH_REDIS_REST_TOKEN?: string;
+  TURSO_DATABASE_URL?: string;
+  TURSO_AUTH_TOKEN?: string;
+  POSTHOG_API_KEY?: string;
+  POSTHOG_HOST?: string;
+  TOMTOM_API_KEY?: string;
+  CF_ACCOUNT_ID?: string;
+  CF_API_TOKEN?: string;
+  CLOUDINARY_CLOUD_NAME?: string;
+  CLOUDINARY_UPLOAD_PRESET?: string;
+  GROQ_API_KEY?: string;
   DB?: D1DatabaseLike;
+  PRICE_LOCK_HMAC_SECRET?: string;
+  AD_SESSION_SECRET?: string;
 }
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -136,14 +186,149 @@ async function checkWorkerRateLimit(
 
 const PUBLIC_CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, Idempotency-Key, X-Firebase-Token',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, Idempotency-Key, X-Firebase-Token, X-User-Id, X-Pi-Token, X-Ad-Session',
 };
 
 const NO_CACHE_HEADERS: Record<string, string> = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
   Pragma: 'no-cache',
 };
+
+// Stato pubblicitario in memoria (idratato da D1 quando env.DB è configurato)
+const workerCreativeProjects = new Map<string, any>();
+const workerCreativeMedia = new Map<string, any>();
+const workerAdCampaigns = new Map<string, any>();
+const workerAdCreatives = new Map<string, any>();
+const workerAdCounters = new Map<string, any>();
+const workerAdImpressions = new Map<string, any>();
+const workerAdsHydratedDbs = new WeakSet<D1DatabaseLike>();
+
+async function ensureWorkerAdsHydrated(env: WorkerEnv): Promise<void> {
+  if (!env.DB || workerAdsHydratedDbs.has(env.DB)) return;
+  const snapshot = await loadAdsSnapshot(env);
+  if (snapshot) {
+    for (const [k, v] of snapshot.campaigns) workerAdCampaigns.set(k, v);
+    for (const [k, v] of snapshot.creatives) workerAdCreatives.set(k, v);
+    for (const [k, v] of snapshot.impressions) workerAdImpressions.set(k, v);
+    for (const [k, v] of snapshot.counters) workerAdCounters.set(k, v);
+    for (const [k, v] of snapshot.projects) workerCreativeProjects.set(k, v);
+    for (const [k, v] of snapshot.media) workerCreativeMedia.set(k, v);
+    workerAdsHydratedDbs.add(env.DB);
+  }
+}
+
+function readAdCounters(key = 'global'): { impressions: number; clicks: number; certified: number } {
+  return workerAdCounters.get(key) || { impressions: 0, clicks: 0, certified: 0 };
+}
+
+async function incrementAdCounters(
+  env: WorkerEnv,
+  key: string,
+  delta: { impressions?: number; clicks?: number; certified?: number }
+): Promise<{ impressions: number; clicks: number; certified: number }> {
+  const current = readAdCounters(key);
+  const next = {
+    impressions: current.impressions + (delta.impressions || 0),
+    clicks: current.clicks + (delta.clicks || 0),
+    certified: current.certified + (delta.certified || 0),
+  };
+  workerAdCounters.set(key, next);
+  await saveAdsRow(env, 'counter', key, next);
+  return next;
+}
+
+function base64UrlEncode(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlDecode(input: string): Uint8Array {
+  const padded = input.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(input.length / 4) * 4, '=');
+  const binary = atob(padded);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+async function hmacSha256Base64Url(secret: string, message: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(message));
+  return base64UrlEncode(new Uint8Array(sig));
+}
+
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+async function signAdSessionToken(
+  payload: Record<string, unknown>,
+  secret: string
+): Promise<string> {
+  const body = base64UrlEncode(new TextEncoder().encode(JSON.stringify(payload)));
+  const sig = await hmacSha256Base64Url(secret, body);
+  return `${body}.${sig}`;
+}
+
+async function verifyAdSessionToken(
+  token: string,
+  secret: string
+): Promise<{ valid: boolean; payload?: Record<string, any>; error?: string }> {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    return { valid: false, error: 'Formato token non valido' };
+  }
+  const expected = await hmacSha256Base64Url(secret, parts[0]);
+  if (!timingSafeEqual(expected, parts[1])) {
+    return { valid: false, error: 'Firma token non valida' };
+  }
+  try {
+    const payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(parts[0])));
+    if (typeof payload?.expiresAt === 'number' && Date.now() > payload.expiresAt) {
+      return { valid: false, error: 'Token scaduto' };
+    }
+    return { valid: true, payload };
+  } catch {
+    return { valid: false, error: 'Payload token non valido' };
+  }
+}
+
+function workerPriceLockError(err: unknown, corsHeaders: Record<string, string>): Response {
+  if (err instanceof PriceLockError) {
+    return jsonResponse(
+      {
+        success: false,
+        code: err.code,
+        error: err.message,
+        ...(err.details ? { details: err.details } : {}),
+      },
+      err.status,
+      NO_CACHE_HEADERS,
+      corsHeaders
+    );
+  }
+  return jsonResponse(
+    {
+      success: false,
+      code: 'pricing-error',
+      error: (err as Error)?.message || 'Errore servizio prezzi',
+    },
+    502,
+    NO_CACHE_HEADERS,
+    corsHeaders
+  );
+}
 
 function getConfiguredPiApiKey(env: WorkerEnv): string {
   const key = typeof env?.PI_API_KEY === 'string' ? env.PI_API_KEY.trim() : '';
@@ -1111,6 +1296,54 @@ export async function handleWorkerRequest(
       const paymentUid = data?.payment?.uid ?? data?.uid ?? '';
       const paymentWalletAddress = data?.payment?.to_address ?? data?.to_address ?? '';
       const paymentMetadata = data?.payment?.metadata ?? data?.metadata ?? {};
+      const priceLockId = String(paymentMetadata?.priceLockId || body?.priceLockId || '').trim();
+      let consumedPriceLock: any = null;
+
+      if (priceLockId) {
+        if (!env.DB) {
+          await fetch(`${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}/cancel`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Key ${apiKey}`,
+              'Content-Type': 'application/json',
+            },
+            redirect: 'error',
+          }).catch(() => {});
+          return jsonResponse(
+            {
+              success: false,
+              code: 'store-unavailable',
+              error: 'Database D1 non configurato: impossibile verificare il blocco prezzo PRICE_LOCKED.',
+            },
+            503,
+            NO_CACHE_HEADERS,
+            piCors.headers
+          );
+        }
+        try {
+          const consumed = await consumePriceLock(priceLockId, paymentAmount, paymentId, {
+            store: new D1PriceLockStore(env.DB),
+            secret: String(env.PRICE_LOCK_HMAC_SECRET || '').trim(),
+          });
+          consumedPriceLock = {
+            id: consumed.record.id,
+            amountPi: consumed.amountPi,
+            countryCode: consumed.countryCode,
+            durationDays: consumed.durationDays,
+            consumedAt: consumed.record.consumedAt,
+          };
+        } catch (lockErr) {
+          await fetch(`${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}/cancel`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Key ${apiKey}`,
+              'Content-Type': 'application/json',
+            },
+            redirect: 'error',
+          }).catch(() => {});
+          return workerPriceLockError(lockErr, piCors.headers);
+        }
+      }
 
       await recordPiPayment({
         paymentId,
@@ -1118,7 +1351,9 @@ export async function handleWorkerRequest(
         status: 'approved',
         uid: paymentUid,
         walletAddress: paymentWalletAddress,
-        metadata: paymentMetadata,
+        metadata: consumedPriceLock
+          ? { ...paymentMetadata, priceLock: consumedPriceLock }
+          : paymentMetadata,
       }, env).catch(() => {});
 
       return jsonResponse(
@@ -1127,6 +1362,7 @@ export async function handleWorkerRequest(
           paymentId,
           mode: 'live_pi_api',
           payment: data,
+          ...(consumedPriceLock ? { priceLock: consumedPriceLock } : {}),
           timestamp: new Date().toISOString(),
         },
         200,
@@ -2221,6 +2457,594 @@ export async function handleWorkerRequest(
       env
     );
     return jsonResponse(result, 200, NO_CACHE_HEADERS);
+  }
+
+  // ==================== INTEGRATIONS STATUS ====================
+  if (method === 'GET' && pathname === '/api/integrations/status') {
+    return jsonResponse(buildIntegrationsStatus(env), 200, NO_CACHE_HEADERS);
+  }
+
+  // ==================== GEO / IP ====================
+  if (method === 'GET' && pathname === '/api/geo/ip') {
+    const cf = (request as Request & { cf?: Record<string, any> }).cf;
+    const countryCode = String(request.headers.get('CF-IPCountry') || cf?.country || '')
+      .trim()
+      .toUpperCase();
+    const validCode = /^[A-Z]{2}$/.test(countryCode) && countryCode !== 'XX' && countryCode !== 'T1' ? countryCode : null;
+    return jsonResponse(
+      {
+        success: Boolean(validCode),
+        countryCode: validCode,
+        city: typeof cf?.city === 'string' ? cf.city : null,
+        region: typeof cf?.region === 'string' ? cf.region : null,
+        timezone: typeof cf?.timezone === 'string' ? cf.timezone : null,
+        source: validCode ? 'cloudflare-edge' : 'unavailable',
+      },
+      200,
+      NO_CACHE_HEADERS
+    );
+  }
+
+  // ==================== PRICING / PRICE_LOCKED ====================
+  if (method === 'GET' && pathname === '/api/pricing/countries') {
+    const countries = listCountries().map((c) => ({
+      alpha2: c.alpha2,
+      alpha3: c.alpha3,
+      nameIt: c.nameIt,
+      nameEn: c.nameEn,
+      isSovereign: c.isSovereign,
+      currency: c.currency
+        ? { code: c.currency.code, type: c.currency.type, symbol: c.currency.symbol }
+        : null,
+      I: c.I,
+      I_source: c.I_source,
+    }));
+    return jsonResponse(
+      {
+        success: true,
+        schema: PRICE_LOCK_SCHEMA,
+        count: countries.length,
+        B: BASE_PRICE_USD,
+        B_currency: 'USD',
+        launchCoefficient: LAUNCH_COEFFICIENT,
+        formula: 'Math.ceil((B * I * 0.5 * fattoreDurata / P) * 100) / 100',
+        durations: SUPPORTED_DURATIONS.map((days) => ({ days, factor: DURATION_FACTORS[days] })),
+        countries,
+      },
+      200,
+      { 'Cache-Control': 'public, max-age=300' }
+    );
+  }
+
+  if (method === 'GET' && pathname === '/api/pricing/currencies') {
+    try {
+      const catalog = await getCurrencyCatalog();
+      return jsonResponse({ success: true, ...catalog }, 200, { 'Cache-Control': 'public, max-age=3600' });
+    } catch (err: any) {
+      return jsonResponse(
+        { success: false, error: err?.message || 'Catalogo valute temporaneamente non disponibile' },
+        503,
+        NO_CACHE_HEADERS
+      );
+    }
+  }
+
+  if (method === 'POST' && pathname === '/api/pricing/lock') {
+    if (!env.DB) {
+      return jsonResponse(
+        {
+          success: false,
+          code: 'store-unavailable',
+          error: 'Database D1 non configurato: impossibile emettere blocchi prezzo persistenti.',
+        },
+        503,
+        NO_CACHE_HEADERS
+      );
+    }
+    const body = await parseJsonBody(request);
+    if (!body) {
+      return jsonResponse({ success: false, error: 'Body JSON non valido' }, 400, NO_CACHE_HEADERS);
+    }
+    try {
+      const lock = await createPriceLock(
+        { countryCode: body.countryCode, durationDays: body.durationDays },
+        { store: new D1PriceLockStore(env.DB), secret: String(env.PRICE_LOCK_HMAC_SECRET || '').trim() }
+      );
+      return jsonResponse({ success: true, lock }, 201, NO_CACHE_HEADERS);
+    } catch (err) {
+      return workerPriceLockError(err, PUBLIC_CORS_HEADERS);
+    }
+  }
+
+  if (method === 'GET' && pathname.startsWith('/api/pricing/lock/')) {
+    if (!env.DB) {
+      return jsonResponse(
+        {
+          success: false,
+          code: 'store-unavailable',
+          error: 'Database D1 non configurato: impossibile leggere blocchi prezzo.',
+        },
+        503,
+        NO_CACHE_HEADERS
+      );
+    }
+    const id = decodeURIComponent(pathname.slice('/api/pricing/lock/'.length));
+    try {
+      const lock = await getPriceLock(id, {
+        store: new D1PriceLockStore(env.DB),
+        secret: String(env.PRICE_LOCK_HMAC_SECRET || '').trim(),
+      });
+      return jsonResponse({ success: true, lock }, 200, NO_CACHE_HEADERS);
+    } catch (err) {
+      return workerPriceLockError(err, PUBLIC_CORS_HEADERS);
+    }
+  }
+
+  // ==================== A2U RECONCILIATION ====================
+  if (method === 'POST' && pathname === '/api/pi/a2u/reconcile') {
+    const apiKey = getConfiguredPiApiKey(env);
+    if (!apiKey) {
+      return jsonResponse(
+        { success: false, error: 'PI_API_KEY non configurata' },
+        503,
+        NO_CACHE_HEADERS,
+        piCors.headers
+      );
+    }
+    const body = await parseJsonBody(request);
+    if (!body) {
+      return jsonResponse({ success: false, error: 'Body JSON non valido' }, 400, NO_CACHE_HEADERS, piCors.headers);
+    }
+    const paymentId = String(body.paymentId || '').trim();
+    const uid = String(body.uid || resolveUserIdFromHeaders(request.headers) || '').trim();
+    if (!isValidPiIdentifier(paymentId) || !uid) {
+      return jsonResponse(
+        { success: false, error: 'paymentId e uid obbligatori' },
+        400,
+        NO_CACHE_HEADERS,
+        piCors.headers
+      );
+    }
+    const result = await reconcileA2uWithdrawal({ apiKey, paymentId, uid, env });
+    return jsonResponse(result.body, result.status, NO_CACHE_HEADERS, piCors.headers);
+  }
+
+  // ==================== HANDSHAKES / PUNTO INCONTRO ====================
+  if (method === 'POST' && (pathname === '/api/punto-incontro/propose' || pathname === '/api/handshakes/propose')) {
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ success: false, error: 'Body JSON non valido' }, 400, NO_CACHE_HEADERS);
+    const fromUserId = resolveUserIdFromHeaders(request.headers) || String(body.fromUserId || '').trim();
+    if (!fromUserId) return jsonResponse({ success: false, error: 'Utente non autenticato' }, 401, NO_CACHE_HEADERS);
+    const result = await createHandshake(env, {
+      listingId: String(body.listingId || ''),
+      fromUserId,
+      toUserId: String(body.toUserId || body.sellerId || ''),
+      message: typeof body.message === 'string' ? body.message : undefined,
+    });
+    if (result.error) return jsonResponse({ success: false, error: result.error }, result.status, NO_CACHE_HEADERS);
+    return jsonResponse(
+      { success: true, duplicate: Boolean(result.duplicate), handshake: result.record },
+      result.status,
+      NO_CACHE_HEADERS
+    );
+  }
+
+  if (method === 'POST' && (pathname === '/api/punto-incontro/confirm' || pathname === '/api/handshakes/confirm')) {
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ success: false, error: 'Body JSON non valido' }, 400, NO_CACHE_HEADERS);
+    const userId = resolveUserIdFromHeaders(request.headers);
+    if (!userId) return jsonResponse({ success: false, error: 'Utente non autenticato' }, 401, NO_CACHE_HEADERS);
+    const result = await confirmHandshake(env, {
+      handshakeId: String(body.handshakeId || body.id || ''),
+      userId,
+    });
+    if (result.error) return jsonResponse({ success: false, error: result.error }, result.status, NO_CACHE_HEADERS);
+    return jsonResponse({ success: true, handshake: result.record }, result.status, NO_CACHE_HEADERS);
+  }
+
+  // ==================== MEDIA / UPLOADS (D1) ====================
+  if (method === 'POST' && pathname === '/api/uploads') {
+    if (!env.DB) {
+      return jsonResponse({ success: false, error: 'Storage media D1 non configurato' }, 503, NO_CACHE_HEADERS);
+    }
+    try {
+      const contentType = String(request.headers.get('Content-Type') || '').toLowerCase();
+      let bytes: Uint8Array;
+      let mime = 'application/octet-stream';
+      if (contentType.includes('multipart/form-data')) {
+        const form = await request.formData();
+        const fileEntry = form.get('file');
+        if (!(fileEntry instanceof File)) {
+          return jsonResponse({ success: false, error: 'Campo "file" mancante' }, 400, NO_CACHE_HEADERS);
+        }
+        mime = String(fileEntry.type || '').toLowerCase();
+        bytes = new Uint8Array(await fileEntry.arrayBuffer());
+      } else {
+        mime = contentType.split(';')[0].trim() || mime;
+        bytes = new Uint8Array(await request.arrayBuffer());
+      }
+      if (!mime.startsWith('image/') || WORKER_FORBIDDEN_UPLOAD_MIME.some((rx) => rx.test(mime))) {
+        return jsonResponse({ success: false, error: `MIME type non consentito: ${mime}` }, 400, NO_CACHE_HEADERS);
+      }
+      if (bytes.byteLength <= 0 || bytes.byteLength > MAX_MEDIA_BYTES) {
+        return jsonResponse(
+          { success: false, error: `Dimensione file non valida (max ${MAX_MEDIA_BYTES} byte)` },
+          400,
+          NO_CACHE_HEADERS
+        );
+      }
+      const id = `med_${crypto.randomUUID().replace(/-/g, '')}`;
+      const ownerId = resolveUserIdFromHeaders(request.headers) || undefined;
+      const stored = await putMedia(env, { id, contentType: mime, bytes, ownerId });
+      if (!stored.ok) {
+        return jsonResponse({ success: false, error: stored.error || 'Errore salvataggio media' }, stored.error === 'DB' ? 503 : 500, NO_CACHE_HEADERS);
+      }
+      return jsonResponse({ success: true, id, url: `/api/media/${id}`, size: bytes.byteLength, contentType: mime }, 201, NO_CACHE_HEADERS);
+    } catch (err: any) {
+      return jsonResponse({ success: false, error: err?.message || 'Errore upload media' }, 500, NO_CACHE_HEADERS);
+    }
+  }
+
+  if (method === 'GET' && pathname.startsWith('/api/media/')) {
+    const id = decodeURIComponent(pathname.slice('/api/media/'.length));
+    if (!id || !/^[A-Za-z0-9_-]{3,128}$/.test(id)) {
+      return jsonResponse({ success: false, error: 'ID media non valido' }, 400, NO_CACHE_HEADERS);
+    }
+    const found = await getMedia(env, id);
+    if (!found) {
+      return jsonResponse({ success: false, error: 'Media non trovato' }, 404, NO_CACHE_HEADERS);
+    }
+    return new Response(found.bytes as unknown as BodyInit, {
+      status: 200,
+      headers: {
+        'Content-Type': found.contentType,
+        'Cache-Control': 'public, max-age=86400',
+        ...PUBLIC_CORS_HEADERS,
+      },
+    });
+  }
+
+  if (method === 'POST' && pathname === '/api/uploads/presign') {
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ success: false, error: 'Body JSON non valido' }, 400, NO_CACHE_HEADERS);
+    const mime = String(body.contentType || body.mimeType || '').toLowerCase();
+    if (!mime.startsWith('image/') || WORKER_FORBIDDEN_UPLOAD_MIME.some((rx) => rx.test(mime))) {
+      return jsonResponse({ success: false, error: 'MIME type non consentito per presign' }, 400, NO_CACHE_HEADERS);
+    }
+    const id = `med_${crypto.randomUUID().replace(/-/g, '')}`;
+    return jsonResponse(
+      {
+        success: true,
+        fileKey: id,
+        uploadUrl: '/api/uploads',
+        publicUrl: `/api/media/${id}`,
+        maxBytes: MAX_MEDIA_BYTES,
+      },
+      200,
+      NO_CACHE_HEADERS
+    );
+  }
+
+  // ==================== ADS SYSTEM (D1 + memory fallback) ====================
+  if (pathname.startsWith('/api/ads/') || pathname === '/api/feed/ads' || pathname === '/api/impressions/certify') {
+    await ensureWorkerAdsHydrated(env);
+
+    if (method === 'GET' && pathname === '/api/ads/counter') {
+      const key = String(url.searchParams.get('key') || 'global');
+      return jsonResponse({ success: true, key, counters: readAdCounters(key) }, 200, NO_CACHE_HEADERS);
+    }
+
+    if (method === 'GET' && pathname === '/api/ads/campaigns') {
+      const campaigns = [...workerAdCampaigns.values()];
+      return jsonResponse({ success: true, campaigns, count: campaigns.length }, 200, NO_CACHE_HEADERS);
+    }
+
+    if (method === 'POST' && pathname === '/api/ads/campaigns') {
+      const body = await parseJsonBody(request);
+      if (!body || !body.title || !body.budgetTotal || !body.costPerImpression) {
+        return jsonResponse(
+          { success: false, error: 'Campi obbligatori mancanti: title, budgetTotal, costPerImpression' },
+          400,
+          NO_CACHE_HEADERS
+        );
+      }
+      const now = Date.now();
+      const id = String(body.id || `cmp_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`);
+      const advertiserId = resolveUserIdFromHeaders(request.headers) || String(body.advertiserId || 'anonymous');
+      const campaign = {
+        ...body,
+        id,
+        advertiserId,
+        budgetRemaining: typeof body.budgetRemaining === 'number' ? body.budgetRemaining : Number(body.budgetTotal),
+        status: body.status || 'active',
+        creativeIds: Array.isArray(body.creativeIds) ? body.creativeIds : [],
+        stats: body.stats || { impressions: 0, certifiedImpressions: 0, spend: 0, rewards: 0 },
+        createdAt: now,
+        updatedAt: now,
+      };
+      workerAdCampaigns.set(id, campaign);
+      await saveAdsRow(env, 'campaign', id, campaign);
+      return jsonResponse({ success: true, campaign }, 201, NO_CACHE_HEADERS);
+    }
+
+    if (method === 'PATCH' && pathname.startsWith('/api/ads/campaigns/') && pathname.endsWith('/adjust')) {
+      const id = decodeURIComponent(pathname.slice('/api/ads/campaigns/'.length, -'/adjust'.length));
+      const existing = workerAdCampaigns.get(id);
+      if (!existing) return jsonResponse({ success: false, error: 'Campagna non trovata' }, 404, NO_CACHE_HEADERS);
+      const body = await parseJsonBody(request);
+      if (!body) return jsonResponse({ success: false, error: 'Body JSON non valido' }, 400, NO_CACHE_HEADERS);
+      const immutableFields = ['countryCode', 'durationDays', 'amountPi', 'pricing', 'budgetTotal', 'costPerImpression'];
+      const blocked = immutableFields.find(
+        (field) =>
+          Object.prototype.hasOwnProperty.call(body, field) ||
+          (field === 'countryCode' &&
+            body.targeting &&
+            typeof body.targeting === 'object' &&
+            Object.prototype.hasOwnProperty.call(body.targeting, 'countryCode') &&
+            body.targeting.countryCode !== existing.targeting?.countryCode)
+      );
+      if (blocked) {
+        return jsonResponse(
+          { success: false, code: 'immutable-field', error: `Il campo "${blocked}" non è modificabile.` },
+          400,
+          NO_CACHE_HEADERS
+        );
+      }
+      const now = Date.now();
+      if (existing.status === 'completed' || existing.status === 'cancelled' || (existing.endDate && now > existing.endDate)) {
+        return jsonResponse(
+          { success: false, code: 'outside-paid-window', error: 'Campagna fuori dalla finestra pagata.' },
+          409,
+          NO_CACHE_HEADERS
+        );
+      }
+      const updated = { ...existing, updatedAt: now };
+      if (typeof body.title === 'string' && body.title.trim()) updated.title = body.title.trim().slice(0, 140);
+      if (typeof body.description === 'string') updated.description = body.description.trim().slice(0, 1000);
+      if (body.targeting && typeof body.targeting === 'object') {
+        updated.targeting = { ...existing.targeting, ...body.targeting, countryCode: existing.targeting?.countryCode };
+      }
+      if (body.status === 'active' || body.status === 'paused') updated.status = body.status;
+      if (Array.isArray(body.creativeIds)) updated.creativeIds = body.creativeIds.filter((c: unknown) => typeof c === 'string');
+      workerAdCampaigns.set(id, updated);
+      await saveAdsRow(env, 'campaign', id, updated);
+      return jsonResponse({ success: true, campaign: updated }, 200, NO_CACHE_HEADERS);
+    }
+
+    if (method === 'POST' && pathname.startsWith('/api/ads/campaigns/') && pathname.endsWith('/toggle')) {
+      const id = decodeURIComponent(pathname.slice('/api/ads/campaigns/'.length, -'/toggle'.length));
+      const existing = workerAdCampaigns.get(id);
+      if (!existing) return jsonResponse({ success: false, error: 'Campagna non trovata' }, 404, NO_CACHE_HEADERS);
+      const body = await parseJsonBody(request);
+      if (!body || !['active', 'paused'].includes(String(body.status))) {
+        return jsonResponse({ success: false, error: 'Parametro "status" obbligatorio (active o paused)' }, 400, NO_CACHE_HEADERS);
+      }
+      const updated = { ...existing, status: body.status, updatedAt: Date.now() };
+      workerAdCampaigns.set(id, updated);
+      await saveAdsRow(env, 'campaign', id, updated);
+      return jsonResponse({ success: true, campaign: updated }, 200, NO_CACHE_HEADERS);
+    }
+
+    if (method === 'GET' && pathname.startsWith('/api/ads/campaigns/')) {
+      const id = decodeURIComponent(pathname.slice('/api/ads/campaigns/'.length));
+      const existing = workerAdCampaigns.get(id);
+      if (!existing) return jsonResponse({ success: false, error: 'Campagna non trovata' }, 404, NO_CACHE_HEADERS);
+      return jsonResponse({ success: true, campaign: existing }, 200, NO_CACHE_HEADERS);
+    }
+
+    if (method === 'GET' && pathname === '/api/ads/creatives') {
+      const campaignId = url.searchParams.get('campaignId');
+      const creatives = [...workerAdCreatives.values()].filter((c) => !campaignId || c.campaignId === campaignId);
+      return jsonResponse({ success: true, creatives, count: creatives.length }, 200, NO_CACHE_HEADERS);
+    }
+
+    if (method === 'POST' && pathname === '/api/ads/creatives') {
+      const body = await parseJsonBody(request);
+      if (!body || !body.campaignId) {
+        return jsonResponse({ success: false, error: 'campaignId obbligatorio' }, 400, NO_CACHE_HEADERS);
+      }
+      const now = Date.now();
+      const id = String(body.id || `crv_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`);
+      const creative = { ...body, id, status: body.status || 'pending', createdAt: now, updatedAt: now };
+      workerAdCreatives.set(id, creative);
+      await saveAdsRow(env, 'creative', id, creative);
+      return jsonResponse({ success: true, creative }, 201, NO_CACHE_HEADERS);
+    }
+
+    if (method === 'POST' && pathname.startsWith('/api/ads/creatives/') && pathname.endsWith('/review')) {
+      const id = decodeURIComponent(pathname.slice('/api/ads/creatives/'.length, -'/review'.length));
+      const existing = workerAdCreatives.get(id);
+      if (!existing) return jsonResponse({ success: false, error: 'Creatività non trovata' }, 404, NO_CACHE_HEADERS);
+      const body = await parseJsonBody(request);
+      if (!body || !['approved', 'rejected', 'pending'].includes(String(body.status))) {
+        return jsonResponse({ success: false, error: 'status non valido' }, 400, NO_CACHE_HEADERS);
+      }
+      const updated = {
+        ...existing,
+        status: body.status,
+        rejectionReason: body.rejectionReason || undefined,
+        updatedAt: Date.now(),
+      };
+      workerAdCreatives.set(id, updated);
+      await saveAdsRow(env, 'creative', id, updated);
+      return jsonResponse({ success: true, creative: updated }, 200, NO_CACHE_HEADERS);
+    }
+
+    if (method === 'GET' && pathname.startsWith('/api/ads/creatives/')) {
+      const id = decodeURIComponent(pathname.slice('/api/ads/creatives/'.length));
+      const existing = workerAdCreatives.get(id);
+      if (!existing) return jsonResponse({ success: false, error: 'Creatività non trovata' }, 404, NO_CACHE_HEADERS);
+      return jsonResponse({ success: true, creative: existing }, 200, NO_CACHE_HEADERS);
+    }
+
+    if (method === 'GET' && pathname === '/api/ads/stats') {
+      return jsonResponse(
+        {
+          success: true,
+          campaigns: workerAdCampaigns.size,
+          creatives: workerAdCreatives.size,
+          impressions: workerAdImpressions.size,
+          counters: readAdCounters('global'),
+        },
+        200,
+        NO_CACHE_HEADERS
+      );
+    }
+
+    if (method === 'GET' && pathname.startsWith('/api/ads/stats/')) {
+      const campaignId = decodeURIComponent(pathname.slice('/api/ads/stats/'.length));
+      const campaign = workerAdCampaigns.get(campaignId);
+      if (!campaign) return jsonResponse({ success: false, error: 'Campagna non trovata' }, 404, NO_CACHE_HEADERS);
+      const impressions = [...workerAdImpressions.values()].filter((i) => i.campaignId === campaignId);
+      return jsonResponse(
+        { success: true, campaignId, stats: campaign.stats, impressionsCount: impressions.length },
+        200,
+        NO_CACHE_HEADERS
+      );
+    }
+
+    if (method === 'GET' && pathname === '/api/ads/reconciliation') {
+      const totalSpend = [...workerAdCampaigns.values()].reduce((acc, c) => acc + Number(c?.stats?.spend || 0), 0);
+      const totalRewards = [...workerAdCampaigns.values()].reduce((acc, c) => acc + Number(c?.stats?.rewards || 0), 0);
+      return jsonResponse(
+        {
+          success: true,
+          campaigns: workerAdCampaigns.size,
+          totalSpend,
+          totalRewards,
+          counters: readAdCounters('global'),
+        },
+        200,
+        NO_CACHE_HEADERS
+      );
+    }
+
+    if (method === 'GET' && pathname.startsWith('/api/ads/history/')) {
+      const userId = decodeURIComponent(pathname.slice('/api/ads/history/'.length));
+      const history = [...workerAdImpressions.values()].filter((i) => i.userId === userId);
+      return jsonResponse({ success: true, userId, history, count: history.length }, 200, NO_CACHE_HEADERS);
+    }
+
+    if (method === 'POST' && pathname === '/api/ads/session/token') {
+      const secret = String(env.AD_SESSION_SECRET || '').trim();
+      if (secret.length < 16) {
+        return jsonResponse(
+          { success: false, error: 'AD_SESSION_SECRET non configurato (minimo 16 caratteri)' },
+          503,
+          NO_CACHE_HEADERS
+        );
+      }
+      const body = await parseJsonBody(request);
+      if (!body || !body.campaignId) {
+        return jsonResponse({ success: false, error: 'campaignId obbligatorio' }, 400, NO_CACHE_HEADERS);
+      }
+      const userId = String(body.userId || resolveUserIdFromHeaders(request.headers) || '').trim();
+      if (!userId) return jsonResponse({ success: false, error: 'userId obbligatorio' }, 400, NO_CACHE_HEADERS);
+      const ttlMs = Math.min(Math.max(Number(body.ttlMs || 300_000), 10_000), 3_600_000);
+      const now = Date.now();
+      const nonce = crypto.randomUUID();
+      const payload = { userId, campaignId: String(body.campaignId), nonce, issuedAt: now, expiresAt: now + ttlMs };
+      const token = await signAdSessionToken(payload, secret);
+      return jsonResponse({ success: true, token, ...payload }, 200, NO_CACHE_HEADERS);
+    }
+
+    if (method === 'POST' && pathname === '/api/ads/session/verify') {
+      const secret = String(env.AD_SESSION_SECRET || '').trim();
+      if (secret.length < 16) {
+        return jsonResponse(
+          { success: false, error: 'AD_SESSION_SECRET non configurato (minimo 16 caratteri)' },
+          503,
+          NO_CACHE_HEADERS
+        );
+      }
+      const body = await parseJsonBody(request);
+      const token = String(body?.token || request.headers.get('X-Ad-Session') || '');
+      const result = await verifyAdSessionToken(token, secret);
+      if (!result.valid) {
+        return jsonResponse({ success: false, valid: false, error: result.error }, 401, NO_CACHE_HEADERS);
+      }
+      return jsonResponse({ success: true, valid: true, session: result.payload }, 200, NO_CACHE_HEADERS);
+    }
+
+    if (method === 'GET' && pathname === '/api/feed/ads') {
+      const now = Date.now();
+      const ads = [...workerAdCampaigns.values()].filter(
+        (c) =>
+          c.status === 'active' &&
+          (!c.startDate || c.startDate <= now) &&
+          (!c.endDate || c.endDate >= now) &&
+          Number(c.budgetRemaining || 0) > 0
+      );
+      return jsonResponse({ success: true, ads, count: ads.length }, 200, NO_CACHE_HEADERS);
+    }
+
+    if (method === 'POST' && pathname === '/api/impressions/certify') {
+      const secret = String(env.AD_SESSION_SECRET || '').trim();
+      if (secret.length < 16) {
+        return jsonResponse(
+          { success: false, error: 'AD_SESSION_SECRET non configurato (minimo 16 caratteri)' },
+          503,
+          NO_CACHE_HEADERS
+        );
+      }
+      const body = await parseJsonBody(request);
+      if (!body || !body.sessionToken || !body.campaignId) {
+        return jsonResponse({ success: false, error: 'sessionToken e campaignId obbligatori' }, 400, NO_CACHE_HEADERS);
+      }
+      const verified = await verifyAdSessionToken(String(body.sessionToken), secret);
+      if (!verified.valid || verified.payload?.campaignId !== String(body.campaignId)) {
+        return jsonResponse({ success: false, error: verified.error || 'Sessione non valida' }, 401, NO_CACHE_HEADERS);
+      }
+      const id = String(body.idempotencyKey || `imp_${verified.payload.nonce}`);
+      if (workerAdImpressions.has(id)) {
+        return jsonResponse(
+          { success: true, duplicate: true, impression: workerAdImpressions.get(id) },
+          200,
+          NO_CACHE_HEADERS
+        );
+      }
+      const campaign = workerAdCampaigns.get(String(body.campaignId));
+      const impression = {
+        id,
+        campaignId: String(body.campaignId),
+        creativeId: String(body.creativeId || ''),
+        userId: verified.payload.userId,
+        nonce: verified.payload.nonce,
+        status: 'certified',
+        createdAt: Date.now(),
+      };
+      workerAdImpressions.set(id, impression);
+      await saveAdsRow(env, 'impression', id, impression);
+      if (campaign) {
+        const cpi = Number(campaign.costPerImpression || 0);
+        const updatedCampaign = {
+          ...campaign,
+          budgetRemaining: Math.max(0, Number(campaign.budgetRemaining || 0) - cpi),
+          stats: {
+            ...(campaign.stats || { impressions: 0, certifiedImpressions: 0, spend: 0, rewards: 0 }),
+            impressions: Number(campaign.stats?.impressions || 0) + 1,
+            certifiedImpressions: Number(campaign.stats?.certifiedImpressions || 0) + 1,
+            spend: Number(campaign.stats?.spend || 0) + cpi,
+          },
+          updatedAt: Date.now(),
+        };
+        workerAdCampaigns.set(campaign.id, updatedCampaign);
+        await saveAdsRow(env, 'campaign', campaign.id, updatedCampaign);
+      }
+      const counters = await incrementAdCounters(env, 'global', { impressions: 1, certified: 1 });
+      return jsonResponse({ success: true, duplicate: false, impression, counters }, 200, NO_CACHE_HEADERS);
+    }
+
+    if (method === 'DELETE' && pathname.startsWith('/api/ads/campaigns/')) {
+      const id = decodeURIComponent(pathname.slice('/api/ads/campaigns/'.length));
+      workerAdCampaigns.delete(id);
+      await deleteAdsRow(env, 'campaign', id);
+      return jsonResponse({ success: true, id }, 200, NO_CACHE_HEADERS);
+    }
+  }
+
+  if (isApiPath(pathname)) {
+    return jsonResponse({ error: 'Not found' }, 404, NO_CACHE_HEADERS);
   }
 
   return jsonResponse({ error: 'Not Found' }, 404);

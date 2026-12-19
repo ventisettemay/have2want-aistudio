@@ -16,9 +16,11 @@ import { GlobalMarketplaceView } from './GlobalMarketplaceView';
 import LiveWeatherModal from './LiveWeatherModal';
 import StreetView360Modal from './StreetView360Modal';
 import ActionFlowHubModal from './ActionFlowHubModal';
+import TrackTrickPage from './TrackTrickPage';
+import OrbitalSatellitesHub from './OrbitalSatellitesHub';
 import WorldEmergencyModal from './WorldEmergencyModal';
 import MerchantDetailModal from './MerchantDetailModal';
-import StrettaDiMano from './StrettaDiMano';
+import PuntoIncontro from './PuntoIncontro';
 import {
   PubblicitaPage,
   DefiancePage,
@@ -500,7 +502,7 @@ export default function MapView3DContainer({
         setChatInitialTab(target.subTab === 'VIDEO' ? 'VIDEO' : 'CHAT');
       } else if (target.horizontalIndex === 6 && target.subTab) {
         setMarketplaceInitialSection(target.subTab);
-      } else if (target.horizontalIndex === 10 && target.subTab) {
+      } else if (target.horizontalIndex === 11 && target.subTab) {
         setProfileInitialTab(target.subTab);
       }
       if (target.satelliteChannel !== undefined) {
@@ -1400,6 +1402,23 @@ export default function MapView3DContainer({
                 }}
                 onBackToGlobe={() => setVertical(0)}
               />
+              <OrbitalSatellitesHub
+                onLaunchSatellite={(satId) => {
+                  navigateByInvertedTRoute(satId);
+                  const resolved = resolveSatelliteToInvertedT(satId);
+                  const label =
+                    typeof resolved.verticalLevel === 'number' &&
+                    resolved.horizontalIndex === HOME_HORIZONTAL_INDEX
+                      ? getVerticalLevelDef(resolved.verticalLevel).label
+                      : getHorizontalPage(resolved.horizontalIndex).label;
+                  toast.success(`🛰️ Canale aperto: ${label}`);
+                }}
+                onFocusSatelliteOnGlobe={(satId) => {
+                  setFocusedSatelliteId(satId);
+                  setFocusSatelliteTrigger((prev) => prev + 1);
+                  setVertical(0);
+                }}
+              />
             </div>
           )}
         </div>
@@ -1557,12 +1576,29 @@ export default function MapView3DContainer({
         )}
 
         {/* ================================================================
-            PAGINA 7: MARKET ESTERNI
+            PAGINA 7: TRACK & TRICK — radar antifrode autonomo, tra Market interno e Market esterni
            ================================================================ */}
         {visitedPages.has(7) && (
           <div
+            id="inverted-t-page-tracktrick"
+            className={horizontalIndex === 7 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-[#0a0800]' : 'hidden'}
+          >
+            <TrackTrickPage
+              embedded={true}
+              isOpen={true}
+              onOpenLocalMarket={() => setHorizontal(6)}
+              onOpenExternalMarket={() => setHorizontal(8)}
+            />
+          </div>
+        )}
+
+        {/* ================================================================
+            PAGINA 8: MARKET ESTERNI
+           ================================================================ */}
+        {visitedPages.has(8) && (
+          <div
             id="inverted-t-page-market-esterni"
-            className={horizontalIndex === 7 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 8 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
           >
             <MarketEsterniPage
               externalSearchQuery={externalSearchQuery}
@@ -1574,12 +1610,12 @@ export default function MapView3DContainer({
         )}
 
         {/* ================================================================
-            PAGINA 8: KM0
+            PAGINA 9: KM0
            ================================================================ */}
-        {visitedPages.has(8) && (
+        {visitedPages.has(9) && (
           <div
             id="inverted-t-page-km0"
-            className={horizontalIndex === 8 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 9 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
           >
             <VetrinaKmZero
               isOpen={true}
@@ -1599,28 +1635,29 @@ export default function MapView3DContainer({
         )}
 
         {/* ================================================================
-            PAGINA 9: ACTIONFLOW
+            PAGINA 10: ACTIONFLOW
            ================================================================ */}
-        {visitedPages.has(9) && (
+        {visitedPages.has(10) && (
           <div
             id="inverted-t-page-actionflow"
-            className={horizontalIndex === 9 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 10 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
           >
             <ActionFlowHubModal
               isOpen={true}
               embedded={true}
               onClose={() => setHorizontal(HOME_HORIZONTAL_INDEX)}
+              onOpenTrackTrickPage={() => setHorizontal(7)}
             />
           </div>
         )}
 
         {/* ================================================================
-            PAGINA 10: PROFILO
+            PAGINA 11: PROFILO
            ================================================================ */}
-        {visitedPages.has(10) && (
+        {visitedPages.has(11) && (
           <div
             id="inverted-t-page-profilo"
-            className={horizontalIndex === 10 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 11 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
           >
             <ProfileWalletModal
               isOpen={true}
@@ -1647,10 +1684,31 @@ export default function MapView3DContainer({
               isDiscreetMode={isDiscreetMode}
               proximityLabel={proximityLabel}
               initialTab={profileInitialTab}
+              onOpenTrackTrickPage={() => setHorizontal(7)}
             />
           </div>
         )}
       </div>
+
+      {/* ACCESSO DIRETTO DA HOME / GLOBO 3D ALLA PAGINA TRACK & TRICK */}
+      {horizontalIndex === HOME_HORIZONTAL_INDEX && verticalLevel === 0 && (
+        <button
+          type="button"
+          id="btn-home-tracktrick"
+          onClick={() => setHorizontal(7)}
+          title="Apri Track & Trick — radar antifrode e svelamento costi nascosti"
+          className="absolute bottom-24 right-3 z-30 flex items-center gap-2 px-3 py-2 rounded-2xl bg-black/80 backdrop-blur-md border border-amber-500/40 hover:border-amber-400 shadow-lg shadow-amber-500/10 cursor-pointer group"
+        >
+          <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0 text-amber-400" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2" opacity="0.6" />
+            <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="2" />
+            <path d="M12 12l6-5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+          </svg>
+          <span className="text-[11px] font-black tracking-wide text-white group-hover:text-amber-300 whitespace-nowrap">
+            Track <span className="text-amber-400">&amp;</span> Trick
+          </span>
+        </button>
+      )}
 
       {/* OVERLAY DI NAVIGAZIONE SPAZIALE ⊥ (Torta continua + Ruota verticale da HOME) */}
       <InvertedTNavigatorOverlay
@@ -1671,11 +1729,11 @@ export default function MapView3DContainer({
             >
               ✕
             </button>
-            <StrettaDiMano
+            <PuntoIncontro
               listing={handshakeListing}
-              currentProfile={currentProfile || { id: 'pioneer_001', trust_rating: null }}
+              currentProfile={currentProfile || { id: 'pioneer_001', trust_rating: 0 }}
               onVerificationSuccess={() => {
-                toast.success('Stretta di mano registrata con successo!');
+                toast.success('Punto d\'incontro registrato con successo!');
                 setHandshakeListing(null);
               }}
               onClose={() => setHandshakeListing(null)}

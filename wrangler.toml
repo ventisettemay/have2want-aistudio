@@ -15,10 +15,14 @@ ALLOWED_ORIGINS = ""
 #   npx wrangler secret put FIREBASE_SERVICE_ACCOUNT_JSON
 #   npx wrangler secret put PI_WALLET_SEED
 #   npx wrangler secret put PI_WALLET_PUBLIC_KEY
+#   npx wrangler secret put PRICE_LOCK_HMAC_SECRET
+#   npx wrangler secret put AD_SESSION_SECRET
 #
-# Opzionale (tier gratuito D1 per idempotenza atomica edge senza Firebase Admin):
+# Opzionale (tier gratuito D1 per idempotenza atomica edge, price_locks, ads e media):
+# Migrazione schema: npx wrangler d1 execute urbano3d-idempotency --file=server/migrations/0001_price_locks.sql
 # [[d1_databases]]
 # binding = "DB"
 # database_name = "urbano3d-idempotency"
 # database_id = "<YOUR_D1_DATABASE_ID>"
+
 

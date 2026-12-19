@@ -43,7 +43,28 @@ import {
 import {
   getCampaign as adGetCampaign,
   listAllCampaigns as adListAllCampaigns,
+  saveCampaign as adSaveCampaign,
 } from './server/adStore';
+import {
+  buildIntegrationsStatus,
+  isApiPath,
+} from './server/integrationsStatus';
+import {
+  BASE_PRICE_USD,
+  DURATION_FACTORS,
+  LAUNCH_COEFFICIENT,
+  PRICE_LOCK_SCHEMA,
+  SUPPORTED_DURATIONS,
+  listCountries,
+} from './server/pricing/core';
+import {
+  PriceLockError,
+  consumePriceLock,
+  createPriceLock,
+  getPriceLock,
+} from './server/pricing/priceLock';
+import { FilePriceLockStore } from './server/pricing/priceLockNode';
+import { getCurrencyCatalog } from './server/pricing/currencyCatalog';
 import {
   createCampaign as adCreateCampaign,
   addCreative as adAddCreative,
@@ -190,6 +211,28 @@ function getServerEnv(): FirebaseTokenEnv & PiA2uEnv & WalletSyncEnv {
     FIREBASE_DATABASE_ID: process.env.FIREBASE_DATABASE_ID,
     FIREBASE_WEB_API_KEY: process.env.FIREBASE_WEB_API_KEY,
   };
+}
+
+const priceLockStore = new FilePriceLockStore();
+
+function getPriceLockSecret(): string {
+  return (process.env.PRICE_LOCK_HMAC_SECRET || '').trim();
+}
+
+function sendPriceLockError(res: express.Response, err: unknown) {
+  if (err instanceof PriceLockError) {
+    return res.status(err.status).json({
+      success: false,
+      code: err.code,
+      error: err.message,
+      ...(err.details ? { details: err.details } : {}),
+    });
+  }
+  return res.status(502).json({
+    success: false,
+    code: 'pricing-error',
+    error: (err as Error)?.message || 'Errore servizio prezzi',
+  });
 }
 
 function getConfiguredPiApiKey(): string {
@@ -515,6 +558,82 @@ async function startServer() {
       idempotencyScope: resolveIdempotencyScope(env),
       a2uHorizonSigningConfigured: a2uReadiness.ready,
     });
+  });
+
+  // Stato integrazioni esterne (solo booleani, nessun segreto esposto)
+  app.get('/api/integrations/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    return res.status(200).json(buildIntegrationsStatus(process.env));
+  });
+
+  // Prezzi internazionali e blocco prezzo HMAC (PRICE_LOCKED)
+  app.get('/api/pricing/countries', (_req, res) => {
+    const countries = listCountries().map((c) => ({
+      alpha2: c.alpha2,
+      alpha3: c.alpha3,
+      nameIt: c.nameIt,
+      nameEn: c.nameEn,
+      isSovereign: c.isSovereign,
+      currency: c.currency
+        ? { code: c.currency.code, type: c.currency.type, symbol: c.currency.symbol }
+        : null,
+      I: c.I,
+      I_source: c.I_source,
+    }));
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.status(200).json({
+      success: true,
+      schema: PRICE_LOCK_SCHEMA,
+      count: countries.length,
+      B: BASE_PRICE_USD,
+      B_currency: 'USD',
+      launchCoefficient: LAUNCH_COEFFICIENT,
+      formula: 'Math.ceil((B * I * 0.5 * fattoreDurata / P) * 100) / 100',
+      durations: SUPPORTED_DURATIONS.map((days) => ({ days, factor: DURATION_FACTORS[days] })),
+      countries,
+    });
+  });
+
+  app.get('/api/pricing/currencies', async (_req, res) => {
+    try {
+      const catalog = await getCurrencyCatalog();
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.status(200).json({ success: true, ...catalog });
+    } catch (err: any) {
+      return res.status(503).json({
+        success: false,
+        error: err?.message || 'Catalogo valute temporaneamente non disponibile',
+      });
+    }
+  });
+
+  app.post('/api/pricing/lock', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    try {
+      const lock = await createPriceLock(
+        {
+          countryCode: req.body?.countryCode,
+          durationDays: req.body?.durationDays,
+        },
+        { store: priceLockStore, secret: getPriceLockSecret() }
+      );
+      return res.status(201).json({ success: true, lock });
+    } catch (err) {
+      return sendPriceLockError(res, err);
+    }
+  });
+
+  app.get('/api/pricing/lock/:id', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    try {
+      const lock = await getPriceLock(req.params.id, {
+        store: priceLockStore,
+        secret: getPriceLockSecret(),
+      });
+      return res.status(200).json({ success: true, lock });
+    } catch (err) {
+      return sendPriceLockError(res, err);
+    }
   });
 
   // Bridge Pi Network -> Firebase Auth Custom Token (/api/auth/firebase-token)
@@ -1202,6 +1321,39 @@ async function startServer() {
       const paymentUid = data?.payment?.uid ?? data?.uid ?? '';
       const paymentWalletAddress = data?.payment?.to_address ?? data?.to_address ?? '';
       const paymentMetadata = data?.payment?.metadata ?? data?.metadata ?? {};
+      const priceLockId = String(paymentMetadata?.priceLockId || req.body?.priceLockId || '').trim();
+      let consumedPriceLock: any = null;
+
+      if (priceLockId) {
+        try {
+          const consumed = await consumePriceLock(priceLockId, paymentAmount, paymentId, {
+            store: priceLockStore,
+            secret: getPriceLockSecret(),
+          });
+          consumedPriceLock = {
+            id: consumed.record.id,
+            amountPi: consumed.amountPi,
+            countryCode: consumed.countryCode,
+            durationDays: consumed.durationDays,
+            consumedAt: consumed.record.consumedAt,
+          };
+        } catch (lockErr) {
+          console.warn(`[AUDIT] /api/pi/approve PRICE_LOCKED rejected, cancelling payment`, {
+            paymentId,
+            priceLockId,
+            error: (lockErr as Error)?.message,
+          });
+          await fetch(`${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}/cancel`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Key ${apiKey}`,
+              'Content-Type': 'application/json',
+            },
+            redirect: 'error',
+          }).catch(() => {});
+          return sendPriceLockError(res, lockErr);
+        }
+      }
 
       await recordPiPayment({
         paymentId,
@@ -1209,7 +1361,9 @@ async function startServer() {
         status: 'approved',
         uid: paymentUid,
         walletAddress: paymentWalletAddress,
-        metadata: paymentMetadata,
+        metadata: consumedPriceLock
+          ? { ...paymentMetadata, priceLock: consumedPriceLock }
+          : paymentMetadata,
       }, env).catch(() => {});
 
       return res.status(200).json({
@@ -1217,6 +1371,7 @@ async function startServer() {
         paymentId,
         mode: 'live_pi_api',
         payment: data,
+        ...(consumedPriceLock ? { priceLock: consumedPriceLock } : {}),
         timestamp: new Date().toISOString(),
       });
     } catch (err: any) {
@@ -2629,6 +2784,81 @@ async function startServer() {
     }
   );
 
+  // Modifica campi non economici di una campagna entro la finestra pagata
+  app.patch(
+    '/api/ads/campaigns/:id/adjust',
+    adsAuthMiddleware,
+    adsRateLimitMiddleware,
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
+    async (req, res) => {
+      try {
+        const { id } = req.params;
+        const auth = (req as any).adAuth;
+        const existingCampaign = adGetCampaign(id);
+        if (!existingCampaign) {
+          return res.status(404).json({ success: false, error: 'Campagna non trovata' });
+        }
+        if (auth.role !== 'platform' && existingCampaign.advertiserId !== auth.userId) {
+          return res.status(403).json({ success: false, error: 'Accesso negato a questa campagna' });
+        }
+        const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, any>;
+        const immutableFields = ['countryCode', 'durationDays', 'amountPi', 'pricing', 'budgetTotal', 'costPerImpression'];
+        const blockedField = immutableFields.find(
+          (field) =>
+            Object.prototype.hasOwnProperty.call(body, field) ||
+            (field === 'countryCode' &&
+              body.targeting &&
+              typeof body.targeting === 'object' &&
+              Object.prototype.hasOwnProperty.call(body.targeting, 'countryCode') &&
+              body.targeting.countryCode !== existingCampaign.targeting?.countryCode)
+        );
+        if (blockedField) {
+          return res.status(400).json({
+            success: false,
+            code: 'immutable-field',
+            error: `Il campo "${blockedField}" non è modificabile dopo la creazione/pagamento della campagna.`,
+          });
+        }
+        const now = Date.now();
+        if (
+          existingCampaign.status === 'completed' ||
+          existingCampaign.status === 'cancelled' ||
+          (existingCampaign.endDate && now > existingCampaign.endDate)
+        ) {
+          return res.status(409).json({
+            success: false,
+            code: 'outside-paid-window',
+            error: 'La campagna è fuori dalla finestra temporale pagata e non può essere modificata.',
+          });
+        }
+        const updated = { ...existingCampaign, updatedAt: now };
+        if (typeof body.title === 'string' && body.title.trim()) {
+          updated.title = body.title.trim().slice(0, 140);
+        }
+        if (typeof body.description === 'string') {
+          updated.description = body.description.trim().slice(0, 1000);
+        }
+        if (body.targeting && typeof body.targeting === 'object') {
+          updated.targeting = {
+            ...existingCampaign.targeting,
+            ...body.targeting,
+            countryCode: existingCampaign.targeting?.countryCode,
+          };
+        }
+        if (body.status === 'active' || body.status === 'paused') {
+          updated.status = body.status;
+        }
+        if (Array.isArray(body.creativeIds)) {
+          updated.creativeIds = body.creativeIds.filter((cid: unknown) => typeof cid === 'string');
+        }
+        adSaveCampaign(updated);
+        return res.status(200).json({ success: true, campaign: updated });
+      } catch (err: any) {
+        return res.status(500).json({ success: false, error: err?.message || 'Errore aggiornamento campagna' });
+      }
+    }
+  );
+
   app.get('/api/feed/ads', async (req, res) => {
     try {
       const userId = (req.query.userId as string) || undefined;
@@ -3978,6 +4208,11 @@ async function startServer() {
     }
   });
 
+  // Catch-all JSON 404 per rotte /api/* inesistenti (impedisce fallback HTML SPA)
+  app.use('/api', (_req, res) => {
+    return res.status(404).json({ error: 'Not found' });
+  });
+
   // 4. Integrazione Vite (dev) o Dist (produzione)
   const isRunningCompiledServer = Boolean(process.argv[1] && process.argv[1].endsWith('server.cjs'));
   const hasBuiltDist = fs.existsSync(path.join(distDir, 'index.html'));
@@ -4008,6 +4243,9 @@ async function startServer() {
       const cleanPath = req.path.replace(/\/$/, '');
       if (cleanPath === '/validation-key.txt' || req.url.includes('validation-key.txt')) {
         return sendValidationKey(req, res);
+      }
+      if (isApiPath(cleanPath)) {
+        return res.status(404).json({ error: 'Not found' });
       }
       res.sendFile(path.join(distDir, 'index.html'));
     });

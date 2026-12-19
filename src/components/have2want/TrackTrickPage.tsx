@@ -212,69 +212,112 @@ export default function TrackTrickPage({
     <div
       className={
         embedded
-          ? 'w-full h-full pt-16 bg-zinc-950 text-white flex flex-col overflow-y-auto'
+          ? 'w-full h-full bg-[#0a0800] text-white flex flex-col overflow-y-auto'
           : 'fixed inset-0 z-50 pt-16 bg-zinc-950/95 backdrop-blur-md text-white flex flex-col overflow-y-auto'
       }
     >
-      <div className="max-w-3xl w-full mx-auto px-4 pb-10 space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <svg
-              viewBox="0 0 24 24"
-              className="w-6 h-6 shrink-0 text-[#00ff66]"
-              fill="none"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2" opacity="0.65" />
-              <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="2" />
-              <path d="M12 12l6-5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-            </svg>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base sm:text-lg font-black tracking-wider text-white">
-                  Track<span className="text-[#00ff66]">Trick</span>
-                </h1>
-                <span className="text-[10px] font-mono font-bold text-[#00ff66]">
-                  RADAR ANTIFRODE
-                </span>
-              </div>
-              <p className="text-[11px] font-mono tracking-widest text-zinc-400">
-                TRACK. TRICK. ACT. · Trasparenza e svelamento costi nascosti
+      {embedded && (
+        <div
+          data-page="tracktrick"
+          className="pt-16 px-4 pb-4 border-b border-amber-500/25 bg-gradient-to-b from-amber-950/45 via-[#0a0800] to-[#0a0800]"
+        >
+          <div className="max-w-3xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="space-y-1">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-amber-300">
+                Pagina 7 · Radar antifrode
+              </span>
+              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+                Track &amp; Trick
+              </h1>
+              <p className="text-xs text-zinc-400">
+                Tra Market interno e Market esterni · track, trick, act
               </p>
             </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {onOpenLocalMarket && (
+                <button
+                  type="button"
+                  onClick={onOpenLocalMarket}
+                  className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-amber-500/30 hover:border-[#fbbf24] text-[11px] font-bold text-amber-200 cursor-pointer"
+                >
+                  ← Market interno
+                </button>
+              )}
+              {onOpenExternalMarket && (
+                <button
+                  type="button"
+                  onClick={onOpenExternalMarket}
+                  className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-amber-500/30 hover:border-[#fbbf24] text-[11px] font-bold text-amber-200 cursor-pointer"
+                >
+                  Market esterni →
+                </button>
+              )}
+            </div>
           </div>
-
-          {!embedded && onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Chiudi TrackTrick AI"
-              className="p-2 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
         </div>
+      )}
+
+      <div className="max-w-3xl w-full mx-auto px-4 pt-4 pb-10 space-y-4">
+        {!embedded && (
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <svg
+                viewBox="0 0 24 24"
+                className="w-6 h-6 shrink-0 text-[#fbbf24]"
+                fill="none"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2" opacity="0.65" />
+                <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="2" />
+                <path d="M12 12l6-5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+              </svg>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-base sm:text-lg font-black tracking-wider text-white">
+                    Track<span className="text-[#fbbf24]">Trick</span>
+                  </h1>
+                  <span className="text-[10px] font-mono font-bold text-[#fbbf24]">
+                    RADAR ANTIFRODE
+                  </span>
+                </div>
+                <p className="text-[11px] font-mono tracking-widest text-zinc-400">
+                  TRACK. TRICK. ACT. · Trasparenza e svelamento costi nascosti
+                </p>
+              </div>
+            </div>
+
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Chiudi TrackTrick AI"
+                className="p-2 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        )}
 
         <DisappearingAdBanner placement="tracktrick" />
 
         {/* Input ricerca / entità o documento */}
         <form onSubmit={handleAnalyze} className="flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#00ff66] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[#fbbf24] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={queryText}
               onChange={(e) => setQueryText(e.target.value)}
               placeholder="Inserisci prodotto, contratto, bolletta, marchio o tariffa da verificare..."
-              className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-black border border-zinc-800 text-xs sm:text-sm text-white placeholder-zinc-500 focus:border-[#00ff66] focus:outline-none"
+              className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-black border border-zinc-800 text-xs sm:text-sm text-white placeholder-zinc-500 focus:border-[#fbbf24] focus:outline-none"
               required
             />
           </div>
           <button
             type="submit"
             disabled={isAnalyzing || !queryText.trim()}
-            className="px-5 py-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0 shadow-lg shadow-[#00ff66]/20"
+            className="px-5 py-2.5 rounded-xl bg-[#fbbf24] hover:bg-[#00e65c] text-black text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0 shadow-lg shadow-[#fbbf24]/20"
           >
             {isAnalyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
             <span>{isAnalyzing ? 'Scansione in corso...' : 'Scansiona Trucco'}</span>
@@ -289,18 +332,18 @@ export default function TrackTrickPage({
               if (onOpenLocalMarket) onOpenLocalMarket();
               else if (onClose) onClose();
             }}
-            className="p-3 rounded-2xl bg-gradient-to-r from-emerald-950/60 to-zinc-900 border border-emerald-500/30 hover:border-[#00ff66] flex items-center justify-between text-left group transition-all cursor-pointer"
+            className="p-3 rounded-2xl bg-gradient-to-r from-emerald-950/60 to-zinc-900 border border-emerald-500/30 hover:border-[#fbbf24] flex items-center justify-between text-left group transition-all cursor-pointer"
           >
             <div className="space-y-0.5">
-              <span className="text-[10px] font-mono text-[#00ff66] uppercase font-bold block">
+              <span className="text-[10px] font-mono text-[#fbbf24] uppercase font-bold block">
                 Circuito Interno Pi Network
               </span>
-              <span className="text-xs font-black text-white group-hover:text-[#00ff66] transition-colors">
+              <span className="text-xs font-black text-white group-hover:text-[#fbbf24] transition-colors">
                 Negozi Locali &amp; Annunci P2P (π)
               </span>
               <p className="text-[10px] text-zinc-400">Prezzi trasparenti in Pi Coin sul Globo e Km0</p>
             </div>
-            <span className="text-xs font-bold text-[#00ff66] group-hover:translate-x-1 transition-transform">
+            <span className="text-xs font-bold text-[#fbbf24] group-hover:translate-x-1 transition-transform">
               →
             </span>
           </button>
@@ -346,7 +389,7 @@ export default function TrackTrickPage({
                       ? 'text-red-400'
                       : analysis.riskScore >= 40
                       ? 'text-amber-300'
-                      : 'text-[#00ff66]'
+                      : 'text-[#fbbf24]'
                   }`}
                 >
                   Indice Rischio {analysis.riskScore}%
@@ -360,7 +403,7 @@ export default function TrackTrickPage({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* TrueCost */}
               <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-1.5">
-                <div className="flex items-center gap-1.5 text-xs font-black text-[#00ff66]">
+                <div className="flex items-center gap-1.5 text-xs font-black text-[#fbbf24]">
                   <Coins className="w-3.5 h-3.5" />
                   <span>TrueCost (Costo Reale Stimato)</span>
                 </div>
@@ -445,7 +488,7 @@ export default function TrackTrickPage({
 
             {realPlatformEvidence && (
               <div className="p-3.5 rounded-2xl bg-black border border-zinc-800 space-y-2 text-xs">
-                <div className="font-black text-[#00ff66]">
+                <div className="font-black text-[#fbbf24]">
                   Riscontri Reali Piattaforma HAVE2WANT (Comparatore &amp; Recensioni Verificate)
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
@@ -457,7 +500,7 @@ export default function TrackTrickPage({
                   </div>
                   <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900">
                     <div className="text-zinc-500">Minimo totale rilevato</div>
-                    <div className="font-mono font-bold text-[#00ff66]">
+                    <div className="font-mono font-bold text-[#fbbf24]">
                       {realPlatformEvidence.lowestTotalPi !== null
                         ? `${realPlatformEvidence.lowestTotalPi.toFixed(2)} π`
                         : 'Non rilevato'}
@@ -485,7 +528,7 @@ export default function TrackTrickPage({
                         <span className="truncate">
                           {m.title} · <span className="text-zinc-500">{m.channelLabel} · {m.sourceName}</span>
                         </span>
-                        <span className="font-mono text-[#00ff66] shrink-0">
+                        <span className="font-mono text-[#fbbf24] shrink-0">
                           {m.totalPi !== null ? `${m.totalPi.toFixed(2)} π` : 'N/D'}
                         </span>
                       </div>
@@ -501,7 +544,7 @@ export default function TrackTrickPage({
         {savedReports.length > 0 && (
           <div className="space-y-2 pt-2">
             <div className="flex items-center gap-1.5 text-[11px] font-bold text-zinc-400">
-              <Clock className="w-3.5 h-3.5 text-[#00ff66]" />
+              <Clock className="w-3.5 h-3.5 text-[#fbbf24]" />
               <span>Verifiche salvate ({savedReports.length})</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
