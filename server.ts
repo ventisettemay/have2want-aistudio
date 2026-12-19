@@ -234,17 +234,8 @@ function extractBearerToken(req: express.Request): string {
 }
 
 function getAppletWebApiKey(): string {
-  try {
-    const cfgPath = path.join(process.cwd(), 'firebase-applet-config.json');
-    if (fs.existsSync(cfgPath)) {
-      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
-      if (typeof parsed?.apiKey === 'string' && parsed.apiKey.trim()) {
-        return parsed.apiKey.trim();
-      }
-    }
-  } catch {
-    // ignore config read fallback
-  }
+  const fromEnv = (process.env.FIREBASE_WEB_API_KEY || process.env.VITE_FIREBASE_API_KEY || '').trim();
+  if (fromEnv) return fromEnv;
   return '';
 }
 

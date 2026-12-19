@@ -15,7 +15,12 @@ import {
   getDocFromServer,
   type Firestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import firebaseConfigJson from '../../firebase-applet-config.json';
+
+const firebaseConfig = {
+  ...firebaseConfigJson,
+  apiKey: String(import.meta.env.VITE_FIREBASE_API_KEY || '').trim(),
+};
 
 export enum OperationType {
   CREATE = 'create',
