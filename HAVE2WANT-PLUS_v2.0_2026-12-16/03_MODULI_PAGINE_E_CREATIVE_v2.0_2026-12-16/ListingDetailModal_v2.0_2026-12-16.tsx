@@ -15,7 +15,8 @@ import {
   Tag, 
   UserCheck, 
   AlertCircle,
-  Flag
+  Flag,
+  Radar
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { computeSellerReputation } from '@/lib/verifiedReviewsService';
@@ -56,6 +57,8 @@ interface ListingDetailModalProps {
   onProposeBarter: (listing: ListingDetailItem) => void;
   onContactSeller: (listing: ListingDetailItem) => void;
   onReport?: (listing: ListingDetailItem) => void;
+  onLocateOnMap?: (listing: ListingDetailItem) => void;
+  onVerifyPrice?: (listing: ListingDetailItem) => void;
 }
 
 export const ListingDetailModal: React.FC<ListingDetailModalProps> = ({
@@ -65,6 +68,8 @@ export const ListingDetailModal: React.FC<ListingDetailModalProps> = ({
   onProposeBarter,
   onContactSeller,
   onReport,
+  onLocateOnMap,
+  onVerifyPrice,
 }) => {
   const [selectedImageIndex, setSelectedImageIndex] = useState<number>(0);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -198,10 +203,25 @@ export const ListingDetailModal: React.FC<ListingDetailModalProps> = ({
                 <Tag className="w-3.5 h-3.5 text-[#00ff66]" />
                 <span className="uppercase font-bold tracking-wider">{listing.category || 'Generale'}</span>
                 <span>•</span>
-                <span className="flex items-center gap-1">
-                  <MapPin className="w-3 h-3 text-zinc-400" />
-                  {listing.city || 'Territorio Locale'} {listing.region ? `(${listing.region})` : ''}
-                </span>
+                {onLocateOnMap ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onLocateOnMap(listing);
+                    }}
+                    className="flex items-center gap-1 text-emerald-300 hover:text-[#00ff66] underline-offset-2 hover:underline cursor-pointer bg-transparent border-0 p-0"
+                    title="Centra questo annuncio sulla Mappa 3D"
+                  >
+                    <MapPin className="w-3 h-3 shrink-0" />
+                    <span>{listing.city || 'Territorio Locale'} {listing.region ? `(${listing.region})` : ''}</span>
+                  </button>
+                ) : (
+                  <span className="flex items-center gap-1">
+                    <MapPin className="w-3 h-3 text-zinc-400" />
+                    {listing.city || 'Territorio Locale'} {listing.region ? `(${listing.region})` : ''}
+                  </span>
+                )}
               </div>
               <h1 className="text-xl sm:text-2xl font-black text-white leading-tight">
                 {listing.title}
@@ -350,7 +370,21 @@ export const ListingDetailModal: React.FC<ListingDetailModalProps> = ({
             Torna al Feed
           </button>
 
-          <div className="flex items-center gap-2.5 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            {onVerifyPrice && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onVerifyPrice(listing);
+                }}
+                className="px-3 py-2.5 rounded-xl bg-amber-950/70 hover:bg-amber-900 border border-amber-500/40 text-amber-300 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                title="Verifica prezzo e costi nascosti con Track&Trick"
+              >
+                <Radar className="w-3.5 h-3.5" />
+                <span>Verifica Prezzo</span>
+              </button>
+            )}
             <button
               onClick={() => {
                 onClose();

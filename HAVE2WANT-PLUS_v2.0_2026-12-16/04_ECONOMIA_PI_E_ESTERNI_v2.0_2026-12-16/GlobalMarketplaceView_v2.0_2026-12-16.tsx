@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Search,
   ShoppingBag,
@@ -24,6 +24,7 @@ import {
   buildMonetizedProductUrl,
   PartnerWalletConfig,
 } from '@/lib/globalProductsCatalog';
+import { toSafeExternalUrl } from '@/lib/urlSafety';
 import { AbuseReportPayload, HaveWantListing, PioneerUser } from '@/types';
 import { auth } from '@/lib/firebase';
 import MarketplaceOrderModal, { MarketplaceOrderTarget } from './MarketplaceOrderModal';
@@ -33,6 +34,7 @@ import { TerritorialAdBanner } from './TerritorialAdBanner';
 import { ListingDetailModal, ListingDetailItem } from './ListingDetailModal';
 import PageHeader from './PageHeader';
 import UniversalComparatorPanel from './UniversalComparatorPanel';
+import PriceComparator from './PriceComparator';
 import CommercialPlansModal from './CommercialPlansModal';
 
 export type GlobalMarketSection = 'ANNUNCI_P2P' | 'CATALOGO' | 'COMPARATOR' | 'BARATTO' | 'LAVORO';
@@ -61,6 +63,11 @@ interface GlobalMarketplaceViewProps {
   countryCode?: string;
   internalMerchants?: Record<string, any>[];
   embedded?: boolean;
+  focusedListingId?: string | null;
+  focusedListingTrigger?: number;
+  onLocateListing?: (listing: HaveWantListing) => void;
+  onVerifyListingPrice?: (listing: HaveWantListing) => void;
+  onOpenChatWithSeller?: (listing: HaveWantListing) => void;
 }
 
 export function GlobalMarketplaceView({
@@ -76,6 +83,11 @@ export function GlobalMarketplaceView({
   countryCode = 'IT',
   internalMerchants = [],
   embedded = false,
+  focusedListingId = null,
+  focusedListingTrigger = 0,
+  onLocateListing,
+  onVerifyListingPrice,
+  onOpenChatWithSeller,
 }: GlobalMarketplaceViewProps) {
   const [activeSection, setActiveSection] = useState<GlobalMarketSection>(initialSection);
   const [intentFilter, setIntentFilter] = useState<MarketIntentFilter>(() =>
@@ -90,6 +102,15 @@ export function GlobalMarketplaceView({
   const [orderTarget, setOrderTarget] = useState<MarketplaceOrderTarget | null>(null);
   const [showOrdersModal, setShowOrdersModal] = useState(false);
   const [selectedListingDetail, setSelectedListingDetail] = useState<HaveWantListing | null>(null);
+  useEffect(() => {
+    if (!focusedListingId) return;
+    const hit = (listings || []).find((l: any) => l?.id === focusedListingId);
+    if (hit) {
+      setActiveSection('CATALOGO');
+      setSelectedListingDetail(hit);
+    }
+  }, [focusedListingId, focusedListingTrigger, listings]);
+
   const [selectedProductDetail, setSelectedProductDetail] = useState<GlobalProduct | null>(null);
   const [reportTargetListing, setReportTargetListing] = useState<HaveWantListing | null>(null);
   const [reportReason, setReportReason] = useState<AbuseReportPayload['reason']>('categoria_illegale_proibita');
@@ -246,6 +267,8 @@ export function GlobalMarketplaceView({
           </button>
         </div>
       </div>
+
+      <PriceComparator listings={listings} embedded={embedded} />
 
       {/* Barra sezioni senza bottoni né cornici (solo testo e underline attivo) */}
       <div className="px-4 py-1.5 flex items-center gap-5 overflow-x-auto no-scrollbar shrink-0">
@@ -442,14 +465,26 @@ export function GlobalMarketplaceView({
                     </div>
 
                     <div className="pt-1.5 flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-zinc-400 flex items-center gap-1 truncate">
-                        <MapPin className="w-3 h-3 text-[#00ff66] shrink-0" />
-                        <span className="truncate">{item.city || 'Locale'}</span>
-                      </span>
+                      {onLocateListing ? (
+                        <button
+                          type="button"
+                          onClick={() => onLocateListing(item)}
+                          className="text-[11px] text-emerald-300 hover:text-[#00ff66] flex items-center gap-1 truncate bg-transparent border-0 p-0 cursor-pointer"
+                          title="Mostra questo annuncio sulla Mappa 3D"
+                        >
+                          <MapPin className="w-3 h-3 text-[#00ff66] shrink-0" />
+                          <span className="truncate">{item.city || 'Locale'}</span>
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-zinc-400 flex items-center gap-1 truncate">
+                          <MapPin className="w-3 h-3 text-[#00ff66] shrink-0" />
+                          <span className="truncate">{item.city || 'Locale'}</span>
+                        </span>
+                      )}
                       <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
-                          onClick={() => onSelectListingForTrade && onSelectListingForTrade(item)}
+                          onClick={() => setSelectedListingDetail(item)}
                           className="px-2.5 py-1 bg-[#00ff66] hover:bg-[#00e65c] border-0 text-black text-[11px] font-black cursor-pointer"
                         >
                           Apri
@@ -597,13 +632,15 @@ export function GlobalMarketplaceView({
                         Ordina
                       </button>
                       <a
-                        href={buildMonetizedProductUrl(item, walletConfig)}
+                        href={toSafeExternalUrl(buildMonetizedProductUrl(item, walletConfig)) ?? undefined}
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={(e) => {
                           e.preventDefault();
+                          const safePartnerUrl = toSafeExternalUrl(buildMonetizedProductUrl(item, walletConfig));
+                          if (!safePartnerUrl) return;
                           setPendingExternalTarget({
-                            url: buildMonetizedProductUrl(item, walletConfig),
+                            url: safePartnerUrl,
                             storeName: item.store || 'Store esterno',
                           });
                         }}
@@ -736,8 +773,27 @@ export function GlobalMarketplaceView({
         onContactSeller={() => {
           const target = selectedListingDetail;
           setSelectedListingDetail(null);
-          if (target && onSelectListingForTrade) onSelectListingForTrade(target);
+          if (target && onOpenChatWithSeller) onOpenChatWithSeller(target);
+          else if (target && onSelectListingForTrade) onSelectListingForTrade(target);
         }}
+        onLocateOnMap={
+          onLocateListing
+            ? () => {
+                const target = selectedListingDetail;
+                setSelectedListingDetail(null);
+                if (target) onLocateListing(target);
+              }
+            : undefined
+        }
+        onVerifyPrice={
+          onVerifyListingPrice
+            ? () => {
+                const target = selectedListingDetail;
+                setSelectedListingDetail(null);
+                if (target) onVerifyListingPrice(target);
+              }
+            : undefined
+        }
         onReport={
           onReportAbuse
             ? () => {
@@ -863,7 +919,7 @@ export function GlobalMarketplaceView({
                 Annulla
               </button>
               <a
-                href={pendingExternalTarget.url}
+                href={toSafeExternalUrl(pendingExternalTarget.url) ?? undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setPendingExternalTarget(null)}

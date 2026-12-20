@@ -263,7 +263,7 @@ export function resolveSafeGeoContext({
       activeMeta?.capital ||
       activeMeta?.name ||
       activeMeta?.countryName ||
-      'Territorio non selezionato',
+      'Mondo',
     countryCode:
       (activeMeta?.code || activeMeta?.countryCode || activeMeta?.id || 'GLOBAL')
         .toString()

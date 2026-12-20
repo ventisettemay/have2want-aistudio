@@ -8,6 +8,7 @@ import {
   resetActionFlowSlots,
   isSafeExternalUrl,
 } from '@/lib/actionFlowAppsConfig';
+import { toSafeExternalUrl } from '@/lib/urlSafety';
 import PageHeader from './PageHeader';
 import TrackTrickPage from './TrackTrickPage';
 import DisappearingAdBanner from './DisappearingAdBanner';
@@ -16,9 +17,23 @@ interface ActionFlowHubModalProps {
   isOpen: boolean;
   onClose?: () => void;
   embedded?: boolean;
+  onOpenTrackTrickPage?: () => void;
+  geoLabel?: string;
+  countryCode?: string;
+  onLocateOnMap?: () => void;
+  onOpenMarketplace?: () => void;
 }
 
-export default function ActionFlowHubModal({ isOpen, onClose, embedded = false }: ActionFlowHubModalProps) {
+export default function ActionFlowHubModal({
+  isOpen,
+  onClose,
+  embedded = false,
+  onOpenTrackTrickPage,
+  geoLabel = 'Mondo',
+  countryCode = 'GLOBAL',
+  onLocateOnMap,
+  onOpenMarketplace,
+}: ActionFlowHubModalProps) {
   const [slots, setSlots] = useState<ActionFlowAppSlot[]>(() => loadActionFlowSlots());
   const [editingSlotId, setEditingSlotId] = useState<string | null>(null);
   const [draftSlot, setDraftSlot] = useState<ActionFlowAppSlot | null>(null);
@@ -102,7 +117,9 @@ export default function ActionFlowHubModal({ isOpen, onClose, embedded = false }
             <div className="flex items-center gap-3.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setShowTrackTrick(true)}
+                onClick={() =>
+                  onOpenTrackTrickPage ? onOpenTrackTrickPage() : setShowTrackTrick(true)
+                }
                 className="bg-transparent border-0 p-0 text-[#00ff66] hover:text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
               >
                 <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" fill="none" aria-hidden="true">
@@ -127,6 +144,32 @@ export default function ActionFlowHubModal({ isOpen, onClose, embedded = false }
                   className="p-1 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
                 >
                   <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="px-4 pb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+            <span>
+              Zona attiva: <strong className="text-lime-300">{geoLabel || 'Mondo'}</strong> ({countryCode}) · {slots.filter((s) => s.isConfigured).length}/{slots.length} slot attivi
+            </span>
+            <div className="flex items-center gap-2">
+              {onLocateOnMap && (
+                <button
+                  type="button"
+                  onClick={onLocateOnMap}
+                  className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-[#00ff66] font-bold cursor-pointer"
+                >
+                  Apri Mappa
+                </button>
+              )}
+              {onOpenMarketplace && (
+                <button
+                  type="button"
+                  onClick={onOpenMarketplace}
+                  className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-emerald-300 font-bold cursor-pointer"
+                >
+                  Marketplace
                 </button>
               )}
             </div>
@@ -194,7 +237,7 @@ export default function ActionFlowHubModal({ isOpen, onClose, embedded = false }
 
                         <div className="flex items-center gap-2 pt-2">
                           <a
-                            href={slot.targetUrl}
+                            href={toSafeExternalUrl(slot.targetUrl) ?? undefined}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="flex-1 py-2 px-3 bg-lime-400 hover:bg-lime-300 text-black font-black text-xs flex items-center justify-center gap-1.5"

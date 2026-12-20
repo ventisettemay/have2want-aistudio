@@ -168,6 +168,11 @@ export function DefiancePage({
   currentUserId = 'current_user',
   username = '@creator_defiance',
   initialSubTab = 'HUB',
+  focusedVideoId = null,
+  focusedVideoTrigger = 0,
+  onLocateVideoOnMap,
+  onVerifyVideoPrice,
+  onOpenCreatorChat,
 }: {
   currentCountryCode?: string;
   defianceCreatorVideos?: Array<any>;
@@ -175,6 +180,11 @@ export function DefiancePage({
   currentUserId?: string;
   username?: string;
   initialSubTab?: 'HUB' | 'VIDEO_CREATOR';
+  focusedVideoId?: string | null;
+  focusedVideoTrigger?: number;
+  onLocateVideoOnMap?: (video: any) => void;
+  onVerifyVideoPrice?: (video: any) => void;
+  onOpenCreatorChat?: (video: any) => void;
 }) {
   const [subTab, setSubTab] = useState<'HUB' | 'VIDEO_CREATOR'>(initialSubTab);
 
@@ -212,6 +222,11 @@ export function DefiancePage({
             currentCountryCode={currentCountryCode}
             initialSection="VIDEO"
             externalCreatorVideos={defianceCreatorVideos}
+            focusedVideoId={focusedVideoId}
+            focusedVideoTrigger={focusedVideoTrigger}
+            onLocateVideoOnMap={onLocateVideoOnMap}
+            onVerifyVideoPrice={onVerifyVideoPrice}
+            onOpenCreatorChat={onOpenCreatorChat}
             onOpenVideoCreator={() => setSubTab('VIDEO_CREATOR')}
             onPublishCreatorPromo={(promo: any) => {
               if (promo?.mediaUrl) {
@@ -437,6 +452,7 @@ export function MeteoLevel({
   onSelectListing,
   onSelectBusiness,
   onBackToGlobe,
+  onSheetOpenChange,
 }: {
   place?: any;
   country?: any;
@@ -448,6 +464,7 @@ export function MeteoLevel({
   onSelectListing?: (item: any) => void;
   onSelectBusiness?: (biz: any) => void;
   onBackToGlobe?: () => void;
+  onSheetOpenChange?: (isOpen: boolean) => void;
 }) {
   const [internalEffectsEnabled, setInternalEffectsEnabled] = useState(true);
   const weatherEffectsEnabled =
@@ -476,6 +493,7 @@ export function MeteoLevel({
       onSelectListing={onSelectListing}
       onSelectBusiness={onSelectBusiness}
       onBackToGlobe={onBackToGlobe}
+      onSheetOpenChange={onSheetOpenChange}
     />
   );
 }
@@ -491,12 +509,14 @@ export function InvertedTNavigatorOverlay({
   verticalLevel,
   onHorizontalChange,
   onVerticalChange,
+  hideVerticalRail = false,
 }: {
   horizontalIndex: number;
   verticalLevel: VerticalGlobeLevel;
   onHorizontalChange: (nextIdx: number) => void;
   onVerticalChange: (nextLvl: VerticalGlobeLevel) => void;
   geoLabel?: string;
+  hideVerticalRail?: boolean;
 }) {
   const isHome = horizontalIndex === HOME_HORIZONTAL_INDEX;
 
@@ -590,12 +610,12 @@ export function InvertedTNavigatorOverlay({
         />
       )}
 
-      {/* Menu verticale cliccabile lato sinistro (font monospace compatto, pallini colorati, barra verde #22c55e lampeggiante) */}
-      {isHome && (
+      {/* Menu verticale cliccabile lato sinistro: posizionato sotto i pulsanti nazioni (top-36) e nascosto quando il banner meteo inferiore è aperto */}
+      {isHome && !hideVerticalRail && (
         <nav
           id="inverted-t-vertical-rail"
           aria-label="Livelli verticali da HOME"
-          className="absolute left-2 top-28 z-25 pointer-events-auto flex flex-col items-start gap-1.5 select-none font-mono"
+          className="absolute left-2 top-36 z-20 pointer-events-auto flex flex-col items-start gap-1.5 select-none font-mono"
         >
           {[...VERTICAL_GLOBE_LEVELS].reverse().map((lvl) => {
             const active = verticalLevel === lvl.level;

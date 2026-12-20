@@ -20,6 +20,7 @@ import {
   Coins,
   GraduationCap
 } from 'lucide-react';
+import { CONTEXTUAL_AI_AGENTS } from '@/lib/contextualAiAgents';
 
 export interface AppTutorModalProps {
   isOpen: boolean;
@@ -275,6 +276,31 @@ export default function AppTutorModal({ isOpen, onClose, onActionTrigger }: AppT
 
         {/* Contenuto Principale dello Step */}
         <div className="p-5 sm:p-6 overflow-y-auto flex-1 space-y-5 bg-black">
+          {/* Bussola Rapida: 4 Agenti AI Contestuali (attivati solo al tocco) */}
+          <div className="space-y-2">
+            <div className="text-[10px] font-black uppercase tracking-wider text-zinc-400">
+              Bussola AI · Avvia un Agente su richiesta
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {CONTEXTUAL_AI_AGENTS.map((agent) => (
+                <button
+                  key={agent.id}
+                  type="button"
+                  onClick={() => onActionTrigger && onActionTrigger(agent.actionCode)}
+                  className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${agent.accentClass}`}
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-black text-white">
+                    <span>{agent.emoji}</span>
+                    <span className="truncate">{agent.label}</span>
+                  </div>
+                  <p className="text-[10px] text-zinc-300 leading-snug mt-0.5">
+                    {agent.description}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Titolo e Icona */}
           <div className="flex items-start gap-4">
             <div

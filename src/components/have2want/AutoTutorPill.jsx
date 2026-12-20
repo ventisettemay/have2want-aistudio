@@ -9,6 +9,7 @@ import {
   HelpCircle,
   ChevronRight
 } from 'lucide-react';
+import { CONTEXTUAL_AI_AGENTS, getContextualAgentHint } from '@/lib/contextualAiAgents';
 
 export default function AutoTutorPill({
   currentView = 'GLOBO',
@@ -18,6 +19,8 @@ export default function AutoTutorPill({
   hasActiveModal = false,
   onOpenInterruttori,
   onOpenTutor,
+  onTriggerAgent,
+  activeListingCount = 0,
   isEnabled: externalIsEnabled,
   onToggleEnabled: externalToggleEnabled,
 }) {
@@ -192,6 +195,24 @@ export default function AutoTutorPill({
           <p className="text-[11px] leading-relaxed text-zinc-300 font-normal mb-1.5">
             {currentTip.text}
           </p>
+
+          {/* Bussola rapida 4 Agenti AI (solo su tocco esplicito) */}
+          {onTriggerAgent && (
+            <div className="grid grid-cols-2 gap-1.5 mb-2">
+              {CONTEXTUAL_AI_AGENTS.map((agent) => (
+                <button
+                  key={agent.id}
+                  type="button"
+                  onClick={() => onTriggerAgent(agent.actionCode)}
+                  title={getContextualAgentHint(agent.id, selectedCountry?.name, activeListingCount)}
+                  className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${agent.accentClass}`}
+                >
+                  <span>{agent.emoji}</span>
+                  <span className="truncate">{agent.shortLabel}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Azione rapida per aprire la guida completa del Tutor */}
           {onOpenTutor && (

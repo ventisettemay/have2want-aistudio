@@ -1309,6 +1309,22 @@ function Have2WantPlusMain() {
           onToggleEnabled={() => setIsAutoTutorActive((prev) => !prev)}
           onOpenInterruttori={() => setShowInterruttoriModal(true)}
           onOpenTutor={() => setShowTutorModal(true)}
+          activeListingCount={listings.length}
+          onTriggerAgent={(code) => {
+            if (code === 'agent_search_trade') {
+              handleHorizontalIndexChange(6);
+              toast.success('🔍 Agente Ricerca & Scambio: Marketplace aperto');
+            } else if (code === 'agent_creator_ads') {
+              handleHorizontalIndexChange(2);
+              toast.success('📢 Agente Creator & Ads: Studio & Spazi Ads aperto');
+            } else if (code === 'agent_tracktrick') {
+              handleHorizontalIndexChange(7);
+              toast.success('🛡️ Agente Anti-Furbi: Confronto & Verifica aperto');
+            } else if (code === 'agent_actionflow') {
+              handleHorizontalIndexChange(9);
+              toast.success('⚡ Agente Guadagni: ActionFlow Hub aperto');
+            }
+          }}
         />
       )}
 
@@ -1605,6 +1621,22 @@ function Have2WantPlusMain() {
           } else if (action === 'reset_world') {
             setShowTutorModal(false);
             handleResetToWorld();
+          } else if (action === 'agent_search_trade') {
+            setShowTutorModal(false);
+            handleHorizontalIndexChange(6);
+            toast.success('🔍 Agente Ricerca & Scambio: Marketplace aperto');
+          } else if (action === 'agent_creator_ads') {
+            setShowTutorModal(false);
+            handleHorizontalIndexChange(2);
+            toast.success('📢 Agente Creator & Ads: Studio & Spazi Ads aperto');
+          } else if (action === 'agent_tracktrick') {
+            setShowTutorModal(false);
+            handleHorizontalIndexChange(7);
+            toast.success('🛡️ Agente Anti-Furbi: Confronto & Verifica aperto');
+          } else if (action === 'agent_actionflow') {
+            setShowTutorModal(false);
+            handleHorizontalIndexChange(9);
+            toast.success('⚡ Agente Guadagni: ActionFlow Hub aperto');
           }
         }}
       />

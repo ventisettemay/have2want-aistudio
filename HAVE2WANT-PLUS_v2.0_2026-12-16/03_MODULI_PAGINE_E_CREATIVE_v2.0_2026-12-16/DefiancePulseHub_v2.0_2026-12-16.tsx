@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { resolveCreatorMediaSource, publishSyncMessage } from '@/lib/freeServicesConfig';
+import { creditPiReward } from '@/lib/communityRewardsService';
 import {
   publishDefiancePostToCloud,
   subscribeToCloudDefiancePosts,
@@ -45,6 +46,9 @@ interface DefiancePulseHubProps {
     mediaUrl: string;
     creator?: string;
     category?: string;
+    lat?: number;
+    lng?: number;
+    city?: string;
   }>;
   onOpenVideoCreator?: () => void;
   onPublishCreatorPromo?: (promo: {
@@ -54,6 +58,11 @@ interface DefiancePulseHubProps {
     placement: CreatorPlacementTarget;
   }) => void;
   embedded?: boolean;
+  focusedVideoId?: string | null;
+  focusedVideoTrigger?: number;
+  onLocateVideoOnMap?: (video: any) => void;
+  onVerifyVideoPrice?: (video: any) => void;
+  onOpenCreatorChat?: (video: any) => void;
 }
 
 interface MusicTrack {
@@ -79,6 +88,9 @@ interface VideoReelItem {
   placement?: CreatorPlacementTarget;
   baseLikes?: number;
   baseShares?: number;
+  lat?: number;
+  lng?: number;
+  city?: string;
 }
 
 interface VideoCommentItem {
@@ -197,6 +209,11 @@ export default function DefiancePulseHub({
   onOpenVideoCreator,
   onPublishCreatorPromo,
   embedded = false,
+  focusedVideoId = null,
+  focusedVideoTrigger = 0,
+  onLocateVideoOnMap,
+  onVerifyVideoPrice,
+  onOpenCreatorChat,
 }: DefiancePulseHubProps) {
   const [section, setSection] = useState<PulseSection>(() => normalizeSection(initialSection));
   const [showPublishComposer, setShowPublishComposer] = useState(false);
@@ -345,6 +362,9 @@ export default function DefiancePulseHub({
           description: 'Creato con Video Creator AI',
           videoUrl: v.mediaUrl,
           placement: 'CREATOR_SPACE',
+          lat: v.lat,
+          lng: v.lng,
+          city: v.city,
         }));
       return newOnes.length > 0 ? [...newOnes, ...prev] : prev;
     });
@@ -357,6 +377,15 @@ export default function DefiancePulseHub({
     });
     return Array.from(map.values());
   }, [cloudVideos, localVideos]);
+
+  useEffect(() => {
+    if (!focusedVideoId) return;
+    const idx = videoReels.findIndex((v) => v.id === focusedVideoId);
+    if (idx >= 0) {
+      setSection('VIDEO');
+      setActiveVideoIdx(idx);
+    }
+  }, [focusedVideoId, focusedVideoTrigger, videoReels]);
 
   const tracks = useMemo(() => {
     const map = new Map<string, MusicTrack>();
@@ -566,6 +595,11 @@ export default function DefiancePulseHub({
       }
     } catch {
       toast.success(`Condivisione "${video.title}" registrata`);
+    }
+
+    const res = creditPiReward('COMMUNITY_SHARING', `Condivisione video: ${video.title}`);
+    if (res.success) {
+      toast.info(`+${res.piEarned.toFixed(3)} π accreditati per condivisione`);
     }
   };
 
@@ -1088,6 +1122,54 @@ export default function DefiancePulseHub({
               <Share2 className="w-7 h-7 text-white drop-shadow" />
               <span className="text-[11px] font-bold drop-shadow">{shareCount}</span>
             </button>
+
+            {onLocateVideoOnMap && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onLocateVideoOnMap(currentVideo);
+                }}
+                aria-label="Mostra video su Mappa"
+                title="Centra sulla Mappa 3D"
+                className="flex flex-col items-center gap-0.5 bg-transparent border-0 p-0 cursor-pointer text-[#00ff66]"
+              >
+                <span className="w-8 h-8 rounded-full bg-black/70 border border-[#00ff66]/50 flex items-center justify-center text-sm">📍</span>
+                <span className="text-[10px] font-bold drop-shadow">Mappa</span>
+              </button>
+            )}
+
+            {onOpenCreatorChat && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenCreatorChat(currentVideo);
+                }}
+                aria-label="Contatta creator in Chat"
+                title="Contatta creator in Chat"
+                className="flex flex-col items-center gap-0.5 bg-transparent border-0 p-0 cursor-pointer text-sky-300"
+              >
+                <span className="w-8 h-8 rounded-full bg-black/70 border border-sky-400/50 flex items-center justify-center text-sm">💬</span>
+                <span className="text-[10px] font-bold drop-shadow">Chat</span>
+              </button>
+            )}
+
+            {onVerifyVideoPrice && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onVerifyVideoPrice(currentVideo);
+                }}
+                aria-label="Verifica prezzo su Track&Trick"
+                title="Verifica offerta su Track&Trick"
+                className="flex flex-col items-center gap-0.5 bg-transparent border-0 p-0 cursor-pointer text-amber-300"
+              >
+                <span className="w-8 h-8 rounded-full bg-black/70 border border-amber-400/50 flex items-center justify-center text-sm">🛡️</span>
+                <span className="text-[10px] font-bold drop-shadow">Prezzo</span>
+              </button>
+            )}
 
             {/* Mute / Audio Video */}
             <button

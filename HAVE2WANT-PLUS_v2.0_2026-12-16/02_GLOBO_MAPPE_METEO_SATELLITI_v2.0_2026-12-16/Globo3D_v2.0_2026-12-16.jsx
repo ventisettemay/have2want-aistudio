@@ -6,7 +6,6 @@ import { ITALIAN_REGIONS, SPONSORED_BUSINESSES } from '@/data/regions';
 import { WORLD_COUNTRIES, findNearestCountry, findCountryByNameOrCode, isValidCoord } from '@/lib/worldAtlas';
 import { createPoliticalGlobeTexture } from '@/lib/politicalGlobeTexture';
 import { classifyMerchantPin } from '@/lib/merchantPinClassifier';
-import { ACTIVE_CHAT_USERS } from '@/data/chatUsers';
 import { Globe, RefreshCw, Compass, ZoomIn, ZoomOut, Eye, Sparkles, MapPin, ArrowRight, Layers, Plus, Minus, Disc, X, Maximize2, Minimize2, CloudRain, CloudSun, Satellite, AlertTriangle, Radio, SlidersHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -182,7 +181,7 @@ export default function Globo3D({
   sponsoredBusinesses = SPONSORED_BUSINESSES,
   onSelectSponsor = null,
   activeChannel = null,
-  activeChatUsers = ACTIVE_CHAT_USERS,
+  activeChatUsers = [],
   onSelectChatUser = null,
   isPaused = false,
 }) {
@@ -1790,8 +1789,8 @@ export default function Globo3D({
 
     // D) CANALE CHAT: UTENTI ATTIVI PIONEER CON SIMBOLI 👨 E 👩
     // Mostra PIN geografici esclusivamente con consenso esplicito alla condivisione della posizione e online
-    const rawChatUsers = activeChatUsersRef.current || ACTIVE_CHAT_USERS || [];
-    const chatUsersList = rawChatUsers.filter((user) => user && user.isOnline && user.hasGeoConsent !== false);
+    const rawChatUsers = Array.isArray(activeChatUsersRef.current) ? activeChatUsersRef.current : [];
+    const chatUsersList = rawChatUsers.filter((user) => user && user.isOnline && user.hasGeoConsent === true);
     chatUsersList.forEach((user) => {
       if (!isValidCoord(user.lat, user.lng)) return;
 
@@ -2956,8 +2955,23 @@ export default function Globo3D({
     };
   }, []); // Dipendenze vuote: la scena Three.js e OrbitControls restano stabili senza MAI resettare la vista durante lo zoom
 
-  // Sincronizzazione reattiva dei marker e dei cartellini flottanti sul globo 3D
-  // I satelliti orbitali in HOME escludono TOTALMENTE i PIN delle altre pagine quando la vista satelliti è attiva
+  // Sincronizzazione reattiva dei marker e dei cartellini flottanti sul globo 3D con la Flotta 11 Satelliti
+  const [fleetFilterState, setFleetFilterState] = useState(() => {
+    const initial = {};
+    satelliteEngine.getAllSatellites().forEach((sat) => {
+      initial[sat.id] = Boolean(sat.isActive);
+    });
+    return initial;
+  });
+  useEffect(() => {
+    const unsub = satelliteEngine.subscribe((next) => {
+      if (next && typeof next === 'object') setFleetFilterState({ ...next });
+    });
+    return () => {
+      if (typeof unsub === 'function') unsub();
+    };
+  }, []);
+
   useEffect(() => {
     const isSatelliteActive = Boolean(selectedSatelliteId || focusedSatelliteId || activeChannel === 'SATELLITE');
 
@@ -2987,13 +3001,21 @@ export default function Globo3D({
       activeChannel === 'CREATOR_ADS' ||
       activeChannel === 'BUSINESS_ADS';
 
+    const showMarket = fleetFilterState?.GLOBAL_MARKET_SAT !== false;
+    const showKm0 = fleetFilterState?.KM0_SAT !== false;
+    const showStores = fleetFilterState?.PUBLISH_STORE_SAT !== false;
+    const showAds = fleetFilterState?.CREATOR_ADS_SAT !== false;
+    const showChat = fleetFilterState?.PI_CHAT_SAT !== false;
+
     if (nationalMarkersGroupRef.current) {
       nationalMarkersGroupRef.current.visible = !activeChannel;
     }
 
     globeListingEntriesRef.current.forEach(({ id, group, sprite }) => {
       if (!group) return;
-      group.visible = allowedIds.has(id);
+      const item = (listings || []).find((l) => l?.id === id);
+      const isKm0Item = String(item?.category || '').toLowerCase().includes('km') || Boolean(item?.isKmZero);
+      group.visible = allowedIds.has(id) && (isKm0Item ? showKm0 : showMarket);
       if (sprite) {
         sprite.visible = Boolean(activeChannel) || allowedIds.size <= 6;
       }
@@ -3001,16 +3023,16 @@ export default function Globo3D({
 
     globeMerchantGroupsRef.current.forEach(({ group, sprite }) => {
       if (!group) return;
-      group.visible = true;
+      group.visible = showStores || showAds;
       if (sprite) sprite.visible = isBusinessOnly;
     });
 
     globeChatGroupsRef.current.forEach(({ group, sprite }) => {
       if (!group) return;
-      group.visible = true;
+      group.visible = showChat;
       if (sprite) sprite.visible = isChatOnly;
     });
-  }, [listings, activeChannel, selectedSatelliteId, focusedSatelliteId]);
+  }, [listings, activeChannel, selectedSatelliteId, focusedSatelliteId, fleetFilterState]);
 
   // Ascolta trigger esterno di reset al Mondo
   useEffect(() => {

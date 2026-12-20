@@ -18,6 +18,10 @@ interface ActionFlowHubModalProps {
   onClose?: () => void;
   embedded?: boolean;
   onOpenTrackTrickPage?: () => void;
+  geoLabel?: string;
+  countryCode?: string;
+  onLocateOnMap?: () => void;
+  onOpenMarketplace?: () => void;
 }
 
 export default function ActionFlowHubModal({
@@ -25,6 +29,10 @@ export default function ActionFlowHubModal({
   onClose,
   embedded = false,
   onOpenTrackTrickPage,
+  geoLabel = 'Mondo',
+  countryCode = 'GLOBAL',
+  onLocateOnMap,
+  onOpenMarketplace,
 }: ActionFlowHubModalProps) {
   const [slots, setSlots] = useState<ActionFlowAppSlot[]>(() => loadActionFlowSlots());
   const [editingSlotId, setEditingSlotId] = useState<string | null>(null);
@@ -136,6 +144,32 @@ export default function ActionFlowHubModal({
                   className="p-1 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
                 >
                   <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="px-4 pb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+            <span>
+              Zona attiva: <strong className="text-lime-300">{geoLabel || 'Mondo'}</strong> ({countryCode}) · {slots.filter((s) => s.isConfigured).length}/{slots.length} slot attivi
+            </span>
+            <div className="flex items-center gap-2">
+              {onLocateOnMap && (
+                <button
+                  type="button"
+                  onClick={onLocateOnMap}
+                  className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-[#00ff66] font-bold cursor-pointer"
+                >
+                  Apri Mappa
+                </button>
+              )}
+              {onOpenMarketplace && (
+                <button
+                  type="button"
+                  onClick={onOpenMarketplace}
+                  className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-emerald-300 font-bold cursor-pointer"
+                >
+                  Marketplace
                 </button>
               )}
             </div>

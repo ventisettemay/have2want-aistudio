@@ -81,9 +81,10 @@ export function StreetView360Modal({
       setLoadingPhotos(true);
       setPhotoIdx(0);
       try {
-        const panoPromise = fetch(`https://api.panoramax.xyz/api/search?bbox=${bbox}&limit=8`, {
-          headers: { Accept: 'application/json' },
-        })
+        const panoPromise = fetch(
+          `/api/streetview/panoramax?lat=${encodeURIComponent((lat as number).toFixed(5))}&lng=${encodeURIComponent((lng as number).toFixed(5))}`,
+          { headers: { Accept: 'application/json' } }
+        )
           .then(async (res) => {
             if (!res.ok) return [] as StreetPhotoItem[];
             const data = await res.json();
@@ -104,6 +105,26 @@ export function StreetView360Modal({
                 };
               })
               .filter(Boolean) as StreetPhotoItem[];
+          })
+          .catch(() => [] as StreetPhotoItem[]);
+
+        const kartaPromise = fetch(
+          `/api/streetview/kartaview?lat=${encodeURIComponent((lat as number).toFixed(5))}&lng=${encodeURIComponent((lng as number).toFixed(5))}`,
+          { headers: { Accept: 'application/json' } }
+        )
+          .then(async (res) => {
+            if (!res.ok) return [] as StreetPhotoItem[];
+            const data = await res.json();
+            const photos = Array.isArray(data?.photos) ? data.photos : [];
+            return photos
+              .filter((p: any) => Boolean(p?.imageUrl))
+              .map((p: any) => ({
+                id: String(p.id),
+                provider: 'MAPILLARY' as const,
+                imageUrl: String(p.imageUrl),
+                capturedAt: p.capturedAt,
+                compassAngle: typeof p.compassAngle === 'number' ? p.compassAngle : null,
+              }));
           })
           .catch(() => [] as StreetPhotoItem[]);
 
@@ -129,14 +150,15 @@ export function StreetView360Modal({
               .catch(() => [] as StreetPhotoItem[])
           : Promise.resolve([] as StreetPhotoItem[]);
 
-        const [panoList, mapillaryList] = await Promise.all([panoPromise, mapillaryPromise]);
+        const [panoList, kartaList, mapillaryList] = await Promise.all([panoPromise, kartaPromise, mapillaryPromise]);
         if (!isMounted) return;
 
+        const mergedSecondary = [...mapillaryList, ...kartaList];
         setPanoramaxPhotos(panoList);
-        setMapillaryPhotos(mapillaryList);
+        setMapillaryPhotos(mergedSecondary);
         if (panoList.length > 0) {
           setActiveProvider('PANORAMAX');
-        } else if (mapillaryList.length > 0) {
+        } else if (mergedSecondary.length > 0) {
           setActiveProvider('MAPILLARY');
         } else {
           setActiveProvider('PANORAMAX');

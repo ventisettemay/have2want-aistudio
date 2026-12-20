@@ -112,7 +112,7 @@ describe('HAVE2WANT PLUS — Inverted-T (⊥) Navigation Architecture', () => {
       identifiedZone: null,
     });
     expect(emptyCtx.coords).toBeNull();
-    expect(emptyCtx.label).toBe('Territorio non selezionato');
+    expect(emptyCtx.label).toBe('Mondo');
 
     const validCtx = resolveSafeGeoContext({
       targetCoords: { lat: 35.6762, lng: 139.6503 },

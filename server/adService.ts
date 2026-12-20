@@ -59,11 +59,14 @@ import type {
   AdPricingSnapshot,
 } from './adTypes';
 
-// Chiave segreta per firmare i token di sessione (da env o fallback deterministico)
-const SESSION_SECRET =
-  typeof process !== 'undefined' && process.env.AD_SESSION_SECRET
-    ? process.env.AD_SESSION_SECRET
-    : 'have2want-ads-session-secret-default';
+function getSessionSecret(): string {
+  const secret = (typeof process !== 'undefined' && process.env.AD_SESSION_SECRET ? process.env.AD_SESSION_SECRET : '').trim();
+  if (secret.length >= 16) return secret;
+  if (typeof process !== 'undefined' && (process.env.VITEST === 'true' || process.env.NODE_ENV === 'test')) {
+    return 'test-ad-session-secret-min-16-chars-long';
+  }
+  throw new Error('AD_SESSION_SECRET non configurato (minimo 16 caratteri): firma sessioni non disponibile');
+}
 
 function genId(): string {
   return `${Date.now().toString(36)}-${crypto.randomBytes(6).toString('hex')}`;
@@ -91,8 +94,9 @@ function signSessionPayload(payload: {
   issuedAt: number;
   expiresAt: number;
 }): { token: string; signature: string } {
+  const secret = getSessionSecret();
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const signature = sha256Hmac(encoded, SESSION_SECRET);
+  const signature = sha256Hmac(encoded, secret);
   return { token: `${encoded}.${signature}`, signature };
 }
 
@@ -115,15 +119,16 @@ function verifySessionTokenSignature(token: string, signature: string): boolean 
     if (typeof token !== 'string' || typeof signature !== 'string' || !token || !signature) {
       return false;
     }
+    const secret = getSessionSecret();
     const dotIdx = token.indexOf('.');
     const secondDotIdx = dotIdx >= 0 ? token.indexOf('.', dotIdx + 1) : -1;
     if (dotIdx > 0 && secondDotIdx === -1) {
       const encoded = token.slice(0, dotIdx);
       const embeddedSig = token.slice(dotIdx + 1);
-      const expectedBuf = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest();
+      const expectedBuf = crypto.createHmac('sha256', secret).update(encoded).digest();
       return timingSafeHexEqual(expectedBuf, signature) && timingSafeHexEqual(expectedBuf, embeddedSig);
     }
-    const expectedBuf = crypto.createHmac('sha256', SESSION_SECRET).update(token).digest();
+    const expectedBuf = crypto.createHmac('sha256', secret).update(token).digest();
     return timingSafeHexEqual(expectedBuf, signature);
   } catch {
     return false;

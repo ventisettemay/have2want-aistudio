@@ -287,13 +287,15 @@ export async function getDwdRadarData() {
     if (!res.ok) throw new Error(`DWD HTTP ${res.status}`);
     const data = await res.json();
     radarCache = {
-      host: data.host || 'https://opendata.dwd.de',
+      host: data.wmsBaseUrl || data.host || 'https://maps.dwd.de/geoserver/dwd/wms',
+      wmsBaseUrl: data.wmsBaseUrl || 'https://maps.dwd.de/geoserver/dwd/wms',
       pastFrames: data.radar?.past || data.pastFrames || [],
       nowcastFrames: data.radar?.nowcast || data.nowcastFrames || [],
-      frames: data.frames || [],
+      frames: Array.isArray(data.frames) ? data.frames : [],
+      legend: data.legend || null,
       satelliteFrames: [],
       generated: data.generated || now,
-      source: 'DWD Open Data Radar (Deutscher Wetterdienst)',
+      source: data.source || 'DWD Open Data Radar (Deutscher Wetterdienst)',
     };
     radarCacheTime = now;
     return radarCache;
@@ -341,15 +343,22 @@ export async function getRealtimeMarineWeather(lat, lng) {
   }
 
   try {
-    const res = await fetch(buildApiUrl(`/api/weather/metno-ocean?lat=${roundedLat}&lon=${roundedLng}`));
+    const res = await fetch(buildApiUrl(`/api/weather/metno-ocean?lat=${roundedLat}&lng=${roundedLng}`));
     if (!res.ok) throw new Error(`MET Norway Ocean HTTP ${res.status}`);
     const json = await res.json();
 
-    const waveHeight = typeof json.waveHeight === 'number' ? Number(json.waveHeight.toFixed(2)) : null;
+    const rawWaveHeight = typeof json.waveHeightMeters === 'number'
+      ? json.waveHeightMeters
+      : typeof json.waveHeight === 'number'
+      ? json.waveHeight
+      : null;
+    const waveHeight = rawWaveHeight !== null ? Number(rawWaveHeight.toFixed(2)) : null;
     const wavePeriod = typeof json.wavePeriod === 'number' ? Number(json.wavePeriod.toFixed(1)) : null;
     const waveDirectionDeg = typeof json.waveDirectionDeg === 'number' ? Math.round(json.waveDirectionDeg) : null;
     const isCoastal = Boolean(json.isCoastal && waveHeight !== null);
     const seaState = json.seaState || getSeaStateLabel(waveHeight);
+
+    const seaWaterTemperature = typeof json.seaWaterTemperature === 'number' ? Number(json.seaWaterTemperature.toFixed(1)) : null;
 
     const marineData = {
       isCoastal,
@@ -357,14 +366,15 @@ export async function getRealtimeMarineWeather(lat, lng) {
       wavePeriod,
       waveDirectionDeg,
       waveDirection: waveDirectionDeg !== null ? getWindDirectionLabel(waveDirectionDeg) : 'Interno / Assente',
+      seaWaterTemperature,
       windWaveHeight: json.windWaveHeight ?? waveHeight,
       swellWaveHeight: json.swellWaveHeight ?? null,
       seaState,
       source: 'MET Norway Oceanforecast 2.0 (CC BY 4.0)',
-      note: isCoastal
+      note: json.note || (isCoastal
         ? `Stato del mare: ${seaState.label}`
-        : 'Località nell\'entroterra: nessun bacino marino diretto alle coordinate selezionate.',
-      lastUpdated: new Date().toISOString(),
+        : 'Località nell\'entroterra: nessun bacino marino diretto alle coordinate selezionate.'),
+      lastUpdated: json.lastUpdated || new Date().toISOString(),
     };
 
     marineCache.set(cacheKey, { timestamp: now, data: marineData });
@@ -473,12 +483,119 @@ export async function getRealtimeWeather(lat, lng) {
   }
 
   try {
-    const res = await fetch(buildApiUrl(`/api/weather/metno?lat=${roundedLat}&lon=${roundedLng}`));
+    const res = await fetch(buildApiUrl(`/api/weather/metno?lat=${roundedLat}&lng=${roundedLng}`));
     if (!res.ok) {
       throw new Error(`MET Norway HTTP ${res.status}`);
     }
 
     const json = await res.json();
+    const isNormalizedPayload = typeof json.temperature === 'number' && !json.properties;
+
+    if (isNormalizedPayload) {
+      const temperatureExact = json.temperature;
+      const temperature = Math.round(temperatureExact);
+      const symbolCode = json.symbolCode || 'clearsky_day';
+      const isDay = typeof json.isDay === 'boolean' ? json.isDay : !symbolCode.includes('_night');
+      const condition = interpretMetNoSymbol(symbolCode, isDay, temperatureExact);
+      const windDirectionDeg = typeof json.windDirectionDeg === 'number' ? Math.round(json.windDirectionDeg) : null;
+      const windSpeed = typeof json.windSpeedKmh === 'number' ? Math.round(json.windSpeedKmh) : 0;
+      const precipitation = typeof json.precipitationMm === 'number' ? json.precipitationMm : 0;
+      const isSnow = json.precipitationType === 'snow' || (temperatureExact <= 1.5 && precipitation > 0) || condition.category === 'snow';
+      const rain = isSnow ? 0 : precipitation;
+      const snowfall = isSnow ? precipitation : 0;
+      const rawSeries = Array.isArray(json.timeseries) ? json.timeseries : [];
+
+      const hourlyForecast = rawSeries.slice(0, 24).map((entry) => {
+        const timeStr = String(entry.time || '');
+        const sym = entry.symbolCode || 'fair_day';
+        const tVal = typeof entry.temperature === 'number' ? entry.temperature : null;
+        const pMm = typeof entry.precipitation === 'number' ? Number(entry.precipitation.toFixed(1)) : 0;
+        const pProb = typeof entry.probabilityOfPrecipitation === 'number' ? Math.round(entry.probabilityOfPrecipitation) : null;
+        const wDir = typeof entry.windDirectionDeg === 'number' ? Math.round(entry.windDirectionDeg) : null;
+        return {
+          time: timeStr.split('T')[1]?.slice(0, 5) || timeStr,
+          fullTime: timeStr,
+          temp: tVal !== null ? Math.round(tVal) : null,
+          precipMm: pMm,
+          prob: pProb,
+          windSpeed: typeof entry.windSpeed === 'number' ? Math.round(entry.windSpeed * 3.6) : 0,
+          windDirectionDeg: wDir,
+          cloudCover: typeof entry.cloudCover === 'number' ? Math.round(entry.cloudCover) : null,
+          condition: interpretMetNoSymbol(sym, !sym.includes('_night'), tVal ?? temperatureExact),
+        };
+      });
+
+      const dailyMap = new Map();
+      for (const entry of rawSeries) {
+        const dateKey = String(entry.time || '').split('T')[0];
+        if (!dateKey) continue;
+        if (!dailyMap.has(dateKey)) {
+          dailyMap.set(dateKey, { date: dateKey, temps: [], precipSum: 0, symbol: entry.symbolCode || symbolCode, winds: [] });
+        }
+        const dayRecord = dailyMap.get(dateKey);
+        if (typeof entry.temperature === 'number') dayRecord.temps.push(entry.temperature);
+        dayRecord.precipSum += Number(entry.precipitation || 0);
+        if (typeof entry.windSpeed === 'number') dayRecord.winds.push(entry.windSpeed * 3.6);
+      }
+
+      const dailyForecast = Array.from(dailyMap.values()).slice(0, 10).map((d) => {
+        const dateObj = new Date(d.date);
+        const dayName = dateObj.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+        const maxTemp = d.temps.length > 0 ? Math.round(Math.max(...d.temps)) : temperature;
+        const minTemp = d.temps.length > 0 ? Math.round(Math.min(...d.temps)) : temperature;
+        const maxWind = d.winds.length > 0 ? Math.round(Math.max(...d.winds)) : windSpeed;
+        return {
+          date: d.date,
+          dayName,
+          maxTemp,
+          minTemp,
+          precipSum: Number(d.precipSum.toFixed(1)),
+          precipProb: d.precipSum > 0 ? 80 : 10,
+          maxWind,
+          condition: interpretMetNoSymbol(d.symbol, true, maxTemp),
+        };
+      });
+
+      const weatherData = {
+        temperature,
+        temperatureExact,
+        apparentTemperature: null,
+        humidity: typeof json.humidity === 'number' ? json.humidity : null,
+        pressure: typeof json.pressure === 'number' ? Math.round(json.pressure) : null,
+        windSpeed,
+        windGusts: null,
+        windDirectionDeg,
+        windDirection: windDirectionDeg !== null ? getWindDirectionLabel(windDirectionDeg) : 'N/D',
+        cloudCover: typeof json.cloudCover === 'number' ? Math.round(json.cloudCover) : null,
+        precipitation,
+        precipitationProbability: typeof json.precipitationProbability === 'number' ? Math.round(json.precipitationProbability) : null,
+        rain,
+        snowfall,
+        snowDepthCm: null,
+        freezingLevelMeters: null,
+        isDay,
+        weatherCode: 0,
+        timezone: 'UTC',
+        condition,
+        units: {
+          temperature: '°C',
+          windSpeed: 'km/h',
+          humidity: '%',
+          precipitation: 'mm',
+          pressure: 'hPa',
+        },
+        hourlyForecast,
+        dailyForecast,
+        dataSource: json.source || 'MET Norway Locationforecast 2.0 (CC BY 4.0)',
+        radarSource: 'DWD Open Data Radar (Deutscher Wetterdienst)',
+        lastUpdated: json.lastUpdated || new Date().toISOString(),
+        isRealData: true,
+      };
+
+      weatherCache.set(cacheKey, { timestamp: now, data: weatherData });
+      return weatherData;
+    }
+
     const timeseries = json.properties?.timeseries;
     if (!Array.isArray(timeseries) || timeseries.length === 0) {
       return null;

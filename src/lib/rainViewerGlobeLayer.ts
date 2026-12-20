@@ -83,14 +83,31 @@ function loadCorsImage(url: string): Promise<HTMLImageElement | null> {
   });
 }
 
-export interface RainViewerTimelineFrame extends RainViewerFrame {
+export interface RainViewerTimelineFrame {
+  time: number;
+  path?: string;
+  wmsLayer?: string;
+  label?: string;
+  isNowcast?: boolean;
   kind: 'past' | 'nowcast';
 }
 
 export function collectRainViewerTimelineFrames(
-  data?: RainViewerRadarPayload | null
+  data?: (RainViewerRadarPayload & { frames?: any[]; wmsBaseUrl?: string }) | null
 ): RainViewerTimelineFrame[] {
   if (!data) return [];
+  if (Array.isArray(data.frames) && data.frames.length > 0) {
+    return data.frames
+      .filter((f) => Boolean(f?.wmsLayer || f?.path))
+      .map((f) => ({
+        time: typeof f.timestamp === 'number' ? Math.floor(f.timestamp / 1000) : typeof f.time === 'number' ? f.time : Math.floor(Date.parse(f.time || '') / 1000) || Math.floor(Date.now() / 1000),
+        path: f.path || '',
+        wmsLayer: f.wmsLayer || 'dwd:Radarfilm_Aktuell',
+        label: f.label || undefined,
+        isNowcast: Boolean(f.isNowcast),
+        kind: f.isNowcast ? ('nowcast' as const) : ('past' as const),
+      }));
+  }
   const past: RainViewerTimelineFrame[] = (data.pastFrames || [])
     .filter((f) => Boolean(f?.path))
     .map((f) => ({ ...f, kind: 'past' as const }));
@@ -100,14 +117,41 @@ export function collectRainViewerTimelineFrames(
   return [...past, ...nowcast];
 }
 
+export function buildDwdMapLibreTileUrl(
+  layerName = 'dwd:Radarfilm_Aktuell',
+  wmsBaseUrl = 'https://maps.dwd.de/geoserver/dwd/wms',
+  isoTime?: string
+): string {
+  const base = (wmsBaseUrl || 'https://maps.dwd.de/geoserver/dwd/wms').replace(/\?$/, '');
+  const timeParam = isoTime ? `&time=${encodeURIComponent(isoTime)}` : '';
+  return `${base}?service=WMS&version=1.3.0&request=GetMap&layers=${encodeURIComponent(
+    layerName
+  )}&styles=&format=image/png&transparent=true&crs=EPSG:3857&width=256&height=256${timeParam}&bbox={bbox-epsg-3857}`;
+}
+
 export function buildRainViewerMapLibreTileUrl(
   host: string,
-  frame: RainViewerFrame,
+  frame: RainViewerFrame | any,
   isSatellite = false
 ): string {
+  if (frame?.wmsLayer || (typeof host === 'string' && host.includes('dwd.de'))) {
+    const isoTime =
+      typeof frame?.time === 'string'
+        ? frame.time
+        : typeof frame?.timestamp === 'number'
+        ? new Date(frame.timestamp).toISOString()
+        : undefined;
+    return buildDwdMapLibreTileUrl(
+      frame?.wmsLayer || 'dwd:Radarfilm_Aktuell',
+      typeof host === 'string' && host.includes('dwd.de') ? host : 'https://maps.dwd.de/geoserver/dwd/wms',
+      isoTime
+    );
+  }
   const cleanHost = host || 'https://tilecache.rainviewer.com';
   const suffix = isSatellite ? '0/0_0.png' : '2/1_1.png';
-  const rawUrl = `${cleanHost}${frame.path}/256/{z}/{x}/{y}/${suffix}`;
+  const framePath = frame?.path || '';
+  if (framePath.startsWith('http')) return framePath;
+  const rawUrl = `${cleanHost}${framePath}/256/{z}/{x}/{y}/${suffix}`;
   const isBrowserHttp =
     typeof window !== 'undefined' &&
     window.location &&
@@ -116,7 +160,7 @@ export function buildRainViewerMapLibreTileUrl(
 
   if (isBrowserHttp && rawUrl.startsWith('https://')) {
     return `${buildApiUrl('/api/weather/rainviewer/tile')}?path=${encodeURIComponent(
-      `${frame.path}/256/{z}/{x}/{y}/${suffix}`
+      `${framePath}/256/{z}/{x}/{y}/${suffix}`
     )}`;
   }
   return rawUrl;

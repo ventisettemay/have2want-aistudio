@@ -58,6 +58,10 @@ interface TrackTrickPageProps {
   embedded?: boolean;
   onOpenLocalMarket?: () => void;
   onOpenExternalMarket?: () => void;
+  initialQuery?: string;
+  initialQueryTrigger?: number;
+  geoLabel?: string;
+  onLocateOfferOnMap?: (query: string) => void;
 }
 
 export default function TrackTrickPage({
@@ -66,8 +70,18 @@ export default function TrackTrickPage({
   embedded = false,
   onOpenLocalMarket,
   onOpenExternalMarket,
+  initialQuery = '',
+  initialQueryTrigger = 0,
+  geoLabel = '',
+  onLocateOfferOnMap,
 }: TrackTrickPageProps) {
-  const [queryText, setQueryText] = useState('');
+  const [queryText, setQueryText] = useState(initialQuery || '');
+
+  useEffect(() => {
+    if (initialQuery && initialQuery.trim().length > 0) {
+      setQueryText(initialQuery.trim());
+    }
+  }, [initialQuery, initialQueryTrigger]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysis, setAnalysis] = useState<TrackTrickAnalysisData | null>(null);
   const [savedReports, setSavedReports] = useState<any[]>([]);
@@ -234,6 +248,15 @@ export default function TrackTrickPage({
               </div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
+              {onLocateOfferOnMap && (
+                <button
+                  type="button"
+                  onClick={() => onLocateOfferOnMap(queryText || geoLabel || '')}
+                  className="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-[10px] font-black text-[#00ff66] hover:border-[#00ff66] cursor-pointer"
+                >
+                  📍 Mappa
+                </button>
+              )}
               {onOpenLocalMarket && (
                 <button
                   type="button"

@@ -2958,8 +2958,23 @@ export default function Globo3D({
     };
   }, []); // Dipendenze vuote: la scena Three.js e OrbitControls restano stabili senza MAI resettare la vista durante lo zoom
 
-  // Sincronizzazione reattiva dei marker e dei cartellini flottanti sul globo 3D
-  // I PIN di nationalMarkersGroup (paesi, annunci, esercenti e utenti) restano SEMPRE visibili anche con satellite attivo.
+  // Sincronizzazione reattiva dei marker e dei cartellini flottanti sul globo 3D con la Flotta 11 Satelliti
+  const [fleetFilterState, setFleetFilterState] = useState(() => {
+    const initial = {};
+    satelliteEngine.getAllSatellites().forEach((sat) => {
+      initial[sat.id] = Boolean(sat.isActive);
+    });
+    return initial;
+  });
+  useEffect(() => {
+    const unsub = satelliteEngine.subscribe((next) => {
+      if (next && typeof next === 'object') setFleetFilterState({ ...next });
+    });
+    return () => {
+      if (typeof unsub === 'function') unsub();
+    };
+  }, []);
+
   useEffect(() => {
     const allowedIds = new Set((listings || []).map((item) => item.id));
     const isChatOnly = activeChannel === 'CHAT';
@@ -2968,13 +2983,21 @@ export default function Globo3D({
       activeChannel === 'CREATOR_ADS' ||
       activeChannel === 'BUSINESS_ADS';
 
+    const showMarket = fleetFilterState?.GLOBAL_MARKET_SAT !== false;
+    const showKm0 = fleetFilterState?.KM0_SAT !== false;
+    const showStores = fleetFilterState?.PUBLISH_STORE_SAT !== false;
+    const showAds = fleetFilterState?.CREATOR_ADS_SAT !== false;
+    const showChat = fleetFilterState?.PI_CHAT_SAT !== false;
+
     if (nationalMarkersGroupRef.current) {
       nationalMarkersGroupRef.current.visible = !activeChannel;
     }
 
     globeListingEntriesRef.current.forEach(({ id, group, sprite }) => {
       if (!group) return;
-      group.visible = allowedIds.has(id);
+      const item = (listings || []).find((l) => l?.id === id);
+      const isKm0Item = String(item?.category || '').toLowerCase().includes('km') || Boolean(item?.isKmZero);
+      group.visible = allowedIds.has(id) && (isKm0Item ? showKm0 : showMarket);
       if (sprite) {
         sprite.visible = Boolean(activeChannel) || allowedIds.size <= 6;
       }
@@ -2982,16 +3005,16 @@ export default function Globo3D({
 
     globeMerchantGroupsRef.current.forEach(({ group, sprite }) => {
       if (!group) return;
-      group.visible = true;
+      group.visible = showStores || showAds;
       if (sprite) sprite.visible = isBusinessOnly;
     });
 
     globeChatGroupsRef.current.forEach(({ group, sprite }) => {
       if (!group) return;
-      group.visible = true;
+      group.visible = showChat;
       if (sprite) sprite.visible = isChatOnly;
     });
-  }, [listings, activeChannel]);
+  }, [listings, activeChannel, fleetFilterState]);
 
   // Ascolta trigger esterno di reset al Mondo
   useEffect(() => {
