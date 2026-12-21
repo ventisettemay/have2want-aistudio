@@ -6,6 +6,7 @@ import { ITALIAN_REGIONS, SPONSORED_BUSINESSES } from '@/data/regions';
 import { WORLD_COUNTRIES, findNearestCountry, findCountryByNameOrCode, isValidCoord } from '@/lib/worldAtlas';
 import { createPoliticalGlobeTexture } from '@/lib/politicalGlobeTexture';
 import { classifyMerchantPin } from '@/lib/merchantPinClassifier';
+import { ACTIVE_CHAT_USERS } from '@/data/chatUsers';
 import { Globe, RefreshCw, Compass, ZoomIn, ZoomOut, Eye, Sparkles, MapPin, ArrowRight, Layers, Plus, Minus, Disc, X, Maximize2, Minimize2, CloudRain, CloudSun, Satellite, AlertTriangle, Radio, SlidersHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -181,7 +182,7 @@ export default function Globo3D({
   sponsoredBusinesses = SPONSORED_BUSINESSES,
   onSelectSponsor = null,
   activeChannel = null,
-  activeChatUsers = [],
+  activeChatUsers = ACTIVE_CHAT_USERS,
   onSelectChatUser = null,
   isPaused = false,
 }) {
@@ -728,15 +729,19 @@ export default function Globo3D({
     const starPos = new Float32Array(starsCount * 3);
     const starColors = new Float32Array(starsCount * 3);
 
+    const randStarBuf = new Uint32Array(starsCount * 4);
+    globalThis.crypto.getRandomValues(randStarBuf);
     for (let i = 0; i < starsCount; i++) {
-      const radius = 550 + Math.random() * 350;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(Math.random() * 2 - 1);
+      const r0 = randStarBuf[i * 4] / 4294967296;
+      const r1 = randStarBuf[i * 4 + 1] / 4294967296;
+      const r2 = randStarBuf[i * 4 + 2] / 4294967296;
+      const rand = randStarBuf[i * 4 + 3] / 4294967296;
+      const radius = 550 + r0 * 350;
+      const theta = r1 * Math.PI * 2;
+      const phi = Math.acos(r2 * 2 - 1);
       starPos[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
       starPos[i * 3 + 1] = radius * Math.sin(phi) * Math.sin(theta);
       starPos[i * 3 + 2] = radius * Math.cos(phi);
-
-      const rand = Math.random();
       if (rand > 0.6) {
         starColors[i * 3] = 0.2; starColors[i * 3 + 1] = 0.8; starColors[i * 3 + 2] = 1.0;
       } else if (rand > 0.3) {
@@ -764,20 +769,29 @@ export default function Globo3D({
 
     const raggioGlobo = 60;
     const textureLoader = new THREE.TextureLoader();
+    const loadSafeTexture = (url, isSrgb = false) => {
+      const tex = textureLoader.load(
+        url,
+        undefined,
+        undefined,
+        () => {
+          console.warn(`[Globo3D] Texture non disponibile o non decodificabile: ${url}`);
+        }
+      );
+      if (isSrgb) {
+        tex.colorSpace = THREE.SRGBColorSpace;
+      }
+      tex.anisotropy = maxAnisotropy;
+      return tex;
+    };
 
     // Sfera base con texture terrestre ad alta definizione
     const globoGeo = new THREE.SphereGeometry(raggioGlobo, 64, 64);
     const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy?.() || 1);
-    const earthTexture = textureLoader.load('/textures/earth_atmos_2048.jpg');
-    earthTexture.colorSpace = THREE.SRGBColorSpace;
-    earthTexture.anisotropy = maxAnisotropy;
-    const earthNight = textureLoader.load('/textures/earth_night.jpg');
-    earthNight.colorSpace = THREE.SRGBColorSpace;
-    earthNight.anisotropy = maxAnisotropy;
-    const earthNormal = textureLoader.load('/textures/earth_normal_2048.jpg');
-    earthNormal.anisotropy = maxAnisotropy;
-    const earthSpecular = textureLoader.load('/textures/earth_specular_2048.jpg');
-    earthSpecular.anisotropy = maxAnisotropy;
+    const earthTexture = loadSafeTexture('/textures/earth_atmos_2048.jpg', true);
+    const earthNight = loadSafeTexture('/textures/earth_night.jpg', true);
+    const earthNormal = loadSafeTexture('/textures/earth_normal_2048.jpg', false);
+    const earthSpecular = loadSafeTexture('/textures/earth_specular_2048.jpg', false);
 
     const sunNormalizedDir = sunLight.position.clone().normalize();
 
@@ -987,11 +1001,9 @@ export default function Globo3D({
     let timelineFramesCache = [];
 
     // Strato nuvoloso atmosferico morbido e privo di artefatti/quadratini (5-tap blur + soglia smoothstep)
-    const staticCloudsTexture = textureLoader.load('/textures/earth_clouds_1024.png');
-    staticCloudsTexture.colorSpace = THREE.SRGBColorSpace;
+    const staticCloudsTexture = loadSafeTexture('/textures/earth_clouds_1024.png', true);
     staticCloudsTexture.minFilter = THREE.LinearFilter;
     staticCloudsTexture.magFilter = THREE.LinearFilter;
-    staticCloudsTexture.anisotropy = maxAnisotropy;
     const staticCloudsGeo = new THREE.SphereGeometry(raggioGlobo + 0.48, 64, 48);
     const staticCloudsMat = new THREE.ShaderMaterial({
       uniforms: {
@@ -1518,13 +1530,13 @@ export default function Globo3D({
       }
     });
 
-    ALL_COUNTRIES_DATA.forEach((country) => {
+    COUNTRIES.forEach((country) => {
       if (!isValidCoord(country.lat, country.lng)) return;
       const countryItems = countryListingsMap.get(country.id) || [];
       const listingsCount = countryItems.length;
 
-      // Mostriamo tutti i 195 paesi sovrani e microstati per selezione touch geografica a costo zero
-      const isKeyHub = true;
+      // Mostriamo la bandiera se ci sono annunci nel paese, oppure per i paesi pioniere principali
+      const isKeyHub = ['it', 'fr', 'es', 'de', 'gb', 'ch', 'us', 'jp', 'eg', 'za', 'ng', 'ke', 'ma', 'gh', 'ci', 'sn', 'dz', 'tn', 'cg', 'cd'].includes(country.id);
       if (listingsCount === 0 && !isKeyHub) return;
 
       const pos = convertiCoordinate(country.lat, country.lng, raggioGlobo);
@@ -1672,7 +1684,11 @@ export default function Globo3D({
       const pinVisual = classifyMerchantPin(biz);
 
       const merchantGroup = new THREE.Group();
-      nationalMarkersGroup.add(merchantGroup);
+      merchantGroup.visible =
+        activeChannelRef.current === 'PUBLISH_STORE' ||
+        activeChannelRef.current === 'CREATOR_ADS' ||
+        activeChannelRef.current === 'BUSINESS_ADS';
+      globeGroup.add(merchantGroup);
 
       const pos = convertiCoordinate(biz.lat, biz.lng, raggioGlobo);
       const normal = pos.clone().normalize();
@@ -1787,10 +1803,10 @@ export default function Globo3D({
       }
     });
 
-    // D) CANALE CHAT: UTENTI ATTIVI PIONEER CON SIMBOLI 👨 E 👩
-    // Mostra PIN geografici esclusivamente con consenso esplicito alla condivisione della posizione e online
-    const rawChatUsers = Array.isArray(activeChatUsersRef.current) ? activeChatUsersRef.current : [];
-    const chatUsersList = rawChatUsers.filter((user) => user && user.isOnline && user.hasGeoConsent === true);
+    // D) CANALE CHAT: UTENTI ATTIVI PIONEER CON SIMBOLI 👨 E 👩 (solo consenso geo reale)
+    const chatUsersList = Array.isArray(activeChatUsersRef.current)
+      ? activeChatUsersRef.current.filter((u) => u && u.isOnline !== false && u.hasGeoConsent === true)
+      : [];
     chatUsersList.forEach((user) => {
       if (!isValidCoord(user.lat, user.lng)) return;
 
@@ -2287,8 +2303,15 @@ export default function Globo3D({
             return;
           }
 
-          // Se è un marker di un'attività commerciale / sponsor (Filtro: apre scheda interna SOLO per inserzionisti paganti)
-          if (markerObj.userData && markerObj.userData.isMerchantPin && markerObj.userData.biz) {
+          // Se è un marker di un'attività commerciale / sponsor (attivo solo nei canali commerciali dedicati)
+          if (
+            markerObj.userData &&
+            markerObj.userData.isMerchantPin &&
+            markerObj.userData.biz &&
+            (activeChannelRef.current === 'PUBLISH_STORE' ||
+              activeChannelRef.current === 'CREATOR_ADS' ||
+              activeChannelRef.current === 'BUSINESS_ADS')
+          ) {
             const biz = markerObj.userData.biz;
             const pinVisual = markerObj.userData.pinVisual;
             if (pinVisual.hasAd) {
@@ -2859,7 +2882,7 @@ export default function Globo3D({
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       renderer.setSize(width, height);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
 
       // Aggiorna la vista globale proporzionale su smartphone (<768px), orientamento o ridimensionamento
       const isMobile = (typeof window !== 'undefined' && window.innerWidth < 768) || width < 768;
@@ -2973,27 +2996,6 @@ export default function Globo3D({
   }, []);
 
   useEffect(() => {
-    const isSatelliteActive = Boolean(selectedSatelliteId || focusedSatelliteId || activeChannel === 'SATELLITE');
-
-    if (isSatelliteActive) {
-      if (nationalMarkersGroupRef.current) {
-        nationalMarkersGroupRef.current.visible = false;
-      }
-      globeListingEntriesRef.current.forEach(({ group, sprite }) => {
-        if (group) group.visible = false;
-        if (sprite) sprite.visible = false;
-      });
-      globeMerchantGroupsRef.current.forEach(({ group, sprite }) => {
-        if (group) group.visible = false;
-        if (sprite) sprite.visible = false;
-      });
-      globeChatGroupsRef.current.forEach(({ group, sprite }) => {
-        if (group) group.visible = false;
-        if (sprite) sprite.visible = false;
-      });
-      return;
-    }
-
     const allowedIds = new Set((listings || []).map((item) => item.id));
     const isChatOnly = activeChannel === 'CHAT';
     const isBusinessOnly =
@@ -3023,7 +3025,7 @@ export default function Globo3D({
 
     globeMerchantGroupsRef.current.forEach(({ group, sprite }) => {
       if (!group) return;
-      group.visible = showStores || showAds;
+      group.visible = isBusinessOnly && (showStores || showAds);
       if (sprite) sprite.visible = isBusinessOnly;
     });
 
@@ -3032,7 +3034,7 @@ export default function Globo3D({
       group.visible = showChat;
       if (sprite) sprite.visible = isChatOnly;
     });
-  }, [listings, activeChannel, selectedSatelliteId, focusedSatelliteId, fleetFilterState]);
+  }, [listings, activeChannel, fleetFilterState]);
 
   // Ascolta trigger esterno di reset al Mondo
   useEffect(() => {

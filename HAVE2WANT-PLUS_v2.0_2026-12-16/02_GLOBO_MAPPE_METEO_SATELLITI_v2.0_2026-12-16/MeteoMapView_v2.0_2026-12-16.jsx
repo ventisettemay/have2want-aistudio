@@ -37,7 +37,8 @@ import {
   buildRainViewerMapLibreTileUrl,
 } from '@/lib/rainViewerGlobeLayer';
 import { isValidCoord, WORLD_COUNTRIES } from '@/lib/worldAtlas';
-import { SPONSORED_BUSINESSES, ITALIAN_REGIONS } from '@/data/regions';
+import { ITALIAN_REGIONS } from '@/data/regions';
+import { satelliteEngine } from '@/lib/satelliteModularEngine';
 
 export default function MeteoMapView({
   place = null,
@@ -80,7 +81,34 @@ export default function MeteoMapView({
   const [radarHost, setRadarHost] = useState('https://maps.dwd.de/geoserver/dwd/wms');
   const [radarFrames, setRadarFrames] = useState([]);
   const [radarFrameIdx, setRadarFrameIdx] = useState(0);
-  const [pinsEnabled, setPinsEnabled] = useState(true);
+  // Meteo isolato per default: nessun PIN/cluster sopra la mappa meteo finché non richiesto
+  const [pinsEnabled, setPinsEnabled] = useState(false);
+  const [satelliteState, setSatelliteState] = useState(() => {
+    const init = {};
+    satelliteEngine.getAllSatellites().forEach((s) => {
+      init[s.id] = s.isActive;
+    });
+    return init;
+  });
+
+  useEffect(() => {
+    const unsub = satelliteEngine.subscribe((next) => {
+      setSatelliteState(next);
+      const anyPinSatActive = Boolean(
+        next?.GLOBAL_MARKET_SAT ||
+          next?.KM0_SAT ||
+          next?.PUBLISH_STORE_SAT ||
+          next?.CREATOR_ADS_SAT ||
+          next?.PI_CHAT_SAT
+      );
+      if (!anyPinSatActive) {
+        setPinsEnabled(false);
+      }
+    });
+    return () => {
+      if (typeof unsub === 'function') unsub();
+    };
+  }, []);
 
   const [weather, setWeather] = useState(null);
   const [marine, setMarine] = useState(null);
@@ -284,9 +312,16 @@ export default function MeteoMapView({
 
   const allPins = useMemo(() => {
     const out = [];
+    const showMarket = satelliteState?.GLOBAL_MARKET_SAT !== false;
+    const showKm0 = satelliteState?.KM0_SAT !== false;
+    const showBiz = satelliteState?.PUBLISH_STORE_SAT !== false || satelliteState?.CREATOR_ADS_SAT !== false;
+    const showChat = satelliteState?.PI_CHAT_SAT !== false;
+
     if (Array.isArray(listings)) {
       listings.slice(0, 60).forEach((item, idx) => {
         if (!isValidCoord(item?.lat, item?.lng)) return;
+        const isKm0 = String(item?.category || '').toLowerCase().includes('km') || Boolean(item?.isKmZero);
+        if (isKm0 ? !showKm0 : !showMarket) return;
         out.push({
           kind: 'listing',
           id: item.id || `m_l_${idx}`,
@@ -300,8 +335,7 @@ export default function MeteoMapView({
         });
       });
     }
-    const bizSource =
-      Array.isArray(businesses) && businesses.length > 0 ? businesses : SPONSORED_BUSINESSES;
+    const bizSource = showBiz && Array.isArray(businesses) ? businesses : [];
     bizSource.slice(0, 60).forEach((biz, idx) => {
       if (!isValidCoord(biz?.lat, biz?.lng)) return;
       out.push({
@@ -316,7 +350,7 @@ export default function MeteoMapView({
         raw: biz,
       });
     });
-    if (Array.isArray(chatUsers)) {
+    if (showChat && Array.isArray(chatUsers)) {
       chatUsers.forEach((u, idx) => {
         if (!u?.isOnline || u?.hasGeoConsent !== true || !isValidCoord(u?.lat, u?.lng)) return;
         out.push({
@@ -333,7 +367,7 @@ export default function MeteoMapView({
       });
     }
     return out;
-  }, [listings, businesses, chatUsers]);
+  }, [listings, businesses, chatUsers, satelliteState]);
 
   // Inizializzazione singola del Globo 3D HD continuo (MapLibre GL projection: 'globe' + Esri World Imagery HD)
   useEffect(() => {
@@ -407,6 +441,13 @@ export default function MeteoMapView({
     });
 
     mapRef.current = map;
+
+    map.on('error', (evt) => {
+      const msg = evt?.error?.message || '';
+      if (msg) {
+        console.warn('[MeteoMapView] Tile/Style warning:', msg);
+      }
+    });
 
     map.on('click', (e) => {
       const { lng, lat } = e.lngLat || {};
@@ -624,9 +665,7 @@ export default function MeteoMapView({
         map.addSource(sourceId, {
           type: 'geojson',
           data: pinsGeoJson,
-          cluster: true,
-          clusterMaxZoom: 14,
-          clusterRadius: 44,
+          cluster: false,
         });
 
         map.addLayer({

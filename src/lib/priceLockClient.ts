@@ -130,3 +130,57 @@ export async function fetchPriceLock(id: string, signal?: AbortSignal): Promise<
   const payload = (await res.json()) as { lock: PriceLock };
   return payload.lock;
 }
+
+export interface PricingQuote {
+  success: boolean;
+  sandbox?: boolean;
+  countryCode: string;
+  countryName: string;
+  currencyCode: string | null;
+  currencyType: string | null;
+  currencyFallback: boolean;
+  durationDays: number;
+  durationFactor: number;
+  B: number;
+  B_currency: string;
+  I: number;
+  I_source: string;
+  launchCoefficient: number;
+  discountPercent: number;
+  piPriceUsd: number;
+  piPriceEur: number | null;
+  piPriceSource: string;
+  piPriceFetchedAt: string;
+  piPriceIsStale: boolean;
+  fullAmountPi: number;
+  discountedAmountPi: number;
+  amountPi: number;
+  localEquivalent: PriceLockLocalEquivalent | null;
+  fullLocalEquivalent: PriceLockLocalEquivalent | null;
+}
+
+const QUOTE_CACHE = new Map<string, { quote: PricingQuote; cachedAt: number }>();
+const QUOTE_CACHE_TTL_MS = 60_000;
+
+export async function fetchPricingQuote(
+  countryCode: string = 'IT',
+  durationDays: number = 7,
+  signal?: AbortSignal
+): Promise<PricingQuote> {
+  const normalizedCountry = (countryCode || 'IT').trim().toUpperCase();
+  const normalizedDays = [1, 7, 14, 30].includes(Number(durationDays)) ? Number(durationDays) : 7;
+  const cacheKey = `${normalizedCountry}:${normalizedDays}`;
+  const cached = QUOTE_CACHE.get(cacheKey);
+  if (cached && Date.now() - cached.cachedAt < QUOTE_CACHE_TTL_MS) {
+    return cached.quote;
+  }
+
+  const res = await fetch(
+    `/api/pricing/quote?countryCode=${encodeURIComponent(normalizedCountry)}&durationDays=${normalizedDays}`,
+    { signal }
+  );
+  if (!res.ok) throw await parseError(res);
+  const payload = (await res.json()) as PricingQuote;
+  QUOTE_CACHE.set(cacheKey, { quote: payload, cachedAt: Date.now() });
+  return payload;
+}

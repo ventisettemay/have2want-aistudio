@@ -308,7 +308,7 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
               }`}
             >
               <Mic className="w-3.5 h-3.5" />
-              <span>4. Note Vocali & Stretta di Mano</span>
+              <span>4. Note Vocali & Punto d'Incontro</span>
             </button>
 
             <button
@@ -535,7 +535,7 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
               </div>
             )}
 
-            {/* TAB 4: COME INTERAGIRE: NOTE VOCALI P2P & STRETTA DI MANO */}
+            {/* TAB 4: COME INTERAGIRE: NOTE VOCALI P2P & PUNTO D'INCONTRO */}
             {activeTab === "p2p_voice" && (
               <div className="space-y-4">
                 <div className="space-y-3">
@@ -545,7 +545,7 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
                     </div>
                     <div>
                       <h3 className="text-sm sm:text-base font-black text-teal-300">
-                        Come Interagire: Note Vocali Private e Stretta di Mano con PIN
+                        Come Interagire: Note Vocali Private e Punto d'Incontro con PIN
                       </h3>
                       <p className="text-xs text-slate-300">
                         Comunica a voce senza rivelare il tuo numero privato; sigilla l'accordo con il protocollo a doppio PIN.
@@ -567,10 +567,10 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
                     <div className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
                       <div className="flex items-center gap-2 font-bold text-white">
                         <Handshake className="w-4 h-4 text-amber-400" />
-                        <span>Protocollo "Stretta di Mano"</span>
+                        <span>Protocollo "Punto d'Incontro"</span>
                       </div>
                       <p className="text-[11px] text-slate-400">
-                        Quando vi incontrate di persona per concludere lo scambio, attivate la <em>"Stretta di Mano"</em>: un PIN di sicurezza a 4 cifre viene digitato da entrambe le parti per registrare l'onorabilità dello scambio e aggiornare il Trust Score comunitario.
+                        Quando vi incontrate di persona per concludere lo scambio, attivate la <em>"Punto d'Incontro"</em>: un PIN di sicurezza a 4 cifre viene digitato da entrambe le parti per registrare l'onorabilità dello scambio e aggiornare il Trust Score comunitario.
                       </p>
                     </div>
                   </div>
@@ -1033,7 +1033,7 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
                     </div>
                   </div>
 
-                  {/* SPUNTA 5: STRETTA DI MANO P2P & SUPPORTO SOLIDALE NON MEDICO */}
+                  {/* SPUNTA 5: PUNTO D'INCONTRO P2P & SUPPORTO SOLIDALE NON MEDICO */}
                   <div
                     onClick={() => setCheckP2PHealth(!checkP2PHealth)}
                     className={`p-3.5 rounded-2xl border-2 transition-all cursor-pointer select-none ${
@@ -1053,7 +1053,7 @@ export const LegalWelcomeShield: React.FC<LegalWelcomeShieldProps> = ({
                       <div className="space-y-1 flex-1">
                         <div className="flex items-center justify-between">
                           <h5 className="font-bold text-white text-xs sm:text-sm">
-                            5. Stretta di Mano P2P, Verifica dei Beni & Esonero Medico/Clinico
+                            5. Punto d'Incontro P2P, Verifica dei Beni & Esonero Medico/Clinico
                           </h5>
                           <span className="text-[9px] font-mono uppercase text-teal-400 bg-teal-500/15 px-2 py-0.5 rounded font-bold">
                             P2P & Salute

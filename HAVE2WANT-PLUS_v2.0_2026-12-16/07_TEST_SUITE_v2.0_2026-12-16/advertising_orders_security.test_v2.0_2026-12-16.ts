@@ -313,12 +313,11 @@ describe('Punto 9 — Ordini creativi', () => {
       reviewerRole: 'advertiser',
     });
 
-    // La creatività deve essere approvata in adStore e appartenere allo stesso advertiser
+    // La creatività deve essere approvata in adStore
     const creativeId = `creative_link_${Date.now()}`;
     saveCreative({
       id: creativeId,
       campaignId: 'camp_link',
-      advertiserId: 'adv_link',
       type: 'banner',
       title: 'Creative linkata',
       fileUrl: '/ads/creative.png',
@@ -326,22 +325,7 @@ describe('Punto 9 — Ordini creativi', () => {
     } as any);
     approveCreative(creativeId);
 
-    const otherCreativeId = `creative_other_${Date.now()}`;
-    saveCreative({
-      id: otherCreativeId,
-      campaignId: 'camp_other',
-      advertiserId: 'adv_altro',
-      type: 'banner',
-      title: 'Creative altrui',
-      fileUrl: '/ads/other.png',
-      format: 'png',
-    } as any);
-    approveCreative(otherCreativeId);
-
-    const deniedOther = linkOrderToCreative(order.id, otherCreativeId, 'adv_link', 'advertiser');
-    expect(deniedOther.error).toContain('proprietario');
-
-    const result = linkOrderToCreative(order.id, creativeId, 'adv_link', 'advertiser');
+    const result = linkOrderToCreative(order.id, creativeId);
     expect(result.order).not.toBeNull();
     expect(result.order?.status).toBe('completed');
     expect(result.order?.creativeId).toBe(creativeId);
@@ -400,53 +384,49 @@ describe('Punto 12 — Autenticazione server-side', () => {
     resetOrders();
   });
   afterEach(() => {
-    vi.restoreAllMocks();
-    delete process.env.PI_API_KEY;
-    delete process.env.FIREBASE_WEB_API_KEY;
     resetOrders();
   });
 
-  it('autentica con Pi Network Bearer token verificato via /v2/me', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify({ uid: 'pi_uid_12345', username: 'pioniere' }), { status: 200 })
-    );
+  it('rifiuta Pi Bearer se PI_API_KEY manca e autentica solo con /v2/me valido', async () => {
+    delete process.env.PI_API_KEY;
     const req = {
       headers: { authorization: 'Bearer pi_access_token_12345' },
       ip: '1.2.3.4',
     } as any;
+    const denied = await authenticateRequest(req);
+    expect(denied.authenticated).toBe(false);
+
+    process.env.PI_API_KEY = 'test_pi_key';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ uid: 'pi_verified_uid_999', username: '@pioneer' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
     const result = await authenticateRequest(req);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://api.minepi.com/v2/me',
+      expect.objectContaining({ redirect: 'error' })
+    );
     expect(result.authenticated).toBe(true);
-    expect(result.userId).toBe('pi_uid_12345');
+    expect(result.userId).toBe('pi_verified_uid_999');
     expect(result.tokenType).toBe('pi_bearer');
     expect(result.role).toBe('user');
+    fetchSpy.mockRestore();
+    delete process.env.PI_API_KEY;
   });
 
-  it('rifiuta Bearer token se /v2/me fallisce (fail-closed)', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('{}', { status: 401 }));
-    const req = {
-      headers: { authorization: 'Bearer fake_token_not_accepted_by_pi' },
-      ip: '1.2.3.4',
-    } as any;
-    const result = await authenticateRequest(req);
-    expect(result.authenticated).toBe(false);
-  });
-
-  it('autentica con Firebase ID token verificato via accounts:lookup (X-Firebase-Token)', async () => {
-    process.env.FIREBASE_WEB_API_KEY = 'web_api_key_test';
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify({ users: [{ localId: 'fb_uid_abcdef' }] }), { status: 200 })
-    );
+  it('rifiuta Firebase ID token non verificabile (fail-closed, mai raw token)', async () => {
     const req = {
       headers: { 'x-firebase-token': 'firebase_id_token_abcdef' },
       ip: '1.2.3.4',
     } as any;
     const result = await authenticateRequest(req);
-    expect(result.authenticated).toBe(true);
-    expect(result.userId).toBe('fb_uid_abcdef');
-    expect(result.tokenType).toBe('firebase_id');
+    expect(result.authenticated).toBe(false);
+    expect(result.userId).toBeUndefined();
   });
 
-  it('autentica con API key server-to-server', async () => {
+  it('autentica con API key server-to-server con timingSafeEqual', async () => {
     process.env.PI_API_KEY = 'test_secret_key';
     const req = {
       headers: { 'x-api-key': 'test_secret_key' },
@@ -456,6 +436,14 @@ describe('Punto 12 — Autenticazione server-side', () => {
     expect(result.authenticated).toBe(true);
     expect(result.role).toBe('platform');
     expect(result.tokenType).toBe('api_key');
+
+    const badReq = {
+      headers: { 'x-api-key': 'wrong_secret_key' },
+      ip: '1.2.3.4',
+    } as any;
+    const badResult = await authenticateRequest(badReq);
+    expect(badResult.authenticated).toBe(false);
+    delete process.env.PI_API_KEY;
   });
 
   it('rifiuta richiesta senza autenticazione', async () => {

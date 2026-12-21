@@ -15,7 +15,7 @@ export type AdLedgerAccount =
   | 'user_pi_balance'
   | 'platform_commission'
   | 'refund';
-export type AdRewardType = 'promo_points' | 'monetary' | 'pi' | 'none';
+export type AdRewardType = 'promo_points' | 'monetary' | 'pi';
 
 export interface AdTargeting {
   countryCode?: string;
@@ -50,7 +50,6 @@ export interface AdCampaign {
   minVisibilityDurationMs?: number;
   startDate: number;
   endDate: number;
-  expiresAt?: number;
   status: AdCampaignStatus;
   targeting: AdTargeting;
   pricing?: AdPricingSnapshot;
@@ -82,7 +81,6 @@ export interface AdCreativeInput {
 export interface AdCreative {
   id: string;
   campaignId: string;
-  advertiserId?: string;
   type: AdCreativeType;
   title?: string;
   cta?: string;
@@ -104,7 +102,6 @@ export interface AdSessionToken {
   nonce: string;
   userId: string;
   campaignId: string;
-  creativeId: string;
   issuedAt: number;
   expiresAt: number;
   signature: string;
@@ -196,7 +193,7 @@ export interface CertifyImpressionInput {
   creativeId: string;
   userId: string;
   sessionToken: string;
-  sessionSignature: string;
+  sessionSignature?: string;
   nonce: string;
   idempotencyKey: string;
   visibilityDurationMs?: number;
@@ -204,22 +201,8 @@ export interface CertifyImpressionInput {
   userAgentHash?: string;
 }
 
-export interface PublicAdCampaignDto {
-  id: string;
-  title: string;
-  description?: string;
-  startDate: number;
-  endDate: number;
-  status: AdCampaignStatus;
-  targeting: AdTargeting;
-  creativeIds: string[];
-  minVisibilityDurationMs?: number;
-  createdAt: number;
-  updatedAt: number;
-}
-
 export interface AdFeedItem {
-  campaign: PublicAdCampaignDto;
+  campaign: AdCampaign;
   creative: AdCreative;
   sessionToken: AdSessionToken;
   impressionToken: string;

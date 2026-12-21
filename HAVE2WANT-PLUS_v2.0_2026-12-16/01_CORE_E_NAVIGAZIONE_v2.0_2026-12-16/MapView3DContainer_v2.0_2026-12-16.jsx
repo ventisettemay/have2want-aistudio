@@ -1,6 +1,6 @@
 // HAVE2WANT PLUS — T Rovesciata (Riorganizzazione Strutturale ⊥)
 // Motore unico a 4 livelli verticali (0: HOME Globo, +1: Geopolitico, +2: Mappa 3D, +3: Meteo Live)
-// e 11 pagine orizzontali con HOME al centro (indice 5), singola istanza persistente di Globo3D.
+// e 13 pagine orizzontali con HOME al centro (indice 5), singola istanza persistente di Globo3D.
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Globo3D from './Globo3D';
@@ -12,12 +12,15 @@ import GlobalCarpoolModal from './GlobalCarpoolModal';
 import ExternalPlaceDetailModal from './ExternalPlaceDetailModal';
 import VetrinaKmZero from './VetrinaKmZero';
 import { GlobalMarketplaceView } from './GlobalMarketplaceView';
+import ProdottiMondoPage from './ProdottiMondoPage';
 import LiveWeatherModal from './LiveWeatherModal';
 import StreetView360Modal from './StreetView360Modal';
 import ActionFlowHubModal from './ActionFlowHubModal';
+import TrackTrickPage from './TrackTrickPage';
+import OrbitalSatellitesHub from './OrbitalSatellitesHub';
 import WorldEmergencyModal from './WorldEmergencyModal';
 import MerchantDetailModal from './MerchantDetailModal';
-import StrettaDiMano from './StrettaDiMano';
+import PuntoIncontro from './PuntoIncontro';
 import {
   PubblicitaPage,
   DefiancePage,
@@ -450,6 +453,7 @@ export default function MapView3DContainer({
   const [focusSatelliteTrigger, setFocusSatelliteTrigger] = useState(externalFocusSatelliteTrigger);
   const [focusedListingState, setFocusedListingState] = useState({ id: null, trigger: 0 });
   const [focusedPulseState, setFocusedPulseState] = useState({ id: null, trigger: 0 });
+  const [trackTrickQueryState, setTrackTrickQueryState] = useState({ query: '', trigger: 0 });
   const [externalFocusEntity, setExternalFocusEntity] = useState(null);
 
   const [externalSearchQuery, setExternalSearchQuery] = useState('offerte');
@@ -457,8 +461,38 @@ export default function MapView3DContainer({
     () => resolveCountryData(selectedCountryId)?.code || 'GLOBAL'
   );
 
-  const [h2wCommercialAds, setH2wCommercialAds] = useState([]);
-  const [defianceCreatorVideos, setDefianceCreatorVideos] = useState([]);
+  const [h2wCommercialAds, setH2wCommercialAds] = useState(() => {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('h2w_commercial_ads_v1') : null;
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [defianceCreatorVideos, setDefianceCreatorVideos] = useState(() => {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('h2w_creator_videos_v1') : null;
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('h2w_commercial_ads_v1', JSON.stringify(h2wCommercialAds.slice(0, 12)));
+    } catch {
+      // storage quota safe
+    }
+  }, [h2wCommercialAds]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('h2w_creator_videos_v1', JSON.stringify(defianceCreatorVideos.slice(0, 12)));
+    } catch {
+      // storage quota safe
+    }
+  }, [defianceCreatorVideos]);
   const [zoneModalOverride, setZoneModalOverride] = useState(null);
 
   // Contesto geografico sicuro unificato (utilizzato su tutti i 4 livelli verticali + modali)
@@ -486,6 +520,11 @@ export default function MapView3DContainer({
       toast.info(`Mappa aperta su ${safeGeoContext.label}: coordinate esatte non presenti per questa scheda.`);
     }
   }, [setHorizontal, setVertical, safeGeoContext?.label]);
+
+  const handleOpenTrackTrickWithQuery = useCallback((query) => {
+    setTrackTrickQueryState({ query: String(query || '').trim(), trigger: Date.now() });
+    setHorizontal(8);
+  }, [setHorizontal]);
 
   const safeWeatherPlace = useMemo(() => {
     const activeMeta = selectedCountry || identifiedZone;
@@ -518,7 +557,7 @@ export default function MapView3DContainer({
         setChatInitialTab(target.subTab === 'VIDEO' ? 'VIDEO' : 'CHAT');
       } else if (target.horizontalIndex === 6 && target.subTab) {
         setMarketplaceInitialSection(target.subTab);
-      } else if (target.horizontalIndex === 10 && target.subTab) {
+      } else if (target.horizontalIndex === 12 && target.subTab) {
         setProfileInitialTab(target.subTab);
       }
       if (target.satelliteChannel !== undefined) {
@@ -1244,7 +1283,7 @@ export default function MapView3DContainer({
             </div>
           )}
 
-          {/* LIVELLO +2: MAPPA (Urbano3D - edifici 3D, strade OSRM, PIN, servizi territoriali) */}
+          {/* LIVELLO +2: MAPPA (Globo 3D -> Mappa Stradale HD Globale, barra unica gestita da Urbano3D) */}
           {hasMountedUrbano && (
             <div
               id="inverted-t-level-mappa"
@@ -1317,12 +1356,12 @@ export default function MapView3DContainer({
                   setDefianceSubTab('HUB');
                   setHorizontal(3);
                 }}
-                onVerifyPrice={() => setHorizontal(9)}
+                onVerifyPrice={(q) => handleOpenTrackTrickWithQuery(q)}
                 onOpenCreatorAds={() => {
                   setPubblicitaSubTab('STUDIO');
                   setHorizontal(2);
                 }}
-                onOpenActionFlow={() => setHorizontal(9)}
+                onOpenActionFlow={() => setHorizontal(11)}
               />
             </div>
           )}
@@ -1337,16 +1376,11 @@ export default function MapView3DContainer({
                 place={safeWeatherPlace}
                 country={selectedCountry}
                 listings={listings}
-                businesses={sponsoredBusinesses}
+                businesses={[]}
                 weatherEffectsEnabled={weatherEffectsEnabled}
                 onToggleWeatherEffects={(nextEnabled) => setWeatherEffectsEnabled(Boolean(nextEnabled))}
                 onOpenCountrySelector={onOpenCountrySelector}
                 onSelectListing={handleBuildingSelect}
-                onSelectBusiness={(biz) => {
-                  setSelectedMerchantModal(biz);
-                  setHorizontal(1);
-                  toast.success(`Vetrina PIN: ${biz.name}`);
-                }}
                 onBackToGlobe={() => setVertical(0)}
                 onSheetOpenChange={setMeteoSheetOpen}
               />
@@ -1441,11 +1475,16 @@ export default function MapView3DContainer({
             <DefiancePage
               initialSubTab={defianceSubTab}
               currentCountryCode={selectedCountry?.code || 'GLOBAL'}
+              currentLocation={{
+                lat: safeGeoContext.coords?.lat ?? null,
+                lng: safeGeoContext.coords?.lng ?? null,
+                city: selectedCountry?.name || savedUserCity || '',
+              }}
               defianceCreatorVideos={defianceCreatorVideos}
               focusedVideoId={focusedPulseState.id}
               focusedVideoTrigger={focusedPulseState.trigger}
               onLocateVideoOnMap={(vid) => handleLocateEntityOnMap('pulse_video', vid)}
-              onVerifyVideoPrice={() => setHorizontal(9)}
+              onVerifyVideoPrice={(vid) => handleOpenTrackTrickWithQuery(vid?.title || '')}
               onOpenCreatorChat={(vid) => {
                 setVoiceChatRecipient({
                   name: vid?.creator || 'Creator DefiancePulse',
@@ -1507,7 +1546,7 @@ export default function MapView3DContainer({
               focusedListingId={focusedListingState.id}
               focusedListingTrigger={focusedListingState.trigger}
               onLocateListing={(item) => handleLocateEntityOnMap('listing', item)}
-              onVerifyListingPrice={() => setHorizontal(9)}
+              onVerifyListingPrice={(item) => handleOpenTrackTrickWithQuery(item?.title || '')}
               onOpenChatWithSeller={(item) => {
                 setVoiceChatRecipient({
                   name: item?.authorName || item?.author?.username || item?.title || 'Venditore P2P',
@@ -1533,12 +1572,62 @@ export default function MapView3DContainer({
         )}
 
         {/* ================================================================
-            PAGINA 7: MARKET ESTERNI
+            PAGINA 7: PRODOTTI DEL MONDO (Catalogo Fisico Globale in Pi Coin)
            ================================================================ */}
         {visitedPages.has(7) && (
           <div
-            id="inverted-t-page-market-esterni"
+            id="inverted-t-page-prodotti-mondo"
             className={horizontalIndex === 7 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
+          >
+            <ProdottiMondoPage
+              externalSearchQuery={searchQuery}
+              externalCategory={selectedCategory === 'ALL' ? 'ALL' : selectedCategory}
+              currentUser={currentProfile}
+              onVerifyProduct={(prod) => handleOpenTrackTrickWithQuery(prod?.title || prod?.sku || '')}
+              onOpenMarketplace={() => setHorizontal(6)}
+              onLocateOnMap={() => {
+                setHasMountedUrbano(true);
+                setHorizontal(HOME_HORIZONTAL_INDEX);
+                setVertical(2);
+              }}
+            />
+          </div>
+        )}
+
+        {/* ================================================================
+            PAGINA 8: TRACK & TRICK — radar antifrode autonomo, tra Prodotti del Mondo e Market esterni
+           ================================================================ */}
+        {visitedPages.has(8) && (
+          <div
+            id="inverted-t-page-tracktrick"
+            className={horizontalIndex === 8 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-[#0a0800]' : 'hidden'}
+          >
+            <TrackTrickPage
+              embedded={true}
+              isOpen={true}
+              listings={listings}
+              initialQuery={trackTrickQueryState.query}
+              initialQueryTrigger={trackTrickQueryState.trigger}
+              geoLabel={safeGeoContext.label}
+              onLocateOfferOnMap={(q) => {
+                setHasMountedUrbano(true);
+                setHorizontal(HOME_HORIZONTAL_INDEX);
+                setVertical(2);
+                if (q) toast.info(`Mappa aperta per "${q}"`);
+              }}
+              onOpenLocalMarket={() => setHorizontal(6)}
+              onOpenExternalMarket={() => setHorizontal(9)}
+            />
+          </div>
+        )}
+
+        {/* ================================================================
+            PAGINA 9: MARKET ESTERNI
+           ================================================================ */}
+        {visitedPages.has(9) && (
+          <div
+            id="inverted-t-page-market-esterni"
+            className={horizontalIndex === 9 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
           >
             <MarketEsterniPage
               externalSearchQuery={externalSearchQuery}
@@ -1550,12 +1639,12 @@ export default function MapView3DContainer({
         )}
 
         {/* ================================================================
-            PAGINA 8: KM0
+            PAGINA 10: KM0
            ================================================================ */}
-        {visitedPages.has(8) && (
+        {visitedPages.has(10) && (
           <div
             id="inverted-t-page-km0"
-            className={horizontalIndex === 8 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 10 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
           >
             <VetrinaKmZero
               isOpen={true}
@@ -1575,12 +1664,12 @@ export default function MapView3DContainer({
         )}
 
         {/* ================================================================
-            PAGINA 9: ACTIONFLOW
+            PAGINA 11: ACTIONFLOW
            ================================================================ */}
-        {visitedPages.has(9) && (
+        {visitedPages.has(11) && (
           <div
             id="inverted-t-page-actionflow"
-            className={horizontalIndex === 9 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 11 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
           >
             <ActionFlowHubModal
               isOpen={true}
@@ -1588,6 +1677,7 @@ export default function MapView3DContainer({
               geoLabel={safeGeoContext.label}
               countryCode={safeGeoContext.countryCode}
               onClose={() => setHorizontal(HOME_HORIZONTAL_INDEX)}
+              onOpenTrackTrickPage={() => setHorizontal(8)}
               onLocateOnMap={() => {
                 setHasMountedUrbano(true);
                 setHorizontal(HOME_HORIZONTAL_INDEX);
@@ -1599,12 +1689,12 @@ export default function MapView3DContainer({
         )}
 
         {/* ================================================================
-            PAGINA 10: PROFILO
+            PAGINA 12: PROFILO
            ================================================================ */}
-        {visitedPages.has(10) && (
+        {visitedPages.has(12) && (
           <div
             id="inverted-t-page-profilo"
-            className={horizontalIndex === 10 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 12 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
           >
             <ProfileWalletModal
               isOpen={true}
@@ -1631,6 +1721,7 @@ export default function MapView3DContainer({
               isDiscreetMode={isDiscreetMode}
               proximityLabel={proximityLabel}
               initialTab={profileInitialTab}
+              onOpenTrackTrickPage={() => setHorizontal(8)}
             />
           </div>
         )}
@@ -1656,11 +1747,11 @@ export default function MapView3DContainer({
             >
               ✕
             </button>
-            <StrettaDiMano
+            <PuntoIncontro
               listing={handshakeListing}
-              currentProfile={currentProfile || { id: 'pioneer_001', trust_rating: null }}
+              currentProfile={currentProfile || { id: 'pioneer_001', trust_rating: 0 }}
               onVerificationSuccess={() => {
-                toast.success('Stretta di mano registrata con successo!');
+                toast.success('Punto d\'incontro registrato con successo!');
                 setHandshakeListing(null);
               }}
               onClose={() => setHandshakeListing(null)}
@@ -1679,6 +1770,8 @@ export default function MapView3DContainer({
         }}
         onOpenRewardsHub={() => {
           setIsPiHubOpen(false);
+          setProfileInitialTab('PI_ADS');
+          setHorizontal(12);
         }}
       />
 

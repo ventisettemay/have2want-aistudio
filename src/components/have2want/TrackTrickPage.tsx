@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { resolveApiUrl } from '@/lib/apiConfig';
+import { getClientAuthHeaders } from '@/lib/clientAuthHeaders';
 import {
   saveTrackTrickReportToCloud,
   subscribeToCloudKmZeroProducts,
@@ -61,6 +62,7 @@ interface TrackTrickPageProps {
   initialQuery?: string;
   initialQueryTrigger?: number;
   geoLabel?: string;
+  listings?: any[];
   onLocateOfferOnMap?: (query: string) => void;
 }
 
@@ -73,6 +75,7 @@ export default function TrackTrickPage({
   initialQuery = '',
   initialQueryTrigger = 0,
   geoLabel = '',
+  listings = [],
   onLocateOfferOnMap,
 }: TrackTrickPageProps) {
   const [queryText, setQueryText] = useState(initialQuery || '');
@@ -131,7 +134,7 @@ export default function TrackTrickPage({
     setIsAnalyzing(true);
     try {
       const unified = collectUnifiedComparatorOffers({
-        listings: [],
+        listings: Array.isArray(listings) ? listings : [],
         kmZeroProducts: cloudKmZero,
         internalMerchants: cloudShops,
         globalProducts: GLOBAL_PHYSICAL_PRODUCTS,
@@ -180,21 +183,26 @@ export default function TrackTrickPage({
       };
       setRealPlatformEvidence(evidenceSummary);
 
+      const authHeaders = await getClientAuthHeaders();
       const res = await fetch(resolveApiUrl('/api/ai/assist'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           targetSection: 'TRACKTRICK',
           textPrompt: cleaned,
           context: evidenceSummary,
         }),
       });
-      const data = await res.json();
-      const parsed: TrackTrickAnalysisData | undefined = data?.analysis;
-      if (!parsed) {
-        toast.error('Analisi TrackTrick non disponibile.');
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.analysis) {
+        toast.error(
+          res.status === 401
+            ? 'Accedi con il tuo account per avviare l’analisi Track&Trick AI.'
+            : data?.error || 'Analisi TrackTrick non disponibile.'
+        );
         return;
       }
+      const parsed: TrackTrickAnalysisData = data.analysis;
 
       const enriched: TrackTrickAnalysisData = {
         ...parsed,
@@ -238,13 +246,13 @@ export default function TrackTrickPage({
           <div className="max-w-3xl w-full mx-auto flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-[10px] font-mono uppercase tracking-[0.25em] text-amber-400/80">
-                Pagina 7 · Radar antifrode
+                Pagina 8 · Radar antifrode &amp; Trasparenza
               </div>
               <div className="text-sm sm:text-base font-black tracking-wide text-white truncate">
                 Track <span className="text-amber-400">&amp;</span> Trick
               </div>
               <div className="text-[10px] font-mono text-zinc-400 truncate">
-                Tra Market interno e Market esterni · track, trick, act
+                Tra Prodotti del Mondo e Market esterni · track, trick, act
               </div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -405,22 +413,26 @@ export default function TrackTrickPage({
                 <h3 className="text-sm sm:text-base font-black text-white truncate">{analysis.entityName}</h3>
                 <p className="text-xs text-zinc-400 line-clamp-2 mt-0.5">{analysis.summary}</p>
               </div>
-              <div className="text-right shrink-0">
-                <div
-                  className={`text-base font-mono font-black ${
-                    analysis.riskScore >= 65
-                      ? 'text-red-400'
-                      : analysis.riskScore >= 40
-                      ? 'text-amber-300'
-                      : 'text-[#fbbf24]'
-                  }`}
-                >
-                  Indice Rischio {analysis.riskScore}%
+                <div className="text-right shrink-0">
+                  <div
+                    className={`text-base font-mono font-black ${
+                      (realPlatformEvidence?.matchedOffersCount || 0) > 0
+                        ? 'text-emerald-300'
+                        : analysis.riskScore >= 65
+                        ? 'text-red-400'
+                        : analysis.riskScore >= 40
+                        ? 'text-amber-300'
+                        : 'text-[#fbbf24]'
+                    }`}
+                  >
+                    {(realPlatformEvidence?.matchedOffersCount || 0) > 0
+                      ? 'Confronto Neutrale'
+                      : `Indice Attenzione ${analysis.riskScore}%`}
+                  </div>
+                  <div className="text-[10px] font-mono text-zinc-500 uppercase">
+                    Motore: {analysis.provider || 'AI Radar'}
+                  </div>
                 </div>
-                <div className="text-[10px] font-mono text-zinc-500 uppercase">
-                  Motore: {analysis.provider || 'AI Radar'}
-                </div>
-              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -428,7 +440,7 @@ export default function TrackTrickPage({
               <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-1.5">
                 <div className="flex items-center gap-1.5 text-xs font-black text-[#fbbf24]">
                   <Coins className="w-3.5 h-3.5" />
-                  <span>TrueCost (Costo Reale Stimato)</span>
+                  <span>TrueCost (Confronto Costi Dichiarati)</span>
                 </div>
                 <div className="text-xs font-bold text-white">{analysis.trueCost.headline}</div>
                 <ul className="space-y-1 text-[11px] text-zinc-300">
@@ -440,9 +452,17 @@ export default function TrackTrickPage({
 
               {/* Trick */}
               <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-1.5">
-                <div className="flex items-center gap-1.5 text-xs font-black text-red-400">
+                <div
+                  className={`flex items-center gap-1.5 text-xs font-black ${
+                    (realPlatformEvidence?.matchedOffersCount || 0) > 0 ? 'text-sky-300' : 'text-red-400'
+                  }`}
+                >
                   <AlertTriangle className="w-3.5 h-3.5" />
-                  <span>Trick (Trucchi & Costi Nascosti Rilevati)</span>
+                  <span>
+                    {(realPlatformEvidence?.matchedOffersCount || 0) > 0
+                      ? 'Confronto & Parere Su Richiesta'
+                      : 'Clausole & Costi Esterni da Verificare'}
+                  </span>
                 </div>
                 <div className="text-xs font-bold text-white">{analysis.trick.headline}</div>
                 <ul className="space-y-1 text-[11px] text-zinc-300">

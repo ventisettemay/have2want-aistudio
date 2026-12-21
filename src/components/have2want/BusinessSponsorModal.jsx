@@ -7,13 +7,15 @@ import {
   getConfiguredLaunchCoefficient,
   getCountryAdPricingByType,
 } from '@/lib/countryAdvertisingPricing';
-import { executePiSdkPayment } from '@/lib/piSdkService';
+import { executePiSdkPayment, resolvePiSandboxMode } from '@/lib/piSdkService';
 import { findCountryByNameOrCode, WORLD_COUNTRIES } from '@/lib/worldAtlas';
-import { spendMerchantPiBalance } from '@/lib/communityRewardsService';
 import { HAVE2WANT_COMMERCIAL_CHARTER } from '@/data/commercialCharter';
 import PriceLockCheckout from '@/components/have2want/PriceLockCheckout';
 import { resolveApiUrl } from '@/lib/apiConfig';
+import { getClientAuthHeaders } from '@/lib/clientAuthHeaders';
 import { auth } from '@/lib/firebase';
+import { fetchPricingQuote } from '@/lib/priceLockClient';
+import { useRewardedAd } from '@/lib/useRewardedAd';
 
 export default function BusinessSponsorModal({
   isOpen = false,
@@ -60,6 +62,9 @@ export default function BusinessSponsorModal({
   const [showCharter, setShowCharter] = useState(false);
   const [isAiChecking, setIsAiChecking] = useState(false);
   const [aiAuditResult, setAiAuditResult] = useState(null);
+  const [liveQuote, setLiveQuote] = useState(null);
+  const { isPlaying: isAdGatePlaying, runRewardedGate } = useRewardedAd();
+  const isTestnet = resolvePiSandboxMode();
 
   // Auto-prefill dati utente / posizione
   useEffect(() => {
@@ -93,8 +98,24 @@ export default function BusinessSponsorModal({
     }
   }, [isOpen, embedded, currentLocation?.countryCode, currentLocation?.city, currentLocation?.region, attachedCommercialBanner?.mediaUrl]);
 
+  const quoteCountry = countryCode && countryCode !== 'GLOBAL' ? countryCode : 'IT';
+  const quoteDays = durationTier === 'DAILY' ? 1 : durationTier === 'MONTHLY' ? 30 : 7;
+
+  useEffect(() => {
+    if (!isOpen && !embedded) return;
+    const controller = new AbortController();
+    fetchPricingQuote(quoteCountry, quoteDays, controller.signal)
+      .then((q) => setLiveQuote(q))
+      .catch(() => {
+        setLiveQuote(null);
+      });
+    return () => controller.abort();
+  }, [isOpen, embedded, quoteCountry, quoteDays]);
+
   const pricing = getCountryAdPricingByType(countryCode, adType, durationTier, launchCoeff);
   const selectedMethodMeta = CRYPTO_PAYMENT_METHODS_META[paymentMethod] || CRYPTO_PAYMENT_METHODS_META.PI_SDK;
+  const effectivePiAmount = liveQuote?.discountedAmountPi ?? pricing.currentPricePi;
+  const fullPiAmount = liveQuote?.fullAmountPi ?? pricing.listPricePi;
 
   if (!isOpen && !embedded) return null;
 
@@ -132,13 +153,13 @@ export default function BusinessSponsorModal({
 
       if (paymentMethod === 'PI_SDK') {
         const paymentResult = await executePiSdkPayment({
-          amount: pricing.currentPricePi,
+          amount: effectivePiAmount,
           memo: `HAVE2WANT Ads (${pricing.adType}) ${pricing.durationDays}gg: ${name.trim()}`,
           metadata: {
             type: pricing.adType,
             durationTier,
             countryCode,
-            pricePi: pricing.currentPricePi,
+            pricePi: effectivePiAmount,
           },
           requireLivePiBrowser: true,
         });
@@ -151,44 +172,56 @@ export default function BusinessSponsorModal({
         resolvedTxId = paymentResult.txId;
       } else if (paymentMethod === 'PI_WALLET_NONCUSTODIAL') {
         const cleanHash = externalPiTx.trim();
-        if (cleanHash.length >= 10) {
-          resolvedTxId = cleanHash;
-        } else {
-          const spent = spendMerchantPiBalance(pricing.currentPricePi, `Promo vetrina ${name.trim()}`);
-          if (!spent?.success) {
-            toast.error(`Saldo Pi insufficiente (${pricing.currentPricePi} π).`);
-            return;
-          }
-          resolvedTxId = `PI-MERCH-${Date.now()}`;
+        if (cleanHash.length < 10) {
+          toast.error('Inserisci il TX Hash Pi Blockchain (almeno 10 caratteri) oppure paga direttamente via Pi SDK 2.0.');
+          return;
         }
+        resolvedTxId = cleanHash;
       } else {
+        const adGate = await runRewardedGate(`Spot Pi Ads · ${name.trim()}`);
+        if (!adGate.completed) {
+          toast.error('Visione dello spot pubblicitario non completata.');
+          return;
+        }
         resolvedTxId = `PI-AD-NET-${Date.now()}`;
       }
 
-      // Dopo il pagamento la campagna va registrata sul backend: senza questa
-      // chiamata l'annuncio sponsorizzato esisterebbe solo nel browser.
+      // Dopo il pagamento la campagna va registrata sulla rotta reale POST /api/campaigns
       try {
-        const campaignRes = await fetch(resolveApiUrl('/api/ads/campaigns'), {
+        const campaignHeaders = await getClientAuthHeaders();
+        const budgetPi = Math.max(0.01, Number(effectivePiAmount) || 1);
+        const estimatedCpm = Math.max(0.001, Number((budgetPi / Math.max(100, pricing.durationDays * 100)).toFixed(6)));
+        const campaignRes = await fetch(resolveApiUrl('/api/campaigns'), {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(auth.currentUser?.uid ? { 'x-user-id': auth.currentUser.uid } : {}),
-          },
+          headers: campaignHeaders,
           body: JSON.stringify({
-            name: name.trim(),
-            advertiserId: auth.currentUser?.uid || '',
-            status: 'active',
-            budget: pricing.currentPricePi,
-            currency: 'PI',
+            title: name.trim(),
+            description: description.trim() || promo.trim() || 'Campagna vetrina Have2Want Plus',
+            advertiserId: auth.currentUser?.uid || undefined,
+            budgetTotal: budgetPi,
+            costPerImpression: estimatedCpm,
+            durationDays: pricing.durationDays,
             countryCode: countryCode || undefined,
-            targeting: { city: city.trim(), adType: pricing.adType, durationDays: pricing.durationDays },
+            idempotencyKey: resolvedTxId,
+            targeting: {
+              city: city.trim(),
+              adType: pricing.adType,
+              durationDays: pricing.durationDays,
+              lat: baseLat,
+              lng: baseLng,
+            },
           }),
         });
         if (!campaignRes.ok) {
-          toast.warning('Pagamento riuscito, ma la campagna non è stata registrata sul backend.');
+          const errPayload = await campaignRes.json().catch(() => null);
+          toast.warning(
+            errPayload?.error
+              ? `Vetrina salvata; registrazione campagna server in attesa: ${errPayload.error}`
+              : 'Vetrina salvata; campagna server non registrata (accedi per sincronizzare).'
+          );
         }
       } catch {
-        toast.warning('Pagamento riuscito, ma la campagna non è stata registrata sul backend.');
+        toast.warning('Vetrina salvata localmente; server campagne non raggiungibile.');
       }
 
       const effectivePromo = promo.trim() || 'Vetrina attiva su Have2Want Plus';
@@ -227,8 +260,8 @@ export default function BusinessSponsorModal({
         p2pDirectWallet: true,
         durationDays: pricing.durationDays,
         durationLabel: pricing.durationLabel,
-        paidPricePi: pricing.currentPricePi,
-        listPricePi: pricing.listPricePi,
+        paidPricePi: effectivePiAmount,
+        listPricePi: fullPiAmount,
         txId: resolvedTxId,
         expiresAt: new Date(Date.now() + pricing.durationDays * 24 * 60 * 60 * 1000).toISOString(),
         phone: phone.trim(),
@@ -238,7 +271,7 @@ export default function BusinessSponsorModal({
       };
 
       onAddSponsoredBusiness(newBiz);
-      toast.success(`Vetrina "${name.trim()}" attivata (${pricing.currentPricePi} π • ${selectedMethodMeta.label})`);
+      toast.success(`Vetrina "${name.trim()}" attivata (${effectivePiAmount} π • ${selectedMethodMeta.label})`);
       onClose();
     } finally {
       setIsPaying(false);
@@ -328,9 +361,10 @@ export default function BusinessSponsorModal({
                 onClick={async () => {
                   setIsAiChecking(true);
                   try {
+                    const aiHeaders = await getClientAuthHeaders();
                     const res = await fetch(resolveApiUrl('/api/merchant/ai'), {
                       method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
+                      headers: aiHeaders,
                       body: JSON.stringify({
                         draft: {
                           title: name.trim(),
@@ -562,19 +596,38 @@ export default function BusinessSponsorModal({
             initialDurationDays={durationTier === 'DAILY' ? 1 : durationTier === 'MONTHLY' ? 30 : 7}
           />
 
-          {/* Prezzo finale solo alla fine */}
+          {/* Prezzo finale scontato con conversione valuta locale e stato Pi Testnet */}
           <div className="pt-3 border-t border-zinc-800 flex items-center justify-between gap-3">
             <div>
-              <div className="text-[11px] text-zinc-400">Totale ({pricing.durationLabel})</div>
-              <div className="text-lg font-black text-[#00ff66] font-mono">{pricing.currentPricePi} π</div>
+              <div className="text-[11px] text-zinc-400 flex items-center gap-2 flex-wrap">
+                <span>Totale ({pricing.durationLabel}) · Sconto lancio -50%</span>
+                <span className="px-1.5 py-0.5 rounded bg-amber-950/70 text-amber-300 font-mono text-[10px]">
+                  {liveQuote?.sandbox ?? isTestnet ? 'Pi Testnet (Test-Pi)' : 'Pi SDK Ready'}
+                </span>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span className="text-lg font-black text-[#00ff66] font-mono">{effectivePiAmount} π</span>
+                <span className="text-xs text-zinc-500 line-through font-mono">{fullPiAmount} π</span>
+                {liveQuote?.localEquivalent && (
+                  <span className="text-xs text-zinc-300 font-mono">
+                    ≈ {liveQuote.localEquivalent.amount.toFixed(2)} {liveQuote.localEquivalent.currency}
+                  </span>
+                )}
+              </div>
             </div>
             <button
               type="submit"
-              disabled={isPaying}
+              disabled={isPaying || isAdGatePlaying}
               className="px-5 py-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] disabled:opacity-50 text-black text-xs font-black flex items-center gap-2 cursor-pointer"
             >
               <Store className="w-4 h-4 text-black" />
-              <span>{isPaying ? 'Attivazione...' : `Attiva (${pricing.currentPricePi} π)`}</span>
+              <span>
+                {isAdGatePlaying
+                  ? 'Spot Ads...'
+                  : isPaying
+                    ? 'Attivazione...'
+                    : `Attiva (${effectivePiAmount} π)`}
+              </span>
             </button>
           </div>
         </form>

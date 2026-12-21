@@ -107,3 +107,91 @@ export function classifyMerchantPin(biz: {
     hasAd: true,
   };
 }
+
+export interface MerchantTransparencyEvaluation {
+  isComplete: boolean;
+  isTransparent: boolean;
+  criteriaMet: number;
+  totalCriteria: number;
+  missingItems: string[];
+  badgeText: string;
+  disclaimer: string;
+}
+
+export function computeMerchantTransparency(biz: {
+  name?: string;
+  category?: string;
+  categoryLabel?: string;
+  city?: string;
+  lat?: number;
+  lng?: number;
+  description?: string;
+  promo?: string;
+  phone?: string;
+  website?: string;
+  hours?: string;
+  piAccepted?: boolean;
+}): MerchantTransparencyEvaluation {
+  const checks: { label: string; ok: boolean }[] = [
+    {
+      label: 'Nome attività',
+      ok: Boolean(typeof biz?.name === 'string' && biz.name.trim().length > 1),
+    },
+    {
+      label: 'Categoria commerciale',
+      ok: Boolean(
+        (typeof biz?.categoryLabel === 'string' && biz.categoryLabel.trim().length > 0) ||
+        (typeof biz?.category === 'string' && biz.category.trim().length > 0)
+      ),
+    },
+    {
+      label: 'Località e coordinate geografiche',
+      ok: Boolean(
+        typeof biz?.city === 'string' &&
+        biz.city.trim().length > 0 &&
+        typeof biz?.lat === 'number' &&
+        Number.isFinite(biz.lat) &&
+        typeof biz?.lng === 'number' &&
+        Number.isFinite(biz.lng)
+      ),
+    },
+    {
+      label: 'Descrizione o promo dichiarata',
+      ok: Boolean(
+        (typeof biz?.description === 'string' && biz.description.trim().length > 3) ||
+        (typeof biz?.promo === 'string' && biz.promo.trim().length > 3)
+      ),
+    },
+    {
+      label: 'Contatti o orari (telefono, sito o orari)',
+      ok: Boolean(
+        (typeof biz?.phone === 'string' && biz.phone.trim().length > 2) ||
+        (typeof biz?.website === 'string' && biz.website.trim().length > 3) ||
+        (typeof biz?.hours === 'string' && biz.hours.trim().length > 2)
+      ),
+    },
+    {
+      label: 'Stato accettazione Pi dichiarato',
+      ok: typeof biz?.piAccepted === 'boolean',
+    },
+  ];
+
+  const missingItems = checks.filter((c) => !c.ok).map((c) => c.label);
+  const criteriaMet = checks.length - missingItems.length;
+  const totalCriteria = checks.length;
+  const isComplete = missingItems.length === 0;
+
+  return {
+    isComplete,
+    isTransparent: isComplete,
+    criteriaMet,
+    totalCriteria,
+    missingItems,
+    badgeText: isComplete
+      ? 'Trasparenza Informativa Verificata'
+      : 'Dati Informativi Parziali',
+    disclaimer:
+      'Certezza acquisita sui dati dichiarati: informativa neutrale, non è sponsorizzazione né penalizzazione.',
+  };
+}
+

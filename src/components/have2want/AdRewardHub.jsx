@@ -65,7 +65,6 @@ export default function AdRewardHub() {
     }
   };
 
-  const currentPi = Number(rewardsState?.piBalance ?? 0);
   const adStreamEnabled = rewardsState?.adStreamEnabled ?? true;
 
   return (
@@ -74,18 +73,10 @@ export default function AdRewardHub() {
         <div>
           <div className="flex items-center gap-1.5 text-emerald-400 font-black text-sm uppercase tracking-wider">
             <Zap className="w-4 h-4 fill-emerald-400" />
-            <span>SUPPORTO PI ADS &amp; WALLET π</span>
+            <span>SUPPORTO PI ADS SDK</span>
           </div>
           <p className="text-xs text-slate-300 mt-0.5">
-            Circuito interno Pi Coin (π) · Pubblicità a ricavo piattaforma
-          </p>
-        </div>
-        <div className="text-right">
-          <span className="text-2xl font-black text-emerald-400 font-mono">
-            {currentPi.toFixed(3)} π
-          </span>
-          <p className="text-[10px] text-slate-400 uppercase tracking-wider font-bold">
-            Saldo Pi Coin
+            Pubblicità ufficiale Pi Network · Ricavo diretto alla piattaforma
           </p>
         </div>
       </div>

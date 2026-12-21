@@ -165,14 +165,21 @@ export function parseMultipartTestnetBody(
   contentType: string,
   uploadsDir = TESTNET_UPLOADS_DIR
 ): Record<string, string | null> {
-  const out: Record<string, string | null> = {};
+  if (!Buffer.isBuffer(buffer)) {
+    throw new TypeError('Il payload multipart deve essere un Buffer valido.');
+  }
+  const out: Record<string, string | null> = Object.create(null);
   if (buffer.length > MAX_UPLOAD_BYTES + 1024 * 1024) {
     throw new Error('Payload multipart troppo grande (max 6 MB).');
   }
-  const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
+  const boundaryMatch = contentType.match(/boundary=(?:"([^"]{1,70})"|([^;\s]{1,70}))/i);
   if (!boundaryMatch) return out;
 
-  const boundary = boundaryMatch[1] || boundaryMatch[2];
+  const boundary = (boundaryMatch[1] || boundaryMatch[2] || '').trim();
+  if (!boundary || boundary.length > 70) {
+    throw new Error('Boundary multipart non valido (max 70 caratteri).');
+  }
+  const forbiddenFieldNames = new Set(['__proto__', 'constructor', 'prototype']);
   const parts = buffer.toString('binary').split(`--${boundary}`).slice(0, MAX_MULTIPART_PARTS);
   for (const part of parts) {
     const headerEndIndex = part.indexOf('\r\n\r\n');
@@ -186,6 +193,9 @@ export function parseMultipartTestnetBody(
     const nameMatch = headersText.match(/name="([^"]+)"/);
     if (!nameMatch) continue;
     const fieldName = nameMatch[1];
+    if (forbiddenFieldNames.has(fieldName)) {
+      throw new Error(`Nome campo multipart non consentito: ${fieldName}`);
+    }
 
     const filenameMatch = headersText.match(/filename="([^"]+)"/);
     if (filenameMatch && filenameMatch[1]) {
@@ -222,42 +232,6 @@ export function parseMultipartTestnetBody(
   return out;
 }
 
-export function sanitizeTestnetImageUrl(rawUrl: unknown): string | null {
-  if (typeof rawUrl !== 'string') return null;
-  const trimmed = rawUrl.trim();
-  if (!trimmed || trimmed.length > 2048) return null;
-  if (/^(javascript|vbscript|file):/i.test(trimmed)) return null;
-  if (/^data:/i.test(trimmed)) {
-    return /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)
-      ? trimmed
-      : null;
-  }
-  if (trimmed.startsWith('/uploads/')) {
-    return !trimmed.includes('..') && !trimmed.includes('\\') && /\.(jpg|jpeg|png|webp|gif)$/i.test(trimmed.split('?')[0])
-      ? trimmed
-      : null;
-  }
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
-    if (parsed.username || parsed.password) return null;
-    const host = parsed.hostname.toLowerCase();
-    if (
-      host === 'localhost' ||
-      host.endsWith('.localhost') ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal') ||
-      /^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host) ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
-    ) {
-      return null;
-    }
-    return parsed.toString();
-  } catch {
-    return null;
-  }
-}
-
 export function publishTestnetRecord(
   input: Record<string, any>,
   dbPath = TESTNET_DB_PATH
@@ -271,24 +245,23 @@ export function publishTestnetRecord(
   const db = loadTestnetFlatDb(dbPath);
   const productName = String(
     input?.product_name || input?.title || input?.name || 'Nuovo Articolo'
-  ).trim().slice(0, 200);
-  const specsAnno = String(input?.specs_anno || input?.year || '2024').trim().slice(0, 40);
-  const rawLat = parseFloat(String(input?.user_lat ?? input?.lat ?? 0));
-  const rawLng = parseFloat(String(input?.user_lng ?? input?.lng ?? 0));
-  const userLat = Number.isFinite(rawLat) && rawLat >= -90 && rawLat <= 90 ? rawLat : 0;
-  const userLng = Number.isFinite(rawLng) && rawLng >= -180 && rawLng <= 180 ? rawLng : 0;
+  ).trim();
+  const specsAnno = String(input?.specs_anno || input?.year || '2024').trim();
+  const userLat = parseFloat(String(input?.user_lat ?? input?.lat ?? 0)) || 0;
+  const userLng = parseFloat(String(input?.user_lng ?? input?.lng ?? 0)) || 0;
   const is18Plus = input?.is_18_plus === true || String(input?.is_18_plus).toLowerCase() === 'true';
-  const savedImageUrl = sanitizeTestnetImageUrl(input?.image_url);
+  const savedImageUrl =
+    typeof input?.image_url === 'string' && input.image_url.trim() ? input.image_url.trim() : null;
 
   const newProduct: FlatTestnetRecord = {
     product_id: `TXT-${String(db.length + 1).padStart(3, '0')}`,
-    product_name: productName || 'Nuovo Articolo',
-    current_category: String(input?.current_category || input?.category || 'Varie').slice(0, 80),
+    product_name: productName,
+    current_category: String(input?.current_category || input?.category || 'Varie'),
     is_18_plus: is18Plus,
-    technical_specs: { anno: specsAnno || '2024' },
+    technical_specs: { anno: specsAnno },
     location: { latitude: userLat, longitude: userLng },
     image_url: savedImageUrl,
-    ...(input?.type ? { type: String(input.type).slice(0, 40) } : {}),
+    ...(input?.type ? { type: String(input.type) } : {}),
   };
 
   db.push(newProduct);

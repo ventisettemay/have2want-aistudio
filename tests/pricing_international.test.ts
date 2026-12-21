@@ -11,6 +11,12 @@ import {
   resetPiPriceCacheForTests,
   setPiPriceCacheForTests,
 } from '../server/pricing/coingecko';
+import {
+  computePricingQuote,
+  createPriceLock,
+  InMemoryPriceLockStore,
+  PriceLockError,
+} from '../server/pricing/priceLock';
 import { WORLD_COUNTRIES } from '../src/lib/worldAtlas';
 
 afterEach(() => {
@@ -80,5 +86,53 @@ describe('International pricing catalog (249 ISO 3166-1)', () => {
     expect(new Set(allCodes).size).toBe(allCodes.length);
     expect(WORLD_COUNTRIES.find((c) => c.code === 'AQ')?.continent).toBe('Antartide');
     expect(WORLD_COUNTRIES.find((c) => c.code === 'SJ')?.timezone).toBe('Arctic/Longyearbyen');
+  });
+
+  it('computePricingQuote computes -50% discounted Pi and local FX equivalent, while createPriceLock remains fail-closed without HMAC secret', async () => {
+    const quote = await computePricingQuote(
+      { countryCode: 'IT', durationDays: 7 },
+      {
+        getPiPrice: async () => ({
+          usd: 0.5,
+          eur: 0.46,
+          source: 'coingecko-test',
+          fetchedAt: '2026-12-20T00:00:00.000Z',
+          isStale: false,
+        }),
+        getFx: async (currency) => ({
+          ok: true,
+          currency,
+          rate: 0.92,
+          rateDate: '2026-12-20',
+          source: 'frankfurter-test',
+          isStale: false,
+        }),
+      }
+    );
+
+    expect(quote.countryCode).toBe('IT');
+    expect(quote.discountPercent).toBe(50);
+    expect(quote.launchCoefficient).toBe(0.5);
+    expect(quote.fullAmountPi).toBeGreaterThan(quote.discountedAmountPi);
+    expect(quote.discountedAmountPi).toBeCloseTo(quote.fullAmountPi * 0.5, 4);
+    expect(quote.localEquivalent?.currency).toBe('EUR');
+    expect(quote.localEquivalent?.amount).toBeGreaterThan(0);
+
+    await expect(
+      createPriceLock(
+        { countryCode: 'IT', durationDays: 7 },
+        {
+          secret: '',
+          store: new InMemoryPriceLockStore(),
+          getPiPrice: async () => ({
+            usd: 0.5,
+            eur: 0.46,
+            source: 'coingecko-test',
+            fetchedAt: '2026-12-20T00:00:00.000Z',
+            isStale: false,
+          }),
+        }
+      )
+    ).rejects.toMatchObject({ status: 503, code: 'secret-not-configured' } satisfies Partial<PriceLockError>);
   });
 });

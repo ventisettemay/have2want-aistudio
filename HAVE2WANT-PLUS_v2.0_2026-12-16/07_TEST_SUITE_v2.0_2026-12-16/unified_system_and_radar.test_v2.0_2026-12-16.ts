@@ -16,13 +16,17 @@ import {
 import { classifyMerchantPin } from '../src/lib/merchantPinClassifier';
 
 describe('Sistema Unificato Saldi Pi Coin, Sandbox Pi, Radar RainViewer & Pin Esercenti', () => {
-  it('Mantiene saldi locali a zero e chat gratuita senza punti nel Modello v2.0', async () => {
+  it('Applica il Modello v2.0 zero-wallet senza custodia saldi Pi interni né Quota X', async () => {
+    const state = getPioneerRewardsState();
+    expect(state.piBalance).toBe(0);
+    expect(state.merchantPiBalance).toBe(0);
+
     const updatedMerchant = addMerchantPiCredit(50);
     expect(updatedMerchant).toBe(0);
 
-    const spendBlocked = spendMerchantPiBalance(20, 'Test Abbonamento Giornaliero');
-    expect(spendBlocked.success).toBe(false);
-    expect(spendBlocked.newMerchantBalance).toBe(0);
+    const spendDisabled = spendMerchantPiBalance(20, 'Test Abbonamento Giornaliero');
+    expect(spendDisabled.success).toBe(false);
+    expect(spendDisabled.newMerchantBalance).toBe(0);
 
     const chatRes = await processChatInteractionBilling('user_pioneer_001');
     expect(chatRes.success).toBe(true);

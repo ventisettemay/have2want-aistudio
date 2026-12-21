@@ -12,6 +12,9 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { initializeApp, cert, getApps, type App } from 'firebase-admin/app';
+import { getAuth, type Auth } from 'firebase-admin/auth';
+import { resolveFirebaseServiceAccount } from './firebaseAuthToken';
 import { incrementRateLimit } from './adStore';
 import type { Request, Response, NextFunction } from 'express';
 
@@ -51,37 +54,18 @@ const ALLOWED_MIME_TYPES = new Set([
 
 const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
 
-// Pattern per rilevamento SSRF: indirizzi interni, localhost, link-local, metadata cloud, IPv6 privati
+// Pattern per rilevamento SSRF: indirizzi interni, localhost, link-local, metadata cloud
 const SSRF_HOST_PATTERNS = [
   /^localhost$/i,
-  /\.localhost$/i,
-  /\.local$/i,
-  /\.internal$/i,
-  /^0\.\d{1,3}\.\d{1,3}\.\d{1,3}$/,
   /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/,
   /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/,
   /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/,
   /^192\.168\.\d{1,3}\.\d{1,3}$/,
   /^169\.254\.\d{1,3}\.\d{1,3}$/, // link-local / AWS metadata
-  /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/, // CGNAT 100.64.0.0/10
-  /^\[?::1\]?$/i,
-  /^\[?::\]?$/i,
-  /^\[?::ffff:(127|10|0|169\.254|192\.168|172\.(1[6-9]|2\d|3[01]))\./i,
-  /^\[?(fc|fd)[0-9a-f]{2}:/i, // IPv6 unique local
-  /^\[?fe[89ab][0-9a-f]:/i, // IPv6 link-local
+  /^0\.0\.0\.0$/,
+  /^\[::1\]$/,
+  /^\[fd[0-9a-f]{2}:[0-9a-f]{4}:[0-9a-f]{4}:/i, // IPv6 unique local
 ];
-
-function getPiApiBase(): string {
-  const raw = typeof process !== 'undefined' ? process.env.PI_API_BASE : '';
-  return (raw || 'https://api.minepi.com/v2').trim().replace(/\/+$/, '');
-}
-
-function timingSafeStringEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
 
 // ========== Audit Log ==========
 
@@ -178,14 +162,148 @@ export function getAuditLog(limit = 100): AuditEntry[] {
 
 // ========== Autenticazione ==========
 
+function getFirebaseAdminAuth(): Auth | null {
+  try {
+    const appName = 'h2w-ad-security';
+    let app: App | undefined = getApps().find((a) => a.name === appName);
+    if (!app) {
+      const sa = resolveFirebaseServiceAccount(process.env);
+      if (sa) {
+        app = initializeApp(
+          {
+            credential: cert({
+              projectId: sa.project_id,
+              clientEmail: sa.client_email,
+              privateKey: sa.private_key,
+            }),
+            projectId: sa.project_id,
+          },
+          appName
+        );
+      } else {
+        const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim();
+        if (!projectId) return null;
+        app = initializeApp({ projectId }, appName);
+      }
+    }
+    return getAuth(app);
+  } catch {
+    return null;
+  }
+}
+
 export async function authenticateRequest(req: Request): Promise<AdAuthResult> {
-  // 1. Pi Network Bearer token (Authorization: Bearer <access_token>)
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.slice(7).trim();
-    if (token) {
-      const expectedApiKey = process.env.PI_API_KEY;
-      if (expectedApiKey && timingSafeStringEqual(token, expectedApiKey)) {
+  try {
+    // 1. Pi Network Bearer token (Authorization: Bearer <access_token>)
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.slice(7).trim();
+      if (!token) {
+        return { authenticated: false, error: 'Token Pi mancante' };
+      }
+      const piApiKey = (process.env.PI_API_KEY || '').trim();
+      if (!piApiKey || piApiKey === 'MY_PI_API_KEY' || piApiKey === 'PLACEHOLDER') {
+        return { authenticated: false, error: 'PI_API_KEY non configurata: autenticazione negata' };
+      }
+      const r = await fetch('https://api.minepi.com/v2/me', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+        redirect: 'error',
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!r.ok) {
+        return { authenticated: false, error: 'Token Pi non valido o scaduto' };
+      }
+      const me = (await r.json().catch(() => null)) as { uid?: unknown } | null;
+      if (!me || !me.uid) {
+        return { authenticated: false, error: 'UID Pi assente nella risposta /v2/me' };
+      }
+      return {
+        authenticated: true,
+        userId: String(me.uid),
+        role: 'user',
+        tokenType: 'pi_bearer',
+      };
+    }
+
+    // 2. Firebase ID token (X-Firebase-Token: <id_token>) verificato via Admin SDK o Auth REST lookup
+    const firebaseToken = req.headers['x-firebase-token'];
+    if (typeof firebaseToken === 'string' && firebaseToken.trim().length > 0) {
+      const cleanToken = firebaseToken.trim();
+      const adminAuth = getFirebaseAdminAuth();
+      if (adminAuth) {
+        const decoded = await adminAuth.verifyIdToken(cleanToken);
+        if (!decoded?.uid) {
+          return { authenticated: false, error: 'UID Firebase assente nel token verificato' };
+        }
+        return {
+          authenticated: true,
+          userId: String(decoded.uid),
+          role: 'user',
+          tokenType: 'firebase_id',
+        };
+      }
+
+      // Verifica ID token tramite endpoint ufficiale Google Identity Toolkit (nessun privilegio IAM richiesto)
+      let webApiKey = (process.env.FIREBASE_WEB_API_KEY || '').trim();
+      if (!webApiKey) {
+        try {
+          const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+          if (fs.existsSync(cfgPath)) {
+            const parsedCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+            if (typeof parsedCfg?.apiKey === 'string') {
+              webApiKey = parsedCfg.apiKey.trim();
+            }
+          }
+        } catch {
+          webApiKey = '';
+        }
+      }
+      if (!webApiKey) {
+        return { authenticated: false, error: 'Firebase Admin non configurato: verifica negata' };
+      }
+      const lookupRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(webApiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: cleanToken }),
+          redirect: 'error',
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+      if (!lookupRes.ok) {
+        return { authenticated: false, error: 'Firebase ID token non valido o scaduto' };
+      }
+      const lookupData = (await lookupRes.json().catch(() => null)) as { users?: Array<{ localId?: string }> } | null;
+      const fbUser = Array.isArray(lookupData?.users) ? lookupData!.users[0] : null;
+      if (!fbUser?.localId) {
+        return { authenticated: false, error: 'Utente Firebase non trovato' };
+      }
+      return {
+        authenticated: true,
+        userId: String(fbUser.localId),
+        role: 'user',
+        tokenType: 'firebase_id',
+      };
+    }
+
+    // 3. Server-to-server API key (PI_API_KEY header interno, confronto constant-time)
+    const rawApiKey = req.headers['x-api-key'] ?? req.headers['pi-api-key'];
+    const apiKey = Array.isArray(rawApiKey) ? rawApiKey[0] : rawApiKey;
+    const expectedApiKey = process.env.PI_API_KEY;
+    if (
+      typeof apiKey === 'string' &&
+      apiKey.length > 0 &&
+      typeof expectedApiKey === 'string' &&
+      expectedApiKey.length > 0
+    ) {
+      const providedBuf = Buffer.from(apiKey, 'utf8');
+      const expectedBuf = Buffer.from(expectedApiKey, 'utf8');
+      if (
+        providedBuf.length === expectedBuf.length &&
+        crypto.timingSafeEqual(providedBuf, expectedBuf)
+      ) {
         return {
           authenticated: true,
           userId: 'system',
@@ -193,76 +311,12 @@ export async function authenticateRequest(req: Request): Promise<AdAuthResult> {
           tokenType: 'api_key',
         };
       }
-
-      try {
-        const meRes = await fetch(`${getPiApiBase()}/me`, {
-          method: 'GET',
-          headers: { Authorization: `Bearer ${token}` },
-          redirect: 'error',
-        });
-        if (meRes.ok) {
-          const meData: any = await meRes.json().catch(() => ({}));
-          if (meData?.uid) {
-            return {
-              authenticated: true,
-              userId: String(meData.uid),
-              role: 'user',
-              tokenType: 'pi_bearer',
-            };
-          }
-        }
-      } catch {
-        // fetch failed or network error -> fail closed
-      }
     }
-  }
 
-  // 2. Firebase ID token (X-Firebase-Token: <id_token>)
-  const firebaseToken = req.headers['x-firebase-token'] || req.headers['x-firebase-id-token'];
-  if (firebaseToken && typeof firebaseToken === 'string' && firebaseToken.trim().length > 0) {
-    const webApiKey = (process.env.FIREBASE_WEB_API_KEY || '').trim();
-    if (webApiKey) {
-      try {
-        const lookupRes = await fetch(
-          `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(webApiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ idToken: firebaseToken.trim() }),
-            redirect: 'error',
-          }
-        );
-        if (lookupRes.ok) {
-          const lookupData: any = await lookupRes.json().catch(() => ({}));
-          const fbUser = Array.isArray(lookupData?.users) ? lookupData.users[0] : null;
-          if (fbUser?.localId) {
-            return {
-              authenticated: true,
-              userId: String(fbUser.localId),
-              role: 'user',
-              tokenType: 'firebase_id',
-            };
-          }
-        }
-      } catch {
-        // lookup failed -> fail closed
-      }
-    }
+    return { authenticated: false, error: 'Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)' };
+  } catch {
+    return { authenticated: false, error: 'Verifica autenticazione fallita' };
   }
-
-  // 3. Server-to-server API key
-  const apiKey = req.headers['x-api-key'] || req.headers['pi-api-key'];
-  const expectedApiKey = process.env.PI_API_KEY;
-  if (apiKey && expectedApiKey && timingSafeStringEqual(String(apiKey), expectedApiKey)) {
-    return {
-      authenticated: true,
-      userId: 'system',
-      role: 'platform',
-      tokenType: 'api_key',
-    };
-  }
-
-  return { authenticated: false, error: 'Autenticazione richiesta (Pi Bearer, Firebase ID token o API key)' };
 }
 
 // ========== Autorizzazione per ruolo ==========
@@ -336,21 +390,7 @@ export function validateFileUpload({
 export function validateUrlNoSsrf(url: string): { safe: boolean; error?: string } {
   try {
     const parsed = new URL(url);
-    if (parsed.username || parsed.password) {
-      return { safe: false, error: 'URL blocco per protezione SSRF: credenziali inline non consentite' };
-    }
-    const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
-    if (!host) {
-      return { safe: false, error: 'URL non valido' };
-    }
-
-    // Blocca formati IP offuscati (intero decimale, esadecimale, ottale)
-    if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host) || /^0[0-7]+\./.test(host)) {
-      return {
-        safe: false,
-        error: `URL blocco per protezione SSRF: host numerico non consentito (${host})`,
-      };
-    }
+    const host = parsed.hostname.toLowerCase();
 
     for (const pattern of SSRF_HOST_PATTERNS) {
       if (pattern.test(host)) {
@@ -391,34 +431,38 @@ export function checkRateLimit(
  * Aggiunge req.adAuth con il risultato dell'autenticazione.
  */
 export async function adsAuthMiddleware(req: Request, res: Response, next: NextFunction): Promise<void> {
-  const auth = await authenticateRequest(req);
-  (req as any).adAuth = auth;
+  try {
+    const auth = await authenticateRequest(req);
+    (req as any).adAuth = auth;
 
-  if (!auth.authenticated) {
+    if (!auth.authenticated) {
+      writeAuditLog({
+        action: 'ads_auth_fail',
+        ip: req.ip,
+        path: req.path,
+        method: req.method,
+        status: 401,
+        success: false,
+        error: auth.error,
+      });
+      res.status(401).json({ success: false, error: auth.error, code: 'UNAUTHENTICATED' });
+      return;
+    }
+
     writeAuditLog({
-      action: 'ads_auth_fail',
+      action: 'ads_auth_ok',
+      userId: auth.userId,
+      role: auth.role,
       ip: req.ip,
       path: req.path,
       method: req.method,
-      status: 401,
-      success: false,
-      error: auth.error,
+      status: 200,
+      success: true,
     });
-    res.status(401).json({ success: false, error: auth.error, code: 'UNAUTHENTICATED' });
-    return;
+    next();
+  } catch {
+    res.status(401).json({ success: false, error: 'Verifica autenticazione fallita', code: 'UNAUTHENTICATED' });
   }
-
-  writeAuditLog({
-    action: 'ads_auth_ok',
-    userId: auth.userId,
-    role: auth.role,
-    ip: req.ip,
-    path: req.path,
-    method: req.method,
-    status: 200,
-    success: true,
-  });
-  next();
 }
 
 /**

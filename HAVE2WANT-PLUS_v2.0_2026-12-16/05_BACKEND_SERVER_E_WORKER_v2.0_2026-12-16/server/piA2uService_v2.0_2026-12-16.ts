@@ -78,7 +78,13 @@ function base32Encode(bytes: Uint8Array): string {
 }
 
 function base32Decode(encoded: string): Uint8Array {
-  const clean = encoded.trim().toUpperCase().replace(/=+$/, '');
+  let clean = encoded.trim().toUpperCase();
+  if (clean.length > 128) {
+    throw new Error('Lunghezza chiave Base32 StrKey non valida (max 128 caratteri).');
+  }
+  while (clean.endsWith('=')) {
+    clean = clean.slice(0, -1);
+  }
   let bits = 0;
   let value = 0;
   const out: number[] = [];
@@ -397,6 +403,47 @@ export function getA2uSigningReadiness(env: PiA2uEnv): {
 }
 
 /**
+ * Completa un pagamento A2U su Pi Platform API usando un txid reale già on-chain.
+ * Esposta separatamente per consentire la riconciliazione senza creare un secondo pagamento.
+ */
+export async function completeA2uPayment(
+  apiKey: string,
+  paymentId: string,
+  txid: string
+): Promise<{ ok: boolean; status: number; data?: any; error?: string }> {
+  try {
+    const completeRes = await fetch(
+      `${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}/complete`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Key ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ txid }),
+        redirect: 'error',
+      }
+    );
+    const completeData: any = await completeRes.json().catch(() => ({}));
+    if (!completeRes.ok) {
+      return {
+        ok: false,
+        status: completeRes.status || 502,
+        data: completeData,
+        error: completeData?.message || 'Errore completamento A2U su Pi Platform API',
+      };
+    }
+    return { ok: true, status: completeRes.status || 200, data: completeData };
+  } catch (err: any) {
+    return {
+      ok: false,
+      status: 502,
+      error: err?.message || 'Errore rete durante completamento A2U su Pi Platform API',
+    };
+  }
+}
+
+/**
  * Esegue il ciclo A2U live senza mai inventare hash blockchain.
  * Se mancano PI_WALLET_PUBLIC_KEY / PI_WALLET_SEED, interrompe in sicurezza con HTTP 501
  * prima di creare pagamenti orfani; quando configurati, utilizza il signer Ed25519/XDR integrato
@@ -544,22 +591,10 @@ export async function executeServerA2uPayout(params: {
   }
 
   // 4. Completamento ufficiale A2U su Pi Platform API con il txid reale
-  const completeRes = await fetch(
-    `${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}/complete`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Key ${params.apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ txid: horizonResult.txid }),
-      redirect: 'error',
-    }
-  );
-  const completeData: any = await completeRes.json().catch(() => ({}));
-  if (!completeRes.ok) {
+  const completion = await completeA2uPayment(params.apiKey, paymentId, horizonResult.txid);
+  if (!completion.ok) {
     return {
-      status: completeRes.status || 502,
+      status: completion.status || 502,
       createdRemotePayment: true,
       body: {
         success: false,
@@ -567,7 +602,7 @@ export async function executeServerA2uPayout(params: {
         stage: 'pi_payment_complete_failed',
         paymentId,
         txHash: horizonResult.txid,
-        error: completeData?.message || 'Errore completamento A2U su Pi Platform API',
+        error: completion.error || 'Errore completamento A2U su Pi Platform API',
       },
     };
   }

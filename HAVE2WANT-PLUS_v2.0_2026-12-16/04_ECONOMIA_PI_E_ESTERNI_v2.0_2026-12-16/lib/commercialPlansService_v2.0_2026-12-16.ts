@@ -4,8 +4,9 @@ import {
   executePiSdkPayment,
   getCurrentPiAccessToken,
 } from './piSdkService';
-import { auth } from './firebase';
 import {
+  savePlanPurchaseToCloud,
+  saveUserEntitlementToCloud,
   subscribeToUserEntitlement as subscribeToCloudUserEntitlement,
 } from './firestoreService';
 
@@ -431,16 +432,13 @@ async function finalizeVerifiedPlanPurchase(params: {
 }> {
   const plan = COMMERCIAL_PLANS_CATALOG[params.planId];
   const token = getCurrentPiAccessToken();
-  const firebaseIdToken = await auth.currentUser?.getIdToken().catch(() => null);
-  const authToken = token || firebaseIdToken;
 
   try {
     const verifyRes = await fetch(resolveApiUrl('/api/pi/plans/verify'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-        ...(firebaseIdToken ? { 'X-Firebase-Token': firebaseIdToken } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({
         planId: params.planId,
@@ -498,6 +496,8 @@ async function finalizeVerifiedPlanPurchase(params: {
     saveStoredUserEntitlement(entitlement);
     savePlanPurchaseLocal(purchase);
     savePendingPlanPayment(null);
+    void saveUserEntitlementToCloud(entitlement);
+    void savePlanPurchaseToCloud(purchase);
 
     return { ok: true, entitlement, purchase };
   } catch (err: any) {

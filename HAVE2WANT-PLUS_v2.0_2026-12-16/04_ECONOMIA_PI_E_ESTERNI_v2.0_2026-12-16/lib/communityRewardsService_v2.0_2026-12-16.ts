@@ -1,11 +1,10 @@
 /**
  * communityRewardsService.ts
- * Fonte unica di verità (Single Source of Truth) per il Wallet interno in Pi Coin (π):
- * - Saldo interno unico espresso esclusivamente in Pi Coin (piBalance)
- * - Saldo Pi Esercenti/Abbonamenti (merchantPiBalance)
- * - Persistenza cross-device su Cloud Firebase Firestore + cache locale localStorage
- * - Prelievo non-custodial su Pi Network tramite backend (/api/pi/withdraw)
- * Zero punti comunitari, zero EUR, zero USDT.
+ * Modello v2.0 Zero-Wallet & Pi-Only:
+ * - Nessun wallet interno utente custodito dalla piattaforma (piBalance = 0, merchantPiBalance = 0)
+ * - Nessun accredito monetario per visione spot o azioni (tutti i valori REWARDS_CONFIG = 0)
+ * - Nessun prelievo A2U gestito da saldo interno
+ * - Pagamenti commerciali e vetrina avvengono esclusivamente via Pi Network SDK verso il wallet della piattaforma
  */
 
 import {
@@ -14,9 +13,6 @@ import {
   saveWalletToCloud,
   subscribeToWalletCloud,
 } from './firestoreService';
-import { buildApiUrl } from './apiConfig';
-import { auth } from './firebase';
-import { getCurrentPiAccessToken } from './piSdkService';
 
 export interface RewardTransaction {
   id: string;
@@ -86,10 +82,6 @@ function getActiveWalletId(): string {
   return 'user_pioneer_001';
 }
 
-function roundPi(val: number): number {
-  return Math.round((Number(val) || 0) * 1000000) / 1000000;
-}
-
 function getInitialRewardsState(walletId = getActiveWalletId()): PioneerRewardsState {
   return {
     walletId: normalizeWalletId(walletId),
@@ -107,26 +99,17 @@ function getInitialRewardsState(walletId = getActiveWalletId()): PioneerRewardsS
 
 function normalizeState(raw: Partial<PioneerRewardsState> & Record<string, any>): PioneerRewardsState {
   const base = getInitialRewardsState(raw.walletId || getActiveWalletId());
-  const rawPi = typeof raw.piBalance === 'number' && !Number.isNaN(raw.piBalance)
-    ? Math.max(0, roundPi(raw.piBalance))
-    : base.piBalance;
-  const rawTotalPi = typeof raw.totalPiEarned === 'number' && !Number.isNaN(raw.totalPiEarned)
-    ? Math.max(0, roundPi(raw.totalPiEarned))
-    : Math.max(base.totalPiEarned, rawPi);
   return {
     walletId: normalizeWalletId(raw.walletId || base.walletId),
-    piBalance: rawPi,
-    totalPiEarned: rawTotalPi,
+    piBalance: 0,
+    totalPiEarned: 0,
     pioneerUsername: raw.pioneerUsername || base.pioneerUsername,
     pioneerWalletAddress: raw.pioneerWalletAddress || '',
-    merchantPiBalance:
-      typeof raw.merchantPiBalance === 'number' && !Number.isNaN(raw.merchantPiBalance)
-        ? Math.max(0, roundPi(raw.merchantPiBalance))
-        : 0,
+    merchantPiBalance: 0,
     adStreamEnabled: typeof raw.adStreamEnabled === 'boolean' ? raw.adStreamEnabled : true,
     adCompletedStreak: typeof raw.adCompletedStreak === 'number' ? raw.adCompletedStreak : 0,
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now(),
-    history: Array.isArray(raw.history) ? raw.history : base.history,
+    history: Array.isArray(raw.history) ? raw.history : [],
   };
 }
 
@@ -148,9 +131,9 @@ function scheduleCloudSync(state: PioneerRewardsState) {
       walletId: state.walletId,
       pointsBalance: 0,
       totalPointsEarned: 0,
-      piBalance: state.piBalance,
-      totalPiEarned: state.totalPiEarned,
-      merchantPiBalance: state.merchantPiBalance,
+      piBalance: 0,
+      totalPiEarned: 0,
+      merchantPiBalance: 0,
       pioneerUsername: state.pioneerUsername,
       pioneerWalletAddress: state.pioneerWalletAddress,
       adStreamEnabled: state.adStreamEnabled,
@@ -193,7 +176,7 @@ export function getPioneerRewardsState(): PioneerRewardsState {
       return normalizeState(JSON.parse(raw));
     }
   } catch (err) {
-    console.warn('Errore lettura wallet Pi state:', err);
+    console.warn('Errore lettura stato v2 Pi:', err);
   }
 
   const initial = getInitialRewardsState();
@@ -214,7 +197,7 @@ export function savePioneerRewardsState(
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
     } catch (err) {
-      console.error('Errore salvataggio wallet Pi state:', err);
+      console.error('Errore salvataggio stato v2 Pi:', err);
     }
   }
 
@@ -225,9 +208,6 @@ export function savePioneerRewardsState(
   }
 }
 
-/**
- * Collega il portafoglio locale all'utente attivo e sincronizza il saldo π con Cloud Firestore
- */
 export async function setActiveWalletUser(
   userId?: string | null,
   username?: string | null
@@ -255,7 +235,6 @@ export async function setActiveWalletUser(
           ...updatedLocal,
           ...cloud,
           walletId,
-          piBalance: typeof (cloud as any).piBalance === 'number' ? (cloud as any).piBalance : updatedLocal.piBalance,
           pioneerUsername: username || cloud.pioneerUsername || updatedLocal.pioneerUsername,
         });
         savePioneerRewardsState(merged, { skipCloudSync: true });
@@ -277,10 +256,6 @@ export async function setActiveWalletUser(
             ...latestLocal,
             ...remoteWallet,
             walletId,
-            piBalance:
-              typeof (remoteWallet as any).piBalance === 'number'
-                ? (remoteWallet as any).piBalance
-                : latestLocal.piBalance,
           });
           savePioneerRewardsState(synced, { skipCloudSync: true });
         }
@@ -293,9 +268,6 @@ export async function setActiveWalletUser(
   return getPioneerRewardsState();
 }
 
-/**
- * Accredita Pi Coin (π) direttamente sul wallet interno per interazioni verificate (zero punti)
- */
 export function creditPiReward(
   _actionType: keyof typeof REWARDS_CONFIG.PI_REWARDS,
   _customDescription?: string
@@ -303,9 +275,6 @@ export function creditPiReward(
   return { success: false, newBalancePi: 0, piEarned: 0 };
 }
 
-/**
- * Modello v2.0: nessun saldo interno utente da scalare
- */
 export function spendPiBalance(
   _amountPi: number,
   _description: string
@@ -313,9 +282,6 @@ export function spendPiBalance(
   return { success: false, newBalancePi: 0, piSpent: 0 };
 }
 
-/**
- * Aggiorna la preferenza di stream Pi Ads
- */
 export function setAdStreamEnabledPreference(enabled: boolean): PioneerRewardsState {
   const state = getPioneerRewardsState();
   state.adStreamEnabled = Boolean(enabled);
@@ -323,9 +289,6 @@ export function setAdStreamEnabledPreference(enabled: boolean): PioneerRewardsSt
   return getPioneerRewardsState();
 }
 
-/**
- * Modello v2.0: nessun saldo interno esercente in custodia
- */
 export function addMerchantPiCredit(_amount: number, _piPaymentId?: string): number {
   return 0;
 }
@@ -347,9 +310,6 @@ export function calculateWithdrawalBreakdown(requestedPi: number) {
   };
 }
 
-/**
- * Modello v2.0: i prelievi A2U e i saldi utente sono disattivati
- */
 export async function executePiWithdrawal(
   _requestedPi: number,
   _walletAddress: string,

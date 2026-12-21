@@ -13,6 +13,8 @@ import {
   Send,
 } from 'lucide-react';
 import { resolveApiUrl } from '@/lib/apiConfig';
+import { getClientAuthHeaders } from '@/lib/clientAuthHeaders';
+import { getCurrentPiAccessToken } from '@/lib/piSdkService';
 import DisappearingAdBanner from './DisappearingAdBanner';
 
 export type CreativeFormat = '300x250' | '728x90' | '320x50' | '1080x1080' | '1200x628' | 'custom';
@@ -205,6 +207,7 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
       u?.accessToken ||
       u?.idToken ||
       u?.token ||
+      getCurrentPiAccessToken() ||
       (typeof localStorage !== 'undefined'
         ? localStorage.getItem('access_token') || localStorage.getItem('pi_access_token')
         : null);
@@ -263,12 +266,16 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
     ctx.fillStyle = bgColor;
     ctx.fillRect(0, 0, dimensions.w, dimensions.h);
 
-    if (imgRef.current && bgImage) {
+    if (imgRef.current && bgImage && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
       ctx.save();
       ctx.filter = filterType === 'none' ? '' : filterType;
-      ctx.drawImage(imgRef.current, 0, 0, dimensions.w, dimensions.h);
-      if (filterType === 'brightness' || filterType === 'contrast') {
-        applyPixelFilter(ctx, 0, 0, dimensions.w, dimensions.h);
+      try {
+        ctx.drawImage(imgRef.current, 0, 0, dimensions.w, dimensions.h);
+        if (filterType === 'brightness' || filterType === 'contrast') {
+          applyPixelFilter(ctx, 0, 0, dimensions.w, dimensions.h);
+        }
+      } catch {
+        // Ignora errore di decodifica immagine su canvas
       }
       ctx.restore();
     }
@@ -321,9 +328,10 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
     setIsAiLoading(true);
 
     try {
+      const authHeaders = await getClientAuthHeaders();
       const res = await fetch(resolveApiUrl('/api/ai/assist'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           targetSection: 'CREATIVE',
           textPrompt: promptText,
@@ -379,9 +387,15 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
     setBgImage(url);
     const img = new Image();
     img.onload = () => {
-      imgRef.current = img;
-      draw();
+      if (img.complete && img.naturalWidth > 0) {
+        imgRef.current = img;
+        draw();
+      }
       URL.revokeObjectURL(url);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      toast.error('Immagine non valida o non decodificabile.');
     };
     img.src = url;
   };
@@ -480,9 +494,15 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
   const handleUseMedia = (item: { fileUrl: string; fileName: string }) => {
     setBgImage(item.fileUrl);
     const img = new Image();
+    img.crossOrigin = 'anonymous';
     img.onload = () => {
-      imgRef.current = img;
-      draw();
+      if (img.complete && img.naturalWidth > 0) {
+        imgRef.current = img;
+        draw();
+      }
+    };
+    img.onerror = () => {
+      toast.error('Immagine media non disponibile o non decodificabile.');
     };
     img.src = item.fileUrl;
     setMediaOpen(false);

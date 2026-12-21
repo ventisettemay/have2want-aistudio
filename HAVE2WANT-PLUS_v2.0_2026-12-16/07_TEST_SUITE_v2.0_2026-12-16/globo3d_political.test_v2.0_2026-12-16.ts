@@ -264,7 +264,7 @@ describe('Globo 3D & Politico - Matematica, Tocco Raycast & Dissolvenza a Sfogli
 
     // 1. Copertura globale e Africa 54/54 + territori chiave
     expect(WORLD_COUNTRIES.length).toBeGreaterThanOrEqual(195);
-    const africanCountries = WORLD_COUNTRIES.filter((c) => c.continent === 'Africa');
+    const africanCountries = WORLD_COUNTRIES.filter((c) => c.continent === 'Africa' && !c.territory);
     expect(africanCountries.length).toBe(54);
 
     const requiredCodes = ['AE', 'EG', 'SA', 'ZA', 'KE', 'BR', 'TH', 'VN', 'CO', 'AU', 'NZ', 'TW', 'XK'];

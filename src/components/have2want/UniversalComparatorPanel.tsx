@@ -14,9 +14,11 @@ import {
   Lock,
   Award,
   Sparkles,
+  Radar,
 } from 'lucide-react';
 import { HaveWantListing } from '@/types';
 import { toSafeExternalUrl } from '@/lib/urlSafety';
+import { computeMerchantTransparency } from '@/lib/merchantPinClassifier';
 import { GLOBAL_PHYSICAL_PRODUCTS } from '@/lib/globalProductsCatalog';
 import {
   subscribeToCloudKmZeroProducts,
@@ -63,6 +65,7 @@ interface UniversalComparatorPanelProps {
   username?: string;
   onSelectOrderTarget?: (target: MarketplaceOrderTarget) => void;
   onOpenListing?: (listing: HaveWantListing) => void;
+  onOpenTrackTrick?: (query: string) => void;
 }
 
 const SECTORS: { id: ComparatorSector; label: string }[] = [
@@ -116,6 +119,7 @@ export default function UniversalComparatorPanel({
   username,
   onSelectOrderTarget,
   onOpenListing,
+  onOpenTrackTrick,
 }: UniversalComparatorPanelProps) {
   const [query, setQuery] = useState(initialQuery);
   const [sector, setSector] = useState<ComparatorSector>('ALL');
@@ -288,6 +292,16 @@ export default function UniversalComparatorPanel({
             <div className="text-[11px] font-mono text-zinc-400 bg-black border-0 px-3 py-1.5">
               Fonti attive: {unifiedOffers.length} · Rilevato: {formatDate(report.generatedAt)}
             </div>
+            {onOpenTrackTrick && (
+              <button
+                type="button"
+                onClick={() => onOpenTrackTrick(query.trim() || report.referenceOffer?.title || 'Verifica offerte')}
+                className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-xs font-black text-amber-300 hover:bg-amber-500/25 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Radar className="w-3.5 h-3.5" />
+                <span>Verifica su Track &amp; Trick</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowPlansModal(true)}
@@ -495,6 +509,23 @@ export default function UniversalComparatorPanel({
                         <span>{offer.sponsorNotice}</span>
                       </div>
                     )}
+
+                    {offer.channel === 'COMMERCIANTE' && (() => {
+                      const rawMerchant =
+                        (offer.rawPayload as Record<string, any> | undefined) ||
+                        mergedMerchants.find((m) => String(m.name || '') === String(offer.sourceName || ''));
+                      const transparency = computeMerchantTransparency(
+                        rawMerchant || { name: offer.sourceName || offer.title }
+                      );
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-zinc-900/70 border-0 rounded px-2.5 py-1.5">
+                          <span className={transparency.isComplete ? 'text-emerald-300 font-bold' : 'text-zinc-200 font-bold'}>
+                            {transparency.badgeText} ({transparency.criteriaMet}/{transparency.totalCriteria} requisiti)
+                          </span>
+                          <span className="text-zinc-400">{transparency.disclaimer}</span>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Blocco prezzi e Q/P */}

@@ -362,7 +362,7 @@ export async function verifySpecialistCap(cityName, currentAbitanti) {
 }
 
 /**
- * Modello v2.0: accesso gratuito alle interazioni discrete (nessun addebito saldo utente)
+ * Modello v2.0: accesso gratuito alle chat e interazioni P2P senza saldo wallet interno
  */
 export async function processChatInteractionBilling(_profileId) {
   return {

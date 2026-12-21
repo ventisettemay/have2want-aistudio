@@ -19,7 +19,7 @@ import {
 } from '../src/lib/countryAdvertisingPricing';
 import { classifyMerchantPin } from '../src/lib/merchantPinClassifier';
 
-describe('Allineamento definitivo HAVE2WANT: 11 Satelliti, Zero Commissioni, Listino Cripto & Pin', () => {
+describe('Allineamento definitivo HAVE2WANT: 13 Satelliti, Zero Commissioni, Listino Cripto & Pin', () => {
   beforeEach(() => {
     resetWorkerDeduplicationStateForTests();
     if (typeof localStorage !== 'undefined') {
@@ -31,8 +31,8 @@ describe('Allineamento definitivo HAVE2WANT: 11 Satelliti, Zero Commissioni, Lis
     vi.restoreAllMocks();
   });
 
-  it('SATELLITE_TO_CHANNEL e SATELLITE_TO_COMPONENT coprono esattamente tutti gli 11 satelliti canonici', () => {
-    expect(INITIAL_SATELLITES_CATALOG).toHaveLength(11);
+  it('SATELLITE_TO_CHANNEL e SATELLITE_TO_COMPONENT coprono esattamente tutti i 13 satelliti canonici', () => {
+    expect(INITIAL_SATELLITES_CATALOG).toHaveLength(13);
     for (const sat of INITIAL_SATELLITES_CATALOG) {
       expect(typeof SATELLITE_TO_CHANNEL[sat.id]).toBe('string');
       expect(SATELLITE_TO_CHANNEL[sat.id].length).toBeGreaterThan(2);

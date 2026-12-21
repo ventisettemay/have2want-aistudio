@@ -17,12 +17,14 @@ describe('Satellite Modular Fleet Engine – HAVE2WANT PLUS', () => {
     satelliteEngine.applyPreset('RIPRISTINA_TUTTI');
   });
 
-  it('Dovrebbe contenere esattamente gli 11 identificativi satellite ufficiali', () => {
-    const EXPECTED_11_IDS: SatelliteId[] = [
+  it('Dovrebbe contenere esattamente i 13 identificativi satellite ufficiali', () => {
+    const EXPECTED_13_IDS: SatelliteId[] = [
       'MAP_SAT',
       'METEO_SAT',
       'KM0_SAT',
       'GLOBAL_MARKET_SAT',
+      'WORLD_PRODUCTS_SAT',
+      'TRACKTRICK_SAT',
       'PI_CHAT_SAT',
       'SOCCORSO_SAT',
       'DEFIANCE_PULSE_SAT',
@@ -32,10 +34,10 @@ describe('Satellite Modular Fleet Engine – HAVE2WANT PLUS', () => {
       'PUBLISH_STORE_SAT',
     ];
 
-    expect(INITIAL_SATELLITES_CATALOG).toHaveLength(11);
+    expect(INITIAL_SATELLITES_CATALOG).toHaveLength(13);
     const catalogIds = INITIAL_SATELLITES_CATALOG.map((s) => s.id);
 
-    EXPECTED_11_IDS.forEach((expectedId) => {
+    EXPECTED_13_IDS.forEach((expectedId) => {
       expect(catalogIds).toContain(expectedId);
     });
   });
@@ -82,7 +84,7 @@ describe('Satellite Modular Fleet Engine – HAVE2WANT PLUS', () => {
     INITIAL_SATELLITES_CATALOG.forEach((sat) => {
       expect(satelliteEngine.isSatelliteActive(sat.id)).toBe(true);
     });
-    expect(satelliteEngine.getActiveCount()).toBe(11);
+    expect(satelliteEngine.getActiveCount()).toBe(13);
   });
 
   it('Dovrebbe applicare il preset SOLO_METEO (lasciando acceso solo METEO_SAT)', () => {
@@ -117,17 +119,18 @@ describe('Satellite Modular Fleet Engine – HAVE2WANT PLUS', () => {
     expect(satelliteEngine.isSatelliteActive('CREATOR_ADS_SAT')).toBe(false);
   });
 
-  it('Dovrebbe applicare il preset SOLO_MERCATI (2 satelliti commerciali)', () => {
+  it('Dovrebbe applicare il preset SOLO_MERCATI (3 satelliti commerciali)', () => {
     satelliteEngine.applyPreset('SOLO_MERCATI');
     const expectedActive: SatelliteId[] = [
       'GLOBAL_MARKET_SAT',
+      'WORLD_PRODUCTS_SAT',
       'EXTERNAL_MARKET_SAT',
     ];
 
     expectedActive.forEach((id) => {
       expect(satelliteEngine.isSatelliteActive(id)).toBe(true);
     });
-    expect(satelliteEngine.getActiveCount()).toBe(2);
+    expect(satelliteEngine.getActiveCount()).toBe(3);
 
     expect(satelliteEngine.isSatelliteActive('METEO_SAT')).toBe(false);
     expect(satelliteEngine.isSatelliteActive('SOCCORSO_SAT')).toBe(false);

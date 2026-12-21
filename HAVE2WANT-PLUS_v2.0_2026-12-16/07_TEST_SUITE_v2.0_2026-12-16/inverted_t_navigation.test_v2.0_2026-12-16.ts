@@ -20,8 +20,8 @@ import {
 import { CONFIRMED_SATELLITES } from '../src/lib/confirmedSatellites';
 
 describe('HAVE2WANT PLUS — Inverted-T (⊥) Navigation Architecture', () => {
-  it('defines exact 11 horizontal pages (0..10) with HOME at center index 5', () => {
-    expect(HORIZONTAL_PAGES).toHaveLength(11);
+  it('defines exact 13 horizontal pages (0..12) with HOME at center index 5', () => {
+    expect(HORIZONTAL_PAGES).toHaveLength(13);
     expect(HOME_HORIZONTAL_INDEX).toBe(5);
     expect(HORIZONTAL_PAGES[5].id).toBe('home');
 
@@ -33,6 +33,8 @@ describe('HAVE2WANT PLUS — Inverted-T (⊥) Navigation Architecture', () => {
       'chat',
       'home',
       'marketplace',
+      'prodotti_mondo',
+      'tracktrick',
       'market_esterni',
       'km0',
       'actionflow',
@@ -52,16 +54,16 @@ describe('HAVE2WANT PLUS — Inverted-T (⊥) Navigation Architecture', () => {
     expect(clampVerticalLevel(-3)).toBe(0);
     expect(clampVerticalLevel(9)).toBe(3);
     expect(clampHorizontalIndex(-2)).toBe(0);
-    expect(clampHorizontalIndex(99)).toBe(10);
+    expect(clampHorizontalIndex(99)).toBe(12);
     expect(getHorizontalPage(5).id).toBe('home');
     expect(getVerticalLevelDef(3).id).toBe('METEO');
   });
 
-  it('routes all 11 confirmed satellites and sub-channels to exact Inverted-T positions', () => {
+  it('routes all 13 confirmed satellites and sub-channels to exact Inverted-T positions', () => {
     for (const sat of CONFIRMED_SATELLITES) {
       const route = resolveSatelliteToInvertedT(sat.id);
       expect(route.horizontalIndex).toBeGreaterThanOrEqual(0);
-      expect(route.horizontalIndex).toBeLessThanOrEqual(10);
+      expect(route.horizontalIndex).toBeLessThanOrEqual(12);
     }
 
     expect(resolveSatelliteToInvertedT('SOCCORSO_SAT').horizontalIndex).toBe(0);
@@ -86,10 +88,12 @@ describe('HAVE2WANT PLUS — Inverted-T (⊥) Navigation Architecture', () => {
       verticalLevel: 3,
     });
     expect(resolveSatelliteToInvertedT('GLOBAL_MARKET_SAT').horizontalIndex).toBe(6);
-    expect(resolveSatelliteToInvertedT('EXTERNAL_MARKET_SAT').horizontalIndex).toBe(7);
-    expect(resolveSatelliteToInvertedT('KM0_SAT').horizontalIndex).toBe(8);
-    expect(resolveSatelliteToInvertedT('ACTIONFLOW_SAT').horizontalIndex).toBe(9);
-    expect(resolveSatelliteToInvertedT('PROFILO').horizontalIndex).toBe(10);
+    expect(resolveSatelliteToInvertedT('WORLD_PRODUCTS_SAT').horizontalIndex).toBe(7);
+    expect(resolveSatelliteToInvertedT('TRACKTRICK_SAT').horizontalIndex).toBe(8);
+    expect(resolveSatelliteToInvertedT('EXTERNAL_MARKET_SAT').horizontalIndex).toBe(9);
+    expect(resolveSatelliteToInvertedT('KM0_SAT').horizontalIndex).toBe(10);
+    expect(resolveSatelliteToInvertedT('ACTIONFLOW_SAT').horizontalIndex).toBe(11);
+    expect(resolveSatelliteToInvertedT('PROFILO').horizontalIndex).toBe(12);
   });
 
   it('guards targetCoords against null, NaN, (0,0), and preserves valid coordinates without Roma fallback', () => {
@@ -150,6 +154,8 @@ describe('HAVE2WANT PLUS — Inverted-T (⊥) Navigation Architecture', () => {
       'inverted-t-level-mappa',
       'inverted-t-level-meteo',
       'inverted-t-page-marketplace',
+      'inverted-t-page-prodotti-mondo',
+      'inverted-t-page-tracktrick',
       'inverted-t-page-market-esterni',
       'inverted-t-page-km0',
       'inverted-t-page-actionflow',
@@ -165,12 +171,12 @@ describe('HAVE2WANT PLUS — Inverted-T (⊥) Navigation Architecture', () => {
     expect(appSrc).not.toContain('id="btn-toggle-autoscroll"');
   });
 
-  it('wraps horizontal pages (continuous pie 0..10) and vertical globe levels (continuous wheel 0..3)', () => {
-    expect(wrapHorizontalIndex(-1)).toBe(10);
-    expect(wrapHorizontalIndex(11)).toBe(0);
+  it('wraps horizontal pages (continuous pie 0..12) and vertical globe levels (continuous wheel 0..3)', () => {
+    expect(wrapHorizontalIndex(-1)).toBe(12);
+    expect(wrapHorizontalIndex(13)).toBe(0);
     expect(wrapHorizontalIndex(5)).toBe(5);
     expect(getHorizontalPage(-1).id).toBe('profilo');
-    expect(getHorizontalPage(11).id).toBe('soccorso');
+    expect(getHorizontalPage(13).id).toBe('soccorso');
 
     expect(wrapVerticalLevel(-1)).toBe(3);
     expect(wrapVerticalLevel(4)).toBe(0);

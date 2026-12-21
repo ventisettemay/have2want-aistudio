@@ -198,6 +198,128 @@ export async function createPriceLock(
   return record;
 }
 
+export interface PricingQuoteResult {
+  countryCode: string;
+  countryName: string;
+  currencyCode: string | null;
+  currencyType: string | null;
+  currencyFallback: boolean;
+  durationDays: PriceLockDurationDays;
+  durationFactor: number;
+  B: number;
+  B_currency: 'USD';
+  I: number;
+  I_source: string;
+  launchCoefficient: number;
+  discountPercent: number;
+  piPriceUsd: number;
+  piPriceEur: number | null;
+  piPriceSource: string;
+  piPriceFetchedAt: string;
+  piPriceIsStale: boolean;
+  fullAmountPi: number;
+  discountedAmountPi: number;
+  amountPi: number;
+  localEquivalent: LocalEquivalent | null;
+  fullLocalEquivalent: LocalEquivalent | null;
+}
+
+export async function computePricingQuote(
+  input: CreatePriceLockInput,
+  deps: {
+    getPiPrice?: () => Promise<PiPriceQuote>;
+    getFx?: (currency: string) => Promise<FxQuote>;
+  } = {}
+): Promise<PricingQuoteResult> {
+  const country = getCountryPricing(input.countryCode);
+  if (!country) {
+    throw new PriceLockError(
+      'invalid-country',
+      'Paese non valido: usare un codice ISO 3166-1 alpha-2 tra i 249 supportati',
+      400
+    );
+  }
+  const durationDays: PriceLockDurationDays | null = parseDurationDays(input.durationDays ?? 7);
+  if (!durationDays) {
+    throw new PriceLockError(
+      'invalid-duration',
+      'Durata non valida: ammessi 1, 7, 14 o 30 giorni',
+      400
+    );
+  }
+
+  let piPrice: PiPriceQuote;
+  try {
+    piPrice = await (deps.getPiPrice ? deps.getPiPrice() : getPiPrice());
+  } catch (err) {
+    const message = err instanceof PiPriceUnavailableError ? err.message : (err as Error)?.message || 'errore prezzo Pi';
+    throw new PriceLockError('pi-price-unavailable', message, 503);
+  }
+
+  const durationFactor = DURATION_FACTORS[durationDays];
+  const baseB = country.B || BASE_PRICE_USD;
+  const fullAmountPi = computePiAmount({
+    B: baseB,
+    I: country.I,
+    coefficient: 1,
+    durationFactor,
+    piPriceUsd: piPrice.usd,
+  });
+  const discountedAmountPi = computePiAmount({
+    B: baseB,
+    I: country.I,
+    coefficient: LAUNCH_COEFFICIENT,
+    durationFactor,
+    piPriceUsd: piPrice.usd,
+  });
+
+  const getFx = deps.getFx ? deps.getFx : (currency: string) => getUsdToCurrency(currency);
+  const [{ localEquivalent, currencyFallback }, { localEquivalent: fullLocalEquivalent }] = await Promise.all([
+    buildLocalEquivalent(
+      discountedAmountPi,
+      piPrice.usd,
+      country.currency?.code ?? null,
+      country.currency?.type ?? null,
+      getFx
+    ),
+    buildLocalEquivalent(
+      fullAmountPi,
+      piPrice.usd,
+      country.currency?.code ?? null,
+      country.currency?.type ?? null,
+      getFx
+    ),
+  ]);
+
+  const discountPercent = Math.max(0, Math.round((1 - LAUNCH_COEFFICIENT) * 100));
+
+  return {
+    countryCode: country.alpha2,
+    countryName: country.nameIt,
+    currencyCode: country.currency?.code ?? null,
+    currencyType: country.currency?.type ?? null,
+    currencyFallback,
+    durationDays,
+    durationFactor,
+    B: baseB,
+    B_currency: 'USD',
+    I: country.I,
+    I_source: country.I_source,
+    launchCoefficient: LAUNCH_COEFFICIENT,
+    discountPercent,
+    piPriceUsd: piPrice.usd,
+    piPriceEur: piPrice.eur,
+    piPriceSource: piPrice.source,
+    piPriceFetchedAt: piPrice.fetchedAt,
+    piPriceIsStale: piPrice.isStale,
+    fullAmountPi,
+    discountedAmountPi,
+    amountPi: discountedAmountPi,
+    localEquivalent,
+    fullLocalEquivalent,
+  };
+}
+
 export async function getPriceLock(id: string, deps: PriceLockDeps): Promise<PriceLockRecord> {
   const clean = String(id || '').trim();
   if (!/^pl_[a-f0-9]{32}$/.test(clean)) {

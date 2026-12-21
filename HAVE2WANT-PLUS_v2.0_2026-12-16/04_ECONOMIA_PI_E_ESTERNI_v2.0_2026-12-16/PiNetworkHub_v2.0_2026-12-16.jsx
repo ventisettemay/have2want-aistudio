@@ -34,9 +34,9 @@ export default function PiNetworkHub({
             </div>
             <div>
               <h2 className="text-lg font-black text-white flex items-center gap-2">
-                <span>Pi App Studio & Integrazione External Pi</span>
+                <span>Pi App Studio &amp; Integrazione External Pi</span>
                 <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-300 text-[10px] font-bold">
-                  2.0 SDK Ready
+                  2.0 SDK · Testnet
                 </span>
               </h2>
               <p className="text-xs text-slate-300">
@@ -92,7 +92,7 @@ export default function PiNetworkHub({
                 <h4 className="font-black text-slate-100 text-xs">Negozi in Risalto</h4>
               </div>
               <p className="text-[11px] text-slate-400">
-                Pin dorati 3D con vetrina, sconti Pi e orari reali.
+                Pin 3D con vetrina, listino locale convertito in Pi e sconto lancio 50%.
               </p>
             </div>
 
@@ -115,7 +115,7 @@ export default function PiNetworkHub({
                 Metti in risalto il tuo negozio sulla mappa 3D
               </h3>
               <p className="text-slate-400 text-xs">
-                Scheda vetrina dorata e pagamenti diretti in Pi.
+                Scheda vetrina e pagamenti diretti in Pi verso la piattaforma (Testnet &amp; Mainnet).
               </p>
             </div>
             <button
@@ -134,7 +134,7 @@ export default function PiNetworkHub({
         {/* Footer */}
         <div className="px-6 py-4 bg-slate-950 border-t border-slate-800 flex items-center justify-between">
           <span className="text-[11px] text-slate-400">
-            Pi SDK v2.0 • Sandbox & Mainnet Ready • WebGL 3D
+            Pi SDK v2.0 • Sandbox Testnet &amp; Mainnet Ready • WebGL 3D
           </span>
           <button
             onClick={onClose}

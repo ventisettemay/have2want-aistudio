@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import { Toaster, toast } from 'sonner';
 import MapView3DContainer from '@/components/have2want/MapView3DContainer';
-import StrettaDiMano from '@/components/have2want/StrettaDiMano';
+import PuntoIncontro from '@/components/have2want/PuntoIncontro';
 import { CreateListingModal } from '@/components/CreateListingModal';
 import { CertifiedMeetingPointsModal } from '@/components/CertifiedMeetingPointsModal';
 import { DiscreetAIAssistant } from '@/components/DiscreetAIAssistant';
@@ -26,6 +26,7 @@ import {
   wrapVerticalLevel,
 } from '@/lib/invertedTNavigation';
 import { detectUserIpGeo } from '@/lib/ipGeoService';
+import { toSafeExternalUrl } from '@/lib/urlSafety';
 import { CountrySelectorModal } from '@/components/CountrySelectorModal';
 import { COUNTRIES, getCountryForListing } from '@/data/countries';
 import {
@@ -73,11 +74,8 @@ import {
   Wrench,
   ExternalLink,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Radar,
 } from 'lucide-react';
-import TrackTrickPage from './components/have2want/TrackTrickPage';
 
 // Le funzioni geoPrivacy e Visibility Manager sono centralizzate e re-esportate da @/lib/geoPrivacy.
 
@@ -103,7 +101,7 @@ function buildUserAgreementsBackupMarkdown({ listings = [], user }) {
               `${idx + 1}. **${h.listingTitle || h.title || 'Accordo P2P'}** (${h.intent || 'SCAMBIO'}) · Stato: \`${h.status || 'attivo'}\` · Importo: **${h.piAmount ?? 0} π** · Codice: \`${h.handshakeCode || h.id || '-'}\``
           )
           .join('\n')
-      : '_Nessuna Stretta di Mano digitale registrata localmente al momento._';
+      : "_Nessun Punto d'Incontro digitale registrato localmente al momento._";
 
   const listingSection =
     listings.length > 0
@@ -232,7 +230,7 @@ function Have2WantPlusMain() {
     return counts;
   }, [listings]);
 
-  // 5. 3. LOGICA "STRETTA DI MANO" (Transaction Flow Modal)
+  // 5. 3. LOGICA "PUNTO D'INCONTRO" (Transaction Flow Modal)
   const [selectedHandshakeListing, setSelectedHandshakeListing] = useState(null);
 
   // Modali secondarie
@@ -258,7 +256,6 @@ function Have2WantPlusMain() {
   const [focusedSatelliteId, setFocusedSatelliteId] = useState(null);
   const [focusSatelliteTrigger, setFocusSatelliteTrigger] = useState(0);
   const [showPiVerification, setShowPiVerification] = useState(false);
-  const [showTrackTrickPage, setShowTrackTrickPage] = useState(false);
 
   // HAVE2WANT PLUS — Navigazione T rovesciata (Torta orizzontale continua + Ruota verticale da HOME)
   const [horizontalIndex, setHorizontalIndex] = useState(() => {
@@ -274,15 +271,7 @@ function Have2WantPlusMain() {
   const [verticalLevel, setVerticalLevel] = useState(0);
   const [showSearchBarPanel, setShowSearchBarPanel] = useState(false);
   const [openMarketIntentCount, setOpenMarketIntentCount] = useState(0);
-  const rotaryBarRef = useRef(null);
   const [isVideoHeaderVisible, setIsVideoHeaderVisible] = useState(true);
-
-  useEffect(() => {
-    const activeBtn = rotaryBarRef.current?.querySelector(`[data-rotary-index="${horizontalIndex}"]`);
-    if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
-      activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-    }
-  }, [horizontalIndex]);
 
   useEffect(() => {
     if (horizontalIndex !== 3) {
@@ -326,7 +315,7 @@ function Have2WantPlusMain() {
     name: user?.name || "Utente Have2Want",
     username: user?.username || "@utente_locale",
     avatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
-    piBalance: typeof user?.credit_balance === 'number' ? user.credit_balance : 12.5,
+    piBalance: typeof user?.credit_balance === 'number' ? user.credit_balance : 0,
     reputation: typeof user?.trust_rating === 'number' ? user.trust_rating : null,
     city: user?.city || "Territorio Globale",
     verifiedKYC: Boolean(user?.verified_kyc),
@@ -556,7 +545,7 @@ function Have2WantPlusMain() {
   // Modali Tutor Ufficiale & Pannello Interruttori
   const [showTutorModal, setShowTutorModal] = useState(false);
   const [showInterruttoriModal, setShowInterruttoriModal] = useState(false);
-  const [isAutoTutorActive, setIsAutoTutorActive] = useState(true);
+  const [isAutoTutorActive, setIsAutoTutorActive] = useState(false);
   const [openPiHubCount, setOpenPiHubCount] = useState(0);
   const [openAdModalCount, setOpenAdModalCount] = useState(0);
   const [openVoiceChatCount, setOpenVoiceChatCount] = useState(0);
@@ -648,7 +637,7 @@ function Have2WantPlusMain() {
 
   const handleOpenAdHub = () => {
     ensureGlobeMountedForAction();
-    handleHorizontalIndexChange(10);
+    handleHorizontalIndexChange(12);
     setActiveSatelliteChannel('PI_ADS');
   };
 
@@ -673,8 +662,8 @@ function Have2WantPlusMain() {
     <div className="w-full flex-1 min-h-0 relative overflow-hidden bg-black text-white select-none flex flex-col font-sans">
       {/* =================================================================
           SEZIONE SUPERIORE: TESTATA PULITA SENZA CORNICI + BARRA ROTANTE PAGINE
-          - Logo HAVE2WANT PLUS visibile SOLO in HOME, Wallet (10) e Soccorso (0)
-          - DefiancePulse, ActionFlow Hub e TrackTrick con logo dedicato senza bottoni/cornici
+          - Logo HAVE2WANT PLUS visibile SOLO in HOME, Profilo (12) e Soccorso (0)
+          - DefiancePulse, Track & Trick e ActionFlow Hub con logo dedicato senza bottoni/cornici
           - Tutte le altre pagine mostrano il nome della pagina al posto del logo
           ================================================================= */}
       {horizontalIndex === 3 && !isVideoHeaderVisible && !hasActiveModal && (
@@ -704,7 +693,7 @@ function Have2WantPlusMain() {
         }`}
       >
         <div className="flex items-center justify-between gap-2 px-3 pt-1.5 pb-1">
-          {/* Slot sinistra: Logo HAVE2WANT PLUS solo su HOME / Wallet / Soccorso; altrove nome pagina o logo dedicato */}
+          {/* Slot sinistra: Logo HAVE2WANT PLUS solo su HOME / Profilo / Soccorso; altrove nome pagina o logo dedicato */}
           <button
             type="button"
             id="btn-brand-home"
@@ -719,7 +708,7 @@ function Have2WantPlusMain() {
           >
             {(horizontalIndex === HOME_HORIZONTAL_INDEX && verticalLevel === 0) ||
             horizontalIndex === 0 ||
-            horizontalIndex === 10 ? (
+            horizontalIndex === 12 ? (
               <>
                 <Globe className="w-4 h-4 text-[#00ff66] stroke-[2.5] shrink-0" />
                 <span className="text-xs sm:text-sm font-black tracking-wider text-white group-hover:text-[#00ff66] transition-colors whitespace-nowrap shrink-0">
@@ -731,6 +720,17 @@ function Have2WantPlusMain() {
                   </span>
                 )}
               </>
+            ) : horizontalIndex === 8 ? (
+              <span className="flex items-center gap-1.5 min-w-0">
+                <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0 text-amber-400" fill="none" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2" opacity="0.6" />
+                  <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="2" />
+                  <path d="M12 12l6-5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+                </svg>
+                <span className="text-xs sm:text-sm font-black tracking-wide bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-400 bg-clip-text text-transparent truncate">
+                  Track <span className="text-amber-500">&</span> Trick
+                </span>
+              </span>
             ) : horizontalIndex === 3 ? (
               <span className="flex items-center gap-1.5 min-w-0">
                 <svg
@@ -751,7 +751,7 @@ function Have2WantPlusMain() {
                   DefiancePulse
                 </span>
               </span>
-            ) : horizontalIndex === 9 ? (
+            ) : horizontalIndex === 11 ? (
               <span className="flex items-center gap-1.5 min-w-0">
                 <svg
                   viewBox="0 0 24 24"
@@ -786,30 +786,8 @@ function Have2WantPlusMain() {
             )}
           </button>
 
-          {/* Controlli essenziali a destra senza cornici/bottoni: Logo TrackTrick + Stato + Pubblica */}
+          {/* Controlli essenziali a destra senza cornici/bottoni: Stato + Pubblica */}
           <div className="pointer-events-auto flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              id="btn-header-tracktrick"
-              onClick={() => setShowTrackTrickPage(true)}
-              className="flex items-center gap-1.5 bg-transparent border-0 p-0 text-xs font-black cursor-pointer group focus:outline-none"
-              title="TrackTrick — Radar antifrode, svelamento trucchi e costi nascosti"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                className="w-4 h-4 shrink-0 text-[#00ff66]"
-                fill="none"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2" opacity="0.65" />
-                <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="2" />
-                <path d="M12 12l6-5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-              </svg>
-              <span className="font-mono tracking-tight font-black text-white group-hover:text-[#00ff66] hidden xs:inline">
-                Track<span className="text-[#00ff66]">Trick</span>
-              </span>
-            </button>
-
             <button
               type="button"
               id="btn-open-country-selector"
@@ -836,68 +814,6 @@ function Have2WantPlusMain() {
             </button>
           </div>
         </div>
-
-        {/* Barra superiore rotante senza cornici né bottoni: tutte le pagine scorrono in alto */}
-        <nav
-          id="top-pages-rotary-bar"
-          aria-label="Barra pagine rotante"
-          className="pointer-events-auto flex items-center gap-1 px-2 pb-1.5"
-        >
-          <button
-            type="button"
-            onClick={() => {
-              ensureGlobeMountedForAction();
-              handleHorizontalIndexChange(wrapHorizontalIndex(horizontalIndex - 1));
-            }}
-            aria-label="Ruota pagina precedente"
-            className="p-0.5 text-zinc-400 hover:text-[#00ff66] bg-transparent border-0 cursor-pointer shrink-0"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-          </button>
-
-          <div
-            ref={rotaryBarRef}
-            className="flex-1 flex items-center gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory px-1"
-          >
-            {HORIZONTAL_PAGES.map((page) => {
-              const isActive = horizontalIndex === page.index;
-              return (
-                <button
-                  key={page.id}
-                  type="button"
-                  data-rotary-index={page.index}
-                  onClick={() => {
-                    ensureGlobeMountedForAction();
-                    handleHorizontalIndexChange(page.index);
-                    if (page.index === HOME_HORIZONTAL_INDEX) {
-                      setViewMode('GLOBO');
-                    }
-                  }}
-                  className={`snap-center shrink-0 bg-transparent border-0 p-0 pb-0.5 text-[11px] tracking-wide whitespace-nowrap cursor-pointer transition-colors border-b-2 ${
-                    isActive
-                      ? 'font-black text-white'
-                      : 'font-semibold text-zinc-400 hover:text-zinc-200 border-transparent'
-                  }`}
-                  style={isActive ? { borderBottomColor: page.accentColor, color: page.accentColor } : undefined}
-                >
-                  {page.shortLabel}
-                </button>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              ensureGlobeMountedForAction();
-              handleHorizontalIndexChange(wrapHorizontalIndex(horizontalIndex + 1));
-            }}
-            aria-label="Ruota pagina successiva"
-            className="p-0.5 text-zinc-400 hover:text-[#00ff66] bg-transparent border-0 cursor-pointer shrink-0"
-          >
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
-        </nav>
 
         {/* PANNELLO RICERCA & CATEGORIE ESPANDIBILE ON-DEMAND (Aperto dal Profilo -> Strumenti) */}
         {showSearchBarPanel && (
@@ -1168,15 +1084,16 @@ function Have2WantPlusMain() {
                     type="button"
                     onClick={() => {
                       ensureGlobeMountedForAction();
-                      handleHorizontalIndexChange(6);
+                      handleHorizontalIndexChange(7);
                     }}
                     className="px-2.5 py-1 rounded-lg bg-emerald-950 hover:bg-emerald-900 text-[#00ff66] border border-emerald-500/50 text-[11px] font-black flex items-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer"
                   >
                     <span>📦</span>
-                    <span>Catalogo Fisico &amp; Wallet Pi (π)</span>
+                    <span>Prodotti del Mondo · Pi (π)</span>
                   </button>
                   {getMarketplaces(selectedCountry?.id || 'GLOBAL').slice(0, 6).map((mp) => {
-                    const searchUrl = mp.url.replace('{query}', encodeURIComponent(searchQuery.trim()));
+                    const searchUrl = toSafeExternalUrl(mp.url.replace('{query}', encodeURIComponent(searchQuery.trim())));
+                    if (!searchUrl) return null;
                     return (
                       <a
                         key={mp.id}
@@ -1297,8 +1214,8 @@ function Have2WantPlusMain() {
         </div>
       </main>
 
-      {/* 💡 TUTOR AUTOMATICO: Nascosto sul Globo 3D pulito, disponibile nelle viste operative */}
-      {!(horizontalIndex === HOME_HORIZONTAL_INDEX && verticalLevel <= 1) && (
+      {/* 💡 TUTOR AUTOMATICO: Attivabile dall'utente da Interruttori; mai sovrapposto a Globo e Meteo */}
+      {isAutoTutorActive && !(horizontalIndex === HOME_HORIZONTAL_INDEX && (verticalLevel <= 1 || verticalLevel === 3)) && (
         <AutoTutorPill
           currentView={viewMode}
           isDiscreetMode={isDiscreetMode}
@@ -1318,10 +1235,10 @@ function Have2WantPlusMain() {
               handleHorizontalIndexChange(2);
               toast.success('📢 Agente Creator & Ads: Studio & Spazi Ads aperto');
             } else if (code === 'agent_tracktrick') {
-              handleHorizontalIndexChange(7);
-              toast.success('🛡️ Agente Anti-Furbi: Confronto & Verifica aperto');
+              handleHorizontalIndexChange(8);
+              toast.success('🛡️ Agente Anti-Furbi: Track & Trick aperto');
             } else if (code === 'agent_actionflow') {
-              handleHorizontalIndexChange(9);
+              handleHorizontalIndexChange(11);
               toast.success('⚡ Agente Guadagni: ActionFlow Hub aperto');
             }
           }}
@@ -1329,7 +1246,7 @@ function Have2WantPlusMain() {
       )}
 
       {/* =================================================================
-          3. LOGICA "STRETTA DI MANO" (Transaction Flow Modal)
+          3. LOGICA "PUNTO D'INCONTRO" (Transaction Flow Modal)
           Accordo sicuro e anonimo tra chi offre e chi cerca con messaggio
           di conferma a schermo.
           ================================================================= */}
@@ -1346,7 +1263,7 @@ function Have2WantPlusMain() {
             >
               ✕
             </button>
-            <StrettaDiMano
+            <PuntoIncontro
               listing={selectedHandshakeListing}
               currentProfile={pioneerUser}
               onVerificationSuccess={() => {
@@ -1552,6 +1469,11 @@ function Have2WantPlusMain() {
       <ProfileWalletModal
         isOpen={showProfileWalletModal}
         onClose={() => setShowProfileWalletModal(false)}
+        onOpenTrackTrickPage={() => {
+          setShowProfileWalletModal(false);
+          ensureGlobeMountedForAction();
+          handleHorizontalIndexChange(8);
+        }}
         savedCity={savedUserCity}
         onSaveCity={handleSaveUserCity}
         onOpenPiVerification={() => setShowPiVerification(true)}
@@ -1631,11 +1553,11 @@ function Have2WantPlusMain() {
             toast.success('📢 Agente Creator & Ads: Studio & Spazi Ads aperto');
           } else if (action === 'agent_tracktrick') {
             setShowTutorModal(false);
-            handleHorizontalIndexChange(7);
-            toast.success('🛡️ Agente Anti-Furbi: Confronto & Verifica aperto');
+            handleHorizontalIndexChange(8);
+            toast.success('🛡️ Agente Anti-Furbi: Track & Trick aperto');
           } else if (action === 'agent_actionflow') {
             setShowTutorModal(false);
-            handleHorizontalIndexChange(9);
+            handleHorizontalIndexChange(11);
             toast.success('⚡ Agente Guadagni: ActionFlow Hub aperto');
           }
         }}
@@ -1662,23 +1584,6 @@ function Have2WantPlusMain() {
         onResetWorld={handleResetToWorld}
       />
 
-      {/* 🎯 TRACKTRICK™ — RADAR ANTIFRODE & SVELAMENTO COSTI NASCOSTI */}
-      {showTrackTrickPage && (
-        <TrackTrickPage
-          isOpen={showTrackTrickPage}
-          onClose={() => setShowTrackTrickPage(false)}
-          onOpenLocalMarket={() => {
-            setShowTrackTrickPage(false);
-            ensureGlobeMountedForAction();
-            handleHorizontalIndexChange(6);
-          }}
-          onOpenExternalMarket={() => {
-            setShowTrackTrickPage(false);
-            ensureGlobeMountedForAction();
-            handleHorizontalIndexChange(7);
-          }}
-        />
-      )}
     </div>
   );
 }

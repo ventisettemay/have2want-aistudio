@@ -16,6 +16,7 @@ import {
   FolderSync
 } from "lucide-react";
 import { uploadFileToGoogleDrive } from "../lib/drive";
+import { toSafeExternalUrl } from "../lib/urlSafety";
 import firebaseConfig from "../../firebase-applet-config.json";
 
 interface DriveExporterProps {
@@ -350,11 +351,11 @@ export const DriveExporter: React.FC<DriveExporterProps> = ({
             )}
             <div className="flex-1">
               <div className="font-semibold">{uploadMessage}</div>
-              {uploadedLink && (
+              {toSafeExternalUrl(uploadedLink) && (
                 <a
-                  href={uploadedLink}
+                  href={toSafeExternalUrl(uploadedLink) ?? undefined}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="mt-2 inline-flex items-center gap-1.5 font-bold text-amber-300 underline hover:text-amber-200"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />

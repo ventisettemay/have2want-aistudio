@@ -27,9 +27,9 @@ export default function AutoTutorPill({
   const [internalEnabled, setInternalEnabled] = useState(() => {
     try {
       const saved = localStorage.getItem('h2w_auto_tutor_enabled');
-      return saved !== null ? JSON.parse(saved) : true;
+      return saved !== null ? JSON.parse(saved) : false;
     } catch {
-      return true;
+      return false;
     }
   });
 
@@ -135,20 +135,9 @@ export default function AutoTutorPill({
     });
   }, [hasShownWelcome, currentView, activeFilter, selectedCountry]);
 
-  // Se l'utente ha disattivato il tutor dalle impostazioni
+  // Se il tutor automatico non è stato attivato dall'utente, resta chiuso (apribile da Interruttori/Guida)
   if (!isEnabled) {
-    return (
-      <div className="fixed bottom-4 left-3 z-30 pointer-events-auto">
-        <button
-          onClick={toggleEnabled}
-          className="px-2.5 py-1.5 rounded-xl bg-black hover:bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-[#00ff66] text-[11px] font-bold flex items-center gap-1.5 shadow-xl transition-all"
-          title="Riattiva i suggerimenti del Tutor"
-        >
-          <Lightbulb className="w-3.5 h-3.5 text-zinc-400" />
-          <span className="hidden sm:inline">Tutor: Disattivato (Clicca per attivare)</span>
-        </button>
-      </div>
-    );
+    return null;
   }
 
   if (hasActiveModal || isDismissedTemporarily || !currentTip) {

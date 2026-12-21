@@ -39,19 +39,25 @@ export default function WeatherAtmosphereOverlay({ weather, enabled = true }) {
       return () => window.removeEventListener('resize', handleResize);
     }
 
+    const cryptoRandomFloat = () => {
+      const buf = new Uint32Array(1);
+      globalThis.crypto.getRandomValues(buf);
+      return buf[0] / 4294967296;
+    };
+
     // Generazione particelle (delicate e a densità calibrata per non disturbare la visuale 3D)
     const particleCount = isRain ? 110 : isSnow ? 65 : 30;
     const particles = [];
 
     for (let i = 0; i < particleCount; i++) {
       particles.push({
-        x: Math.random() * width,
-        y: Math.random() * height,
-        speed: isRain ? 9 + Math.random() * 8 : 0.8 + Math.random() * 1.5,
-        length: isRain ? 10 + Math.random() * 12 : 2 + Math.random() * 3,
-        size: isSnow ? 1.5 + Math.random() * 2.5 : 1,
-        opacity: isRain ? 0.12 + Math.random() * 0.18 : 0.2 + Math.random() * 0.25,
-        drift: isSnow ? (Math.random() - 0.5) * 0.8 : (weather.windSpeed || 5) * 0.08,
+        x: cryptoRandomFloat() * width,
+        y: cryptoRandomFloat() * height,
+        speed: isRain ? 9 + cryptoRandomFloat() * 8 : 0.8 + cryptoRandomFloat() * 1.5,
+        length: isRain ? 10 + cryptoRandomFloat() * 12 : 2 + cryptoRandomFloat() * 3,
+        size: isSnow ? 1.5 + cryptoRandomFloat() * 2.5 : 1,
+        opacity: isRain ? 0.12 + cryptoRandomFloat() * 0.18 : 0.2 + cryptoRandomFloat() * 0.25,
+        drift: isSnow ? (cryptoRandomFloat() - 0.5) * 0.8 : (weather.windSpeed || 5) * 0.08,
       });
     }
 
@@ -64,7 +70,7 @@ export default function WeatherAtmosphereOverlay({ weather, enabled = true }) {
       // 1. Lampo soffuso occasionale per temporale
       if (isThunder) {
         lightningTimer++;
-        if (lightningTimer > 280 && Math.random() < 0.03) {
+        if (lightningTimer > 280 && cryptoRandomFloat() < 0.03) {
           lightningOpacity = 0.12; // Molto soffuso per non disturbare
           lightningTimer = 0;
         }
@@ -100,7 +106,7 @@ export default function WeatherAtmosphereOverlay({ weather, enabled = true }) {
 
           if (p.y > height) {
             p.y = -p.length;
-            p.x = Math.random() * width;
+            p.x = cryptoRandomFloat() * width;
           }
         }
       }
@@ -119,7 +125,7 @@ export default function WeatherAtmosphereOverlay({ weather, enabled = true }) {
 
           if (p.y > height) {
             p.y = -5;
-            p.x = Math.random() * width;
+            p.x = cryptoRandomFloat() * width;
           }
         }
       }

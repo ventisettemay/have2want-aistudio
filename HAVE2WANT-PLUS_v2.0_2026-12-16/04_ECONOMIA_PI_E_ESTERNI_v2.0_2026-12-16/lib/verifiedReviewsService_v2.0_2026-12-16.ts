@@ -553,9 +553,13 @@ export function computeSellerReputation(
 export function appendModerationLog(
   entry: Omit<ModerationLogEntry, 'id' | 'createdAt'>
 ): ModerationLogEntry {
+  const modSuffix =
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 6)
+      : Array.from(globalThis.crypto.getRandomValues(new Uint8Array(3)), (b) => b.toString(16).padStart(2, '0')).join('');
   const full: ModerationLogEntry = {
     ...entry,
-    id: `mod_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    id: `mod_${Date.now()}_${modSuffix}`,
     createdAt: new Date().toISOString(),
   };
   const current = listModerationLogs();
@@ -583,8 +587,12 @@ export function reportReviewAbuse(params: {
   }
 
   const nowIso = new Date().toISOString();
+  const dispSuffix =
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 6)
+      : Array.from(globalThis.crypto.getRandomValues(new Uint8Array(3)), (b) => b.toString(16).padStart(2, '0')).join('');
   const dispute: ReviewDispute = {
-    id: `disp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    id: `disp_${Date.now()}_${dispSuffix}`,
     reviewId: params.reviewId,
     orderId: reviews[idx].orderId,
     openedByUid: params.actorUid,

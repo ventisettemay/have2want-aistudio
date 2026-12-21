@@ -226,20 +226,63 @@ export async function authenticateRequest(req: Request): Promise<AdAuthResult> {
       };
     }
 
-    // 2. Firebase ID token (X-Firebase-Token: <id_token>) verificato solo via Firebase Admin SDK
+    // 2. Firebase ID token (X-Firebase-Token: <id_token>) verificato via Admin SDK o Auth REST lookup
     const firebaseToken = req.headers['x-firebase-token'];
     if (typeof firebaseToken === 'string' && firebaseToken.trim().length > 0) {
+      const cleanToken = firebaseToken.trim();
       const adminAuth = getFirebaseAdminAuth();
-      if (!adminAuth) {
+      if (adminAuth) {
+        const decoded = await adminAuth.verifyIdToken(cleanToken);
+        if (!decoded?.uid) {
+          return { authenticated: false, error: 'UID Firebase assente nel token verificato' };
+        }
+        return {
+          authenticated: true,
+          userId: String(decoded.uid),
+          role: 'user',
+          tokenType: 'firebase_id',
+        };
+      }
+
+      // Verifica ID token tramite endpoint ufficiale Google Identity Toolkit (nessun privilegio IAM richiesto)
+      let webApiKey = (process.env.FIREBASE_WEB_API_KEY || '').trim();
+      if (!webApiKey) {
+        try {
+          const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+          if (fs.existsSync(cfgPath)) {
+            const parsedCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+            if (typeof parsedCfg?.apiKey === 'string') {
+              webApiKey = parsedCfg.apiKey.trim();
+            }
+          }
+        } catch {
+          webApiKey = '';
+        }
+      }
+      if (!webApiKey) {
         return { authenticated: false, error: 'Firebase Admin non configurato: verifica negata' };
       }
-      const decoded = await adminAuth.verifyIdToken(firebaseToken.trim());
-      if (!decoded?.uid) {
-        return { authenticated: false, error: 'UID Firebase assente nel token verificato' };
+      const lookupRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(webApiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: cleanToken }),
+          redirect: 'error',
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+      if (!lookupRes.ok) {
+        return { authenticated: false, error: 'Firebase ID token non valido o scaduto' };
+      }
+      const lookupData = (await lookupRes.json().catch(() => null)) as { users?: Array<{ localId?: string }> } | null;
+      const fbUser = Array.isArray(lookupData?.users) ? lookupData!.users[0] : null;
+      if (!fbUser?.localId) {
+        return { authenticated: false, error: 'Utente Firebase non trovato' };
       }
       return {
         authenticated: true,
-        userId: String(decoded.uid),
+        userId: String(fbUser.localId),
         role: 'user',
         tokenType: 'firebase_id',
       };

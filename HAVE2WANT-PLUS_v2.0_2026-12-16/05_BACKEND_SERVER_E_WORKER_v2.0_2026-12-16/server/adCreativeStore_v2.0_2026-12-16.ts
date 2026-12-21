@@ -2,9 +2,9 @@
 // Persistenza su file JSON locale, stesso pattern di adStore/adOrders.
 // Nessuna nuova dipendenza esterna.
 
-import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { safeKey } from './adStore';
 
 const PROJECTS_PATH = path.resolve(process.cwd(), '.runtime-creative-projects.json');
 const MEDIA_PATH = path.resolve(process.cwd(), '.runtime-creative-media.json');
@@ -48,8 +48,23 @@ interface MediaStore {
   media: Record<string, MediaItem>;
 }
 
-const EMPTY_PROJECTS: ProjectsStore = { projects: {} };
-const EMPTY_MEDIA: MediaStore = { media: {} };
+function toNullProtoMap<T>(src: Record<string, T> | null | undefined): Record<string, T> {
+  const out: Record<string, T> = Object.create(null);
+  if (!src || typeof src !== 'object') return out;
+  for (const [k, v] of Object.entries(src)) {
+    const key = safeKey(k);
+    if (key && Object.prototype.hasOwnProperty.call(src, k)) {
+      out[key] = v;
+    }
+  }
+  return out;
+}
+
+function readMapEntry<T>(map: Record<string, T>, id: unknown): T | null {
+  const key = safeKey(id);
+  if (!key || !Object.prototype.hasOwnProperty.call(map, key)) return null;
+  return map[key] ?? null;
+}
 
 let _projectsCache: ProjectsStore | null = null;
 let _mediaCache: MediaStore | null = null;
@@ -61,12 +76,12 @@ function loadProjects(): ProjectsStore {
   try {
     if (fs.existsSync(PROJECTS_PATH)) {
       const parsed = JSON.parse(fs.readFileSync(PROJECTS_PATH, 'utf8')) as Partial<ProjectsStore>;
-      _projectsCache = { projects: parsed.projects ?? {} };
+      _projectsCache = { projects: toNullProtoMap(parsed.projects) };
     } else {
-      _projectsCache = { ...EMPTY_PROJECTS };
+      _projectsCache = { projects: Object.create(null) };
     }
   } catch {
-    _projectsCache = { ...EMPTY_PROJECTS };
+    _projectsCache = { projects: Object.create(null) };
   }
   return _projectsCache;
 }
@@ -86,12 +101,12 @@ function loadMedia(): MediaStore {
   try {
     if (fs.existsSync(MEDIA_PATH)) {
       const parsed = JSON.parse(fs.readFileSync(MEDIA_PATH, 'utf8')) as Partial<MediaStore>;
-      _mediaCache = { media: parsed.media ?? {} };
+      _mediaCache = { media: toNullProtoMap(parsed.media) };
     } else {
-      _mediaCache = { ...EMPTY_MEDIA };
+      _mediaCache = { media: Object.create(null) };
     }
   } catch {
-    _mediaCache = { ...EMPTY_MEDIA };
+    _mediaCache = { media: Object.create(null) };
   }
   return _mediaCache;
 }
@@ -107,7 +122,14 @@ function saveMedia(): void {
 }
 
 function genId(): string {
-  return crypto.randomUUID();
+  const buf = new Uint8Array(4);
+  try {
+    crypto.getRandomValues(buf);
+  } catch {
+    // fallback se Web Crypto non disponibile
+  }
+  const hex = Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${Date.now().toString(36)}-${hex}`;
 }
 
 function nowMs(): number {
@@ -117,7 +139,7 @@ function nowMs(): number {
 // ========== Progetti creativi ==========
 
 export function getProject(id: string): CreativeProject | null {
-  return loadProjects().projects[id] ?? null;
+  return readMapEntry(loadProjects().projects, id);
 }
 
 export function listProjectsByAdvertiser(advertiserId: string): CreativeProject[] {
@@ -148,11 +170,63 @@ export function createProject(input: {
     createdAt: nowMs(),
     updatedAt: nowMs(),
   };
+  const key = safeKey(project.id);
   const store = loadProjects();
-  store.projects[project.id] = project;
-  _projectsDirty = true;
-  saveProjects();
+  if (key) {
+    store.projects[key] = project;
+    _projectsDirty = true;
+    saveProjects();
+  }
   return project;
+}
+
+const ALLOWED_PROJECT_STATUSES = new Set<CreativeProject['status']>(['draft', 'exported', 'submitted']);
+const FORBIDDEN_PATCH_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function sanitizeNestedValue(value: unknown, depth = 0): unknown {
+  if (depth > 8) {
+    throw new Error('canvasState supera la profondità massima consentita');
+  }
+  if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    if (typeof value === 'number' && !Number.isFinite(value)) {
+      throw new Error('canvasState contiene numeri non finiti');
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeNestedValue(item, depth + 1));
+  }
+  if (typeof value === 'object') {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (FORBIDDEN_PATCH_KEYS.has(k)) continue;
+      if (!Object.prototype.hasOwnProperty.call(value, k) || v === undefined) continue;
+      clean[k] = sanitizeNestedValue(v, depth + 1);
+    }
+    return clean;
+  }
+  throw new Error('canvasState contiene tipi non supportati');
+}
+
+function isSafeProjectExportUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2_000_000) return false;
+  if (/[\u0000-\u001F\u007F]/.test(trimmed)) return false;
+  if (trimmed.startsWith('//')) return false;
+  if (trimmed.startsWith('/uploads/') || trimmed.startsWith('/api/media/')) {
+    return !trimmed.includes('..');
+  }
+  if (/^data:(image|video)\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    if (parsed.username || parsed.password) return false;
+    return Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
 }
 
 export function updateProject(
@@ -160,27 +234,97 @@ export function updateProject(
   patch: Partial<Pick<CreativeProject, 'name' | 'canvasState' | 'width' | 'height' | 'format' | 'status' | 'exportedUrl' | 'mimeType' | 'campaignId' | 'orderId'>>
 ): CreativeProject | null {
   const store = loadProjects();
-  const project = store.projects[id];
-  if (!project || !patch || typeof patch !== 'object') return null;
+  const project = readMapEntry(store.projects, id);
+  if (!project) return null;
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw new Error('Patch progetto non valido');
+  }
 
-  if (typeof patch.name === 'string') project.name = patch.name;
-  if (patch.canvasState && typeof patch.canvasState === 'object' && !Array.isArray(patch.canvasState)) {
-    project.canvasState = patch.canvasState;
+  const validated: Partial<CreativeProject> = {};
+  const src = patch as Record<string, unknown>;
+
+  if (Object.prototype.hasOwnProperty.call(src, 'name') && src.name !== undefined) {
+    if (typeof src.name !== 'string') throw new Error('Campo name deve essere una stringa');
+    const name = src.name.trim();
+    if (name.length < 1 || name.length > 160) {
+      throw new Error('Campo name deve avere lunghezza tra 1 e 160 caratteri');
+    }
+    validated.name = name;
   }
-  if (typeof patch.width === 'number' && Number.isFinite(patch.width) && patch.width > 0) {
-    project.width = patch.width;
+
+  if (Object.prototype.hasOwnProperty.call(src, 'canvasState') && src.canvasState !== undefined) {
+    if (typeof src.canvasState !== 'object' || src.canvasState === null || Array.isArray(src.canvasState)) {
+      throw new Error('Campo canvasState deve essere un oggetto');
+    }
+    validated.canvasState = sanitizeNestedValue(src.canvasState) as Record<string, unknown>;
   }
-  if (typeof patch.height === 'number' && Number.isFinite(patch.height) && patch.height > 0) {
-    project.height = patch.height;
+
+  if (Object.prototype.hasOwnProperty.call(src, 'width') && src.width !== undefined) {
+    if (typeof src.width !== 'number' || !Number.isInteger(src.width) || src.width < 1 || src.width > 10000) {
+      throw new Error('Campo width deve essere un intero tra 1 e 10000');
+    }
+    validated.width = src.width;
   }
-  if (typeof patch.format === 'string') project.format = patch.format;
-  if (patch.status && ['draft', 'exported', 'submitted'].includes(patch.status)) {
-    project.status = patch.status;
+
+  if (Object.prototype.hasOwnProperty.call(src, 'height') && src.height !== undefined) {
+    if (typeof src.height !== 'number' || !Number.isInteger(src.height) || src.height < 1 || src.height > 10000) {
+      throw new Error('Campo height deve essere un intero tra 1 e 10000');
+    }
+    validated.height = src.height;
   }
-  if (typeof patch.exportedUrl === 'string') project.exportedUrl = patch.exportedUrl;
-  if (typeof patch.mimeType === 'string') project.mimeType = patch.mimeType;
-  if (typeof patch.campaignId === 'string') project.campaignId = patch.campaignId;
-  if (typeof patch.orderId === 'string') project.orderId = patch.orderId;
+
+  if (Object.prototype.hasOwnProperty.call(src, 'format') && src.format !== undefined) {
+    if (typeof src.format !== 'string') throw new Error('Campo format deve essere una stringa');
+    const format = src.format.trim();
+    if (format.length > 64) throw new Error('Campo format troppo lungo');
+    validated.format = format;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(src, 'status') && src.status !== undefined) {
+    if (typeof src.status !== 'string' || !ALLOWED_PROJECT_STATUSES.has(src.status as CreativeProject['status'])) {
+      throw new Error('Campo status non valido');
+    }
+    validated.status = src.status as CreativeProject['status'];
+  }
+
+  if (Object.prototype.hasOwnProperty.call(src, 'exportedUrl') && src.exportedUrl !== undefined) {
+    if (typeof src.exportedUrl !== 'string' || !isSafeProjectExportUrl(src.exportedUrl)) {
+      throw new Error('Campo exportedUrl non valido o schema non consentito');
+    }
+    validated.exportedUrl = src.exportedUrl.trim();
+  }
+
+  if (Object.prototype.hasOwnProperty.call(src, 'mimeType') && src.mimeType !== undefined) {
+    if (typeof src.mimeType !== 'string' || src.mimeType.length > 128 || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(src.mimeType.trim())) {
+      throw new Error('Campo mimeType non valido');
+    }
+    validated.mimeType = src.mimeType.trim().toLowerCase();
+  }
+
+  if (Object.prototype.hasOwnProperty.call(src, 'campaignId') && src.campaignId !== undefined) {
+    if (typeof src.campaignId !== 'string') throw new Error('Campo campaignId deve essere una stringa');
+    const cid = safeKey(src.campaignId.trim());
+    if (!cid || cid.length > 128) throw new Error('Campo campaignId non valido');
+    validated.campaignId = cid;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(src, 'orderId') && src.orderId !== undefined) {
+    if (typeof src.orderId !== 'string') throw new Error('Campo orderId deve essere una stringa');
+    const oid = safeKey(src.orderId.trim());
+    if (!oid || oid.length > 128) throw new Error('Campo orderId non valido');
+    validated.orderId = oid;
+  }
+
+  if (validated.name !== undefined) project.name = validated.name;
+  if (validated.canvasState !== undefined) project.canvasState = validated.canvasState;
+  if (validated.width !== undefined) project.width = validated.width;
+  if (validated.height !== undefined) project.height = validated.height;
+  if (validated.format !== undefined) project.format = validated.format;
+  if (validated.status !== undefined) project.status = validated.status;
+  if (validated.exportedUrl !== undefined) project.exportedUrl = validated.exportedUrl;
+  if (validated.mimeType !== undefined) project.mimeType = validated.mimeType;
+  if (validated.campaignId !== undefined) project.campaignId = validated.campaignId;
+  if (validated.orderId !== undefined) project.orderId = validated.orderId;
 
   project.updatedAt = nowMs();
   _projectsDirty = true;
@@ -189,9 +333,11 @@ export function updateProject(
 }
 
 export function deleteProject(id: string): boolean {
+  const key = safeKey(id);
+  if (!key) return false;
   const store = loadProjects();
-  if (!store.projects[id]) return false;
-  delete store.projects[id];
+  if (!readMapEntry(store.projects, key)) return false;
+  delete store.projects[key];
   _projectsDirty = true;
   saveProjects();
   return true;
@@ -204,7 +350,7 @@ export function exportProject(id: string, exportedUrl: string, mimeType: string)
 // ========== Libreria media ==========
 
 export function getMedia(id: string): MediaItem | null {
-  return loadMedia().media[id] ?? null;
+  return readMapEntry(loadMedia().media, id);
 }
 
 export function listMediaByAdvertiser(advertiserId: string): MediaItem[] {
@@ -231,17 +377,22 @@ export function addMedia(input: {
     tags: input.tags,
     uploadedAt: nowMs(),
   };
+  const key = safeKey(item.id);
   const store = loadMedia();
-  store.media[item.id] = item;
-  _mediaDirty = true;
-  saveMedia();
+  if (key) {
+    store.media[key] = item;
+    _mediaDirty = true;
+    saveMedia();
+  }
   return item;
 }
 
 export function deleteMedia(id: string): boolean {
+  const key = safeKey(id);
+  if (!key) return false;
   const store = loadMedia();
-  if (!store.media[id]) return false;
-  delete store.media[id];
+  if (!readMapEntry(store.media, key)) return false;
+  delete store.media[key];
   _mediaDirty = true;
   saveMedia();
   return true;

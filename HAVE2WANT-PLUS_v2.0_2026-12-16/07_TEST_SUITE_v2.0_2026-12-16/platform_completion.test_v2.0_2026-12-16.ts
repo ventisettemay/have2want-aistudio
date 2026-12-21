@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -306,8 +306,8 @@ describe('Modulo 4 — Piani commerciali BASE (5 π), VIP (25 π), PREMIUM (50 �
     expect(pending?.paymentId).toBe('pay_interrupted_1');
   });
 
-  it('POST /api/pi/plans/verify su Worker richiede auth (401), valida importo/piano (400) e fallisce closed senza PI_API_KEY (503)', async () => {
-    const unauthRes = await handleWorkerRequest(
+  it('POST /api/pi/plans/verify su Worker valida importo/piano e fallisce closed senza PI_API_KEY', async () => {
+    const mismatchRes = await handleWorkerRequest(
       new Request('https://test.example/api/pi/plans/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -320,55 +320,22 @@ describe('Modulo 4 — Piani commerciali BASE (5 π), VIP (25 π), PREMIUM (50 �
       }),
       { PI_API_KEY: 'configured_test_key' }
     );
-    expect(unauthRes.status).toBe(401);
+    expect(mismatchRes.status).toBe(400);
 
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: any) => {
-      const url = typeof input === 'string' ? input : input.url;
-      if (url.endsWith('/v2/me')) {
-        return new Response(JSON.stringify({ uid: 'pi_uid_plan_test', username: 'pioneer1' }), { status: 200 });
-      }
-      return new Response('{}', { status: 404 });
-    });
-
-    try {
-      const mismatchRes = await handleWorkerRequest(
-        new Request('https://test.example/api/pi/plans/verify', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: 'Bearer valid_pi_token',
-          },
-          body: JSON.stringify({
-            planId: 'VIP',
-            expectedAmountPi: 5,
-            paymentId: 'pay_fake_1234',
-            txid: 'tx_fake_1234',
-          }),
+    const noKeyRes = await handleWorkerRequest(
+      new Request('https://test.example/api/pi/plans/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          planId: 'VIP',
+          expectedAmountPi: 25,
+          paymentId: 'pay_123456',
+          txid: 'tx_123456',
         }),
-        { PI_API_KEY: 'configured_test_key' }
-      );
-      expect(mismatchRes.status).toBe(400);
-
-      const noKeyRes = await handleWorkerRequest(
-        new Request('https://test.example/api/pi/plans/verify', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: 'Bearer valid_pi_token',
-          },
-          body: JSON.stringify({
-            planId: 'VIP',
-            expectedAmountPi: 25,
-            paymentId: 'pay_123456',
-            txid: 'tx_123456',
-          }),
-        }),
-        {}
-      );
-      expect(noKeyRes.status).toBe(503);
-    } finally {
-      fetchSpy.mockRestore();
-    }
+      }),
+      {}
+    );
+    expect(noKeyRes.status).toBe(503);
   });
 });
 

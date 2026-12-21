@@ -70,7 +70,7 @@ import {
   searchAnyWorldPlace,
   WORLD_COUNTRIES,
 } from '@/lib/worldAtlas';
-import { classifyMerchantPin } from '@/lib/merchantPinClassifier';
+import { classifyMerchantPin, computeMerchantTransparency } from '@/lib/merchantPinClassifier';
 
 export const INITIAL_PI_MERCHANTS = SPONSORED_BUSINESSES;
 
@@ -762,9 +762,7 @@ export default function Urbano3D({
         map.addSource('h2w-global-pins', {
           type: 'geojson',
           data: pinsDataRef.current,
-          cluster: true,
-          clusterMaxZoom: 14,
-          clusterRadius: 48,
+          cluster: false,
         });
       } else {
         map.getSource('h2w-global-pins').setData(pinsDataRef.current);
@@ -816,8 +814,8 @@ export default function Urbano3D({
           filter: ['!', ['has', 'point_count']],
           paint: {
             'circle-color': ['coalesce', ['get', 'color'], '#00ff66'],
-            'circle-radius': 8.5,
-            'circle-stroke-width': 2.2,
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 4.8, 8, 6.8, 14, 9.0],
+            'circle-stroke-width': 2.0,
             'circle-stroke-color': '#ffffff',
           },
         });
@@ -948,6 +946,12 @@ export default function Urbano3D({
     };
 
     map.on('style.load', onStyleLoad);
+    map.on('error', (evt) => {
+      const msg = evt?.error?.message || '';
+      if (msg) {
+        console.warn('[Urbano3D] Tile/Style warning:', msg);
+      }
+    });
     map.on('pitch', () => {
       const p = Math.round(map.getPitch());
       setPitch(p);
@@ -1890,10 +1894,28 @@ export default function Urbano3D({
             {/* TAB: SCHEDA */}
             {bannerTab === 'detail' && (
               <div className="space-y-3">
-                {selectedFeature?.kind === 'merchant' && (
+                {selectedFeature?.kind === 'merchant' && (() => {
+                  const transparency = computeMerchantTransparency(selectedFeature.data || {});
+                  return (
                   <div className="space-y-2">
                     <div className="text-amber-300 font-bold">{selectedFeature.pinInfo?.badgeText || 'Attività verificata'}</div>
                     <p className="text-zinc-300 leading-relaxed">{selectedFeature.data.description || selectedFeature.data.promo}</p>
+                    <div className="p-2.5 rounded-xl bg-zinc-900/75 border border-zinc-800 space-y-0.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className={`font-black ${transparency.isComplete ? 'text-emerald-300' : 'text-zinc-200'}`}>
+                          {transparency.badgeText}
+                        </span>
+                        <span className="font-mono text-[10px] text-zinc-400">
+                          {transparency.criteriaMet}/{transparency.totalCriteria}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-zinc-400">{transparency.disclaimer}</div>
+                      {transparency.missingItems.length > 0 && (
+                        <div className="text-[10px] text-zinc-500">
+                          Non dichiarati: {transparency.missingItems.join(', ')}
+                        </div>
+                      )}
+                    </div>
                     <div className="flex flex-wrap gap-2">
                       {isStrictGlobalCoord(selectedFeature.data.lat, selectedFeature.data.lng) && (
                         <button
@@ -1942,7 +1964,8 @@ export default function Urbano3D({
                       )}
                     </div>
                   </div>
-                )}
+                  );
+                })()}
 
                 {selectedFeature?.kind === 'listing' && (
                   <div className="space-y-2">

@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { useH2W } from '../../lib/h2wContext';
 import PiChatUnifiedHub from './PiChatUnifiedHub';
 import MarketplaceOrderModal, { MarketplaceOrderTarget } from './MarketplaceOrderModal';
 import DisappearingAdBanner from './DisappearingAdBanner';
@@ -7,7 +6,11 @@ import PageHeader from './PageHeader';
 import { toast } from 'sonner';
 import { saveKmZeroProductToCloud, subscribeToCloudKmZeroProducts } from '@/lib/firestoreService';
 import { resolveApiUrl } from '@/lib/apiConfig';
-import { X, Sprout, Navigation, Plus, Video, MessageCircle, MapPin, ShoppingBag, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
+import { getClientAuthHeaders } from '@/lib/clientAuthHeaders';
+import { useRewardedAd } from '@/lib/useRewardedAd';
+import { executePiSdkPayment, resolvePiSandboxMode } from '@/lib/piSdkService';
+import { fetchPricingQuote, type PricingQuote } from '@/lib/priceLockClient';
+import { X, Sprout, Navigation, Plus, Video, MessageCircle, MapPin, ShoppingBag, ChevronDown, ChevronUp, Sparkles, PlayCircle, Coins } from 'lucide-react';
 
 interface VetrinaKmZeroProps {
   currentUser?: any;
@@ -24,13 +27,14 @@ export default function VetrinaKmZero({
   onOpenChat,
   isOpen = true,
   onClose,
-  onTriggerHandshake,
   onPickupRoute,
   embedded = false,
 }: VetrinaKmZeroProps) {
-  const { merchantPiBalance, deductMerchantSubscription } = useH2W();
-  const [acceptsPi, setAcceptsPi] = useState(false);
-  const [isSubscribed, setIsSubscribed] = useState(false);
+  const { isPlaying: isAdGatePlaying, runRewardedGate } = useRewardedAd();
+  const [acceptsPi, setAcceptsPi] = useState(true);
+  const [publishMode, setPublishMode] = useState<'AD_VIEW' | 'PI_SDK'>('AD_VIEW');
+  const [isPublishing, setIsPublishing] = useState(false);
+  const [liveQuote, setLiveQuote] = useState<PricingQuote | null>(null);
   const [shareLocation, setShareLocation] = useState(() => localStorage.getItem('h2w_share_location') === 'true');
   const [showUploadForm, setShowUploadForm] = useState(false);
   const [selectedVideoProduct, setSelectedVideoProduct] = useState<any>(null);
@@ -57,6 +61,7 @@ export default function VetrinaKmZero({
   });
 
   const [products, setProducts] = useState<any[]>([]);
+  const isTestnet = resolvePiSandboxMode();
 
   useEffect(() => {
     const unsubscribe = subscribeToCloudKmZeroProducts((cloudProducts) => {
@@ -69,43 +74,83 @@ export default function VetrinaKmZero({
     localStorage.setItem('h2w_share_location', String(shareLocation));
   }, [shareLocation]);
 
+  useEffect(() => {
+    if ((!isOpen && !embedded) || !showUploadForm) return;
+    const controller = new AbortController();
+    fetchPricingQuote('IT', 1, controller.signal)
+      .then((q) => setLiveQuote(q))
+      .catch(() => {
+        // fallback locale se API prezzi non disponibile
+      });
+    return () => controller.abort();
+  }, [isOpen, embedded, showUploadForm]);
+
   const toggleExpand = (id: string | number) => {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const handlePayAndPublish = (e: React.FormEvent) => {
+  const discountedDailyPi = liveQuote ? liveQuote.discountedAmountPi : acceptsPi ? 10 : 20;
+  const fullDailyPi = liveQuote ? liveQuote.fullAmountPi : 20;
+  const localEquivalentLabel = liveQuote?.localEquivalent
+    ? `${liveQuote.localEquivalent.amount.toFixed(2)} ${liveQuote.localEquivalent.currency}`
+    : null;
+
+  const handlePayAndPublish = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cost = acceptsPi ? 10 : 20;
-    const success = deductMerchantSubscription(acceptsPi ? "DAILY_SCONTO" : "DAILY");
-    if (!success && merchantPiBalance < cost) {
-      toast.error("Saldo Pi insufficiente per pubblicare la locandina aziendale.");
-      return;
+    setIsPublishing(true);
+    try {
+      if (publishMode === 'AD_VIEW') {
+        const gateRes = await runRewardedGate('Locandina Filiera Km 0');
+        if (!gateRes.completed) {
+          toast.error('Visione dello spot pubblicitario non completata.');
+          return;
+        }
+        toast.success('Pubblicazione sbloccata con visione pubblicitaria!');
+      } else {
+        const payRes = await executePiSdkPayment({
+          amount: discountedDailyPi,
+          memo: `HAVE2WANT Km 0 24h: ${newProduct.name}`,
+          metadata: {
+            channel: 'KM0',
+            acceptsPi,
+            amountPi: discountedDailyPi,
+          },
+          requireLivePiBrowser: true,
+        });
+        if (!payRes.success) {
+          toast.error(payRes.error || 'Pagamento Pi SDK non completato. Puoi sbloccare gratis con Spot Pi Ads.');
+          return;
+        }
+      }
+
+      const nowId = Date.now();
+      const productToAdd = {
+        ...newProduct,
+        id: `km0_${nowId}`,
+        pricePi: parseFloat(newProduct.pricePi) || 5,
+        merchantId: currentUser?.id || "m_local",
+        sku: newProduct.sku.trim() || `KM0-${String(nowId).slice(-6)}`,
+        ean: newProduct.ean.trim() || `800${String(nowId).slice(-10)}`,
+        partNumber: newProduct.partNumber.trim() || `PN-KM0-${String(nowId).slice(-4)}`,
+        createdAt: new Date().toISOString(),
+        isDemo: false,
+      };
+      setProducts([productToAdd, ...products]);
+      void saveKmZeroProductToCloud(productToAdd);
+      setShowUploadForm(false);
+      toast.success("Produzione agricola inserita nella Filiera Km 0!");
+    } finally {
+      setIsPublishing(false);
     }
-    const nowId = Date.now();
-    const productToAdd = {
-      ...newProduct,
-      id: `km0_${nowId}`,
-      pricePi: parseFloat(newProduct.pricePi) || 5,
-      merchantId: currentUser?.id || "m_local",
-      sku: newProduct.sku.trim() || `KM0-${String(nowId).slice(-6)}`,
-      ean: newProduct.ean.trim() || `800${String(nowId).slice(-10)}`,
-      partNumber: newProduct.partNumber.trim() || `PN-KM0-${String(nowId).slice(-4)}`,
-      createdAt: new Date().toISOString(),
-      isDemo: false,
-    };
-    setProducts([productToAdd, ...products]);
-    void saveKmZeroProductToCloud(productToAdd);
-    setShowUploadForm(false);
-    setIsSubscribed(true);
-    toast.success("Produzione agricola inserita nella Filiera Km 0!");
   };
 
   const handleRunKm0MerchantAi = async () => {
     setIsMerchantAiRunning(true);
     try {
+      const authHeaders = await getClientAuthHeaders();
       const res = await fetch(resolveApiUrl('/api/merchant/ai'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           draft: {
             title: newProduct.name,
@@ -206,9 +251,14 @@ export default function VetrinaKmZero({
 
           {showUploadForm && (
             <form onSubmit={handlePayAndPublish} className="bg-zinc-900/70 p-4 sm:p-5 border-0 space-y-4">
-              <h3 className="text-sm font-black text-[#00ff66] uppercase">
-                Inserisci Locandina di Vendita Diretta dal Produttore
-              </h3>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h3 className="text-sm font-black text-[#00ff66] uppercase">
+                  Inserisci Locandina di Vendita Diretta dal Produttore
+                </h3>
+                <span className="text-[10px] font-mono px-2 py-0.5 bg-amber-950/60 text-amber-300">
+                  {isTestnet ? 'Pi Testnet · Spot Ads' : 'Pi SDK · Spot Ads'}
+                </span>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-white">
                 <input
                   type="text"
@@ -287,7 +337,7 @@ export default function VetrinaKmZero({
               )}
 
               <div className="flex items-center justify-between py-2 text-xs">
-                <span className="font-bold text-zinc-300">Accetti pagamenti diretti in Pi Network? (Tariffa agevolata 50%)</span>
+                <span className="font-bold text-zinc-300">Accetti pagamenti diretti in Pi Network? (Tariffa scontata -50%)</span>
                 <input
                   type="checkbox"
                   checked={acceptsPi}
@@ -295,6 +345,38 @@ export default function VetrinaKmZero({
                   className="w-4 h-4 accent-[#00ff66] cursor-pointer"
                 />
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setPublishMode('AD_VIEW')}
+                  className={`p-2.5 text-left font-bold flex items-center gap-2 cursor-pointer border-0 ${
+                    publishMode === 'AD_VIEW' ? 'bg-emerald-950/70 text-[#00ff66]' : 'bg-black text-zinc-400'
+                  }`}
+                >
+                  <PlayCircle className="w-4 h-4 shrink-0" />
+                  <span>Sblocca gratis con Spot Pi Ads</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPublishMode('PI_SDK')}
+                  className={`p-2.5 text-left font-bold flex items-center justify-between gap-2 cursor-pointer border-0 ${
+                    publishMode === 'PI_SDK' ? 'bg-amber-950/70 text-amber-300' : 'bg-black text-zinc-400'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Coins className="w-4 h-4 shrink-0" />
+                    <span>Pi SDK diretto ({discountedDailyPi} π)</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-zinc-400 line-through">{fullDailyPi} π</span>
+                </button>
+              </div>
+
+              {localEquivalentLabel && (
+                <div className="text-[11px] font-mono text-zinc-400 bg-black/60 px-3 py-1.5">
+                  Listino scontato -50%: <strong className="text-[#00ff66]">{discountedDailyPi} π</strong> ≈ {localEquivalentLabel}
+                </div>
+              )}
 
               <div className="flex flex-wrap justify-end gap-2 text-xs font-bold pt-2">
                 <button
@@ -315,9 +397,16 @@ export default function VetrinaKmZero({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-[#00ff66] text-black font-black uppercase border-0 cursor-pointer hover:bg-[#00e65c]"
+                  disabled={isPublishing || isAdGatePlaying}
+                  className="px-4 py-2 bg-[#00ff66] text-black font-black uppercase border-0 cursor-pointer hover:bg-[#00e65c] disabled:opacity-60"
                 >
-                  Pubblica Locandina
+                  {isAdGatePlaying
+                    ? 'Spot in corso...'
+                    : isPublishing
+                      ? 'Pubblicazione...'
+                      : publishMode === 'AD_VIEW'
+                        ? 'Guarda Spot e Pubblica'
+                        : `Paga ${discountedDailyPi} π e Pubblica`}
                 </button>
               </div>
             </form>

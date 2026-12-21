@@ -1,5 +1,5 @@
 // SATELLITE MODULAR ENGINE – HAVE2WANT PLUS
-// Registro centrale e centro di controllo degli 11 satelliti ufficiali.
+// Registro centrale e centro di controllo dei 13 satelliti ufficiali.
 // Gestisce l'attivazione/disattivazione autonoma (ON/OFF), le orbite, i preset
 // e la persistenza locale/cloud, preservando l'integrità di tutti i servizi esistenti.
 
@@ -8,6 +8,8 @@ export type SatelliteId =
   | 'METEO_SAT'
   | 'KM0_SAT'
   | 'GLOBAL_MARKET_SAT'
+  | 'WORLD_PRODUCTS_SAT'
+  | 'TRACKTRICK_SAT'
   | 'PI_CHAT_SAT'
   | 'SOCCORSO_SAT'
   | 'DEFIANCE_PULSE_SAT'
@@ -47,8 +49,8 @@ export interface SatelliteConfig {
   isPhysicalSpacecraft?: boolean; // true se veicolo spaziale fisico con orbita reale, false se relay logico
 }
 
-// Configurazione Ingegneristica degli 11 Satelliti Ufficiali
-// Tutti con orbita reale NASA/NOAA tracciata via CelesTrak OMM + SGP4/SDP4
+// Configurazione Ingegneristica dei 13 Satelliti Ufficiali
+// Tutti con orbita reale NASA/NOAA/ESA tracciata via CelesTrak OMM + SGP4/SDP4
 export const INITIAL_SATELLITES_CATALOG: SatelliteConfig[] = [
   {
     id: 'MAP_SAT',
@@ -270,6 +272,46 @@ export const INITIAL_SATELLITES_CATALOG: SatelliteConfig[] = [
     officialDesignation: 'ICESAT-2',
     isPhysicalSpacecraft: true,
   },
+  {
+    id: 'WORLD_PRODUCTS_SAT',
+    name: 'PRODOTTI DEL MONDO — Catalogo Globale',
+    codeName: 'SENTINEL-2A',
+    category: 'MERCATI',
+    icon: '📦',
+    color: '#f59e0b',
+    foilColor: 0xd4af37,
+    altitudeKm: 786,
+    orbitMultiplier: 1.54,
+    speed: 0.0015,
+    inclination: 0.72,
+    startAngle: 5.95,
+    h2wRole: 'Catalogo prodotti fisici globali SKU/EAN/Part Number con ordini Pi e collegamento Track & Trick',
+    targetComponent: 'ProdottiMondoPage',
+    isActive: true,
+    noradId: 40697,
+    officialDesignation: 'SENTINEL-2A',
+    isPhysicalSpacecraft: true,
+  },
+  {
+    id: 'TRACKTRICK_SAT',
+    name: 'TRACK & TRICK — Comparazione & Trasparenza',
+    codeName: 'SENTINEL-2B',
+    category: 'COMUNITA',
+    icon: '🛡️',
+    color: '#fbbf24',
+    foilColor: 0xd4af37,
+    altitudeKm: 786,
+    orbitMultiplier: 1.62,
+    speed: 0.0014,
+    inclination: -0.72,
+    startAngle: 6.12,
+    h2wRole: 'Confronto neutrale prezzi/codici, svelamento costi nascosti e trasparenza informativa PIN commercianti',
+    targetComponent: 'TrackTrickPage',
+    isActive: true,
+    noradId: 42063,
+    officialDesignation: 'SENTINEL-2B',
+    isPhysicalSpacecraft: true,
+  },
 ];
 
 // ============================================================================
@@ -283,6 +325,8 @@ export const SATELLITE_TO_CHANNEL: Record<SatelliteId, string> = {
   METEO_SAT: 'WEATHER',
   KM0_SAT: 'KMZERO',
   GLOBAL_MARKET_SAT: 'SUPERMARKET',
+  WORLD_PRODUCTS_SAT: 'WORLD_PRODUCTS',
+  TRACKTRICK_SAT: 'TRACKTRICK',
   PI_CHAT_SAT: 'CHAT',
   SOCCORSO_SAT: 'EMERGENCY',
   DEFIANCE_PULSE_SAT: 'DEFIANCE_PULSE',
@@ -297,6 +341,8 @@ export const SATELLITE_TO_COMPONENT: Record<SatelliteId, string> = {
   METEO_SAT: 'LiveWeatherModal',
   KM0_SAT: 'VetrinaKmZero',
   GLOBAL_MARKET_SAT: 'GlobalMarketplaceView',
+  WORLD_PRODUCTS_SAT: 'ProdottiMondoPage',
+  TRACKTRICK_SAT: 'TrackTrickPage',
   PI_CHAT_SAT: 'PiChatUnifiedHub',
   SOCCORSO_SAT: 'WorldEmergencyModal',
   DEFIANCE_PULSE_SAT: 'DefiancePulseHub',
@@ -443,6 +489,7 @@ class SatelliteModularEngine {
         INITIAL_SATELLITES_CATALOG.forEach((sat) => {
           newState[sat.id] =
             sat.id === 'GLOBAL_MARKET_SAT' ||
+            sat.id === 'WORLD_PRODUCTS_SAT' ||
             sat.id === 'EXTERNAL_MARKET_SAT';
         });
         break;

@@ -166,7 +166,7 @@ describe('Cloudflare Pages + Worker + Urbano3D Security & TDZ Suite', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it('Worker blocca pagamenti duplicati, txid riutilizzati e disattiva prelievi A2U (410 Modello v2.0)', async () => {
+  it('Worker blocca pagamenti duplicati, txid riutilizzati e prelievi A2U non autenticati', async () => {
     const badApprove = await handleWorkerRequest(
       new Request('https://urbano3d.example/api/pi/approve', {
         method: 'POST',
@@ -199,18 +199,161 @@ describe('Cloudflare Pages + Worker + Urbano3D Security & TDZ Suite', () => {
     );
     expect(reApproveCompleted.status).toBe(503);
 
-    // Modello v2.0: /api/pi/withdraw e /api/wallet/points disattivati con HTTP 410
-    const disabledWithdraw = await handleWorkerRequest(
+    // Limite importo prelievo
+    const lowWithdraw = await handleWorkerRequest(
       new Request('https://urbano3d.example/api/pi/withdraw', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requestedPi: 1.5, walletAddress: 'GC4QNJHVWYXOJ5ZO3SDCCAITO7IE6VM22CKPPGQJL737AOWUTVLJQE7X' }),
-      }),
-      { PI_API_KEY: 'pi_secret_xyz' }
+        body: JSON.stringify({ requestedPi: 0.25, walletAddress: 'GC4QNJHVWYXOJ5' }),
+      })
     );
-    expect(disabledWithdraw.status).toBe(410);
-    const disabledWithdrawJson: any = await disabledWithdraw.json();
-    expect(disabledWithdrawJson.disabled).toBe(true);
+    expect(lowWithdraw.status).toBe(400);
+
+    const highWithdraw = await handleWorkerRequest(
+      new Request('https://urbano3d.example/api/pi/withdraw', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestedPi: 250, walletAddress: 'GC4QNJHVWYXOJ5' }),
+      })
+    );
+    expect(highWithdraw.status).toBe(400);
+
+    const env = { PI_API_KEY: 'pi_secret_xyz' };
+
+    // Live A2U senza uid deve fallire 401 (nessun bypass verso fallback)
+    const missingUidWithdraw = await handleWorkerRequest(
+      new Request('https://urbano3d.example/api/pi/withdraw', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestedPi: 1.5,
+          walletAddress: 'GC4QNJHVWYXOJ5ZO3SDCCAITO7IE6VM22CKPPGQJL737AOWUTVLJQE7X',
+        }),
+      }),
+      env
+    );
+    expect(missingUidWithdraw.status).toBe(401);
+
+    // Live A2U senza accessToken deve fallire 401
+    const unauthWithdraw = await handleWorkerRequest(
+      new Request('https://urbano3d.example/api/pi/withdraw', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestedPi: 1.5,
+          walletAddress: 'GC4QNJHVWYXOJ5ZO3SDCCAITO7IE6VM22CKPPGQJL737AOWUTVLJQE7X',
+          uid: 'uid_abc',
+        }),
+      }),
+      env
+    );
+    expect(unauthWithdraw.status).toBe(401);
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: any, init: any) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url.endsWith('/v2/me')) {
+        expect(init?.headers?.Authorization).toBe('Bearer valid_pioneer_token');
+        return new Response(JSON.stringify({ uid: 'uid_abc', username: 'pioniere' }), {
+          status: 200,
+        });
+      }
+      expect(init?.headers?.Authorization).toBe('Key pi_secret_xyz');
+      if (url.endsWith('/approve')) {
+        return new Response(
+          JSON.stringify({ identifier: 'pay_live_1', status: { developer_approved: true } }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/payments/pay_live_1/complete')) {
+        return new Response(
+          JSON.stringify({ identifier: 'pay_live_1', transaction: { txid: 'tx_999' } }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/incomplete_server_payments')) {
+        return new Response(JSON.stringify({ incomplete_server_payments: [] }), { status: 200 });
+      }
+      if (url.endsWith('/v2/payments')) {
+        return new Response(
+          JSON.stringify({
+            identifier: 'a2u_123',
+            to_address: 'GC4QNJHVWYXOJ5ZO3SDCCAITO7IE6VM22CKPPGQJL737AOWUTVLJQE7X',
+            transaction: null,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/payments/a2u_123/complete')) {
+        return new Response(
+          JSON.stringify({
+            identifier: 'a2u_123',
+            transaction: { txid: 'real_horizon_tx_a2u_123' },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    // Live A2U con uid diverso da /v2/me -> 403
+    const spoofedUidWithdraw = await handleWorkerRequest(
+      new Request('https://urbano3d.example/api/pi/withdraw', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer valid_pioneer_token',
+        },
+        body: JSON.stringify({
+          requestedPi: 1.5,
+          walletAddress: 'GC4QNJHVWYXOJ5ZO3SDCCAITO7IE6VM22CKPPGQJL737AOWUTVLJQE7X',
+          uid: 'uid_victim',
+        }),
+      }),
+      env
+    );
+    expect(spoofedUidWithdraw.status).toBe(403);
+
+    // Live A2U senza PI_WALLET_SEED / firma Horizon -> 501 (nessun hash inventato) e rilascia lock Idempotency-Key
+    const unseededWithdraw = await handleWorkerRequest(
+      new Request('https://urbano3d.example/api/pi/withdraw', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer valid_pioneer_token',
+          'Idempotency-Key': 'wth_unique_1',
+        },
+        body: JSON.stringify({
+          requestedPi: 1.5,
+          walletAddress: 'GC4QNJHVWYXOJ5ZO3SDCCAITO7IE6VM22CKPPGQJL737AOWUTVLJQE7X',
+          uid: 'uid_abc',
+        }),
+      }),
+      env
+    );
+    const unseededJson: any = await unseededWithdraw.json();
+    expect(unseededWithdraw.status).toBe(501);
+    expect(unseededJson.txHash).toBeNull();
+    expect(unseededJson.stage).toBe('horizon_signing_unconfigured');
+
+    const liveApprove = await handleWorkerRequest(
+      new Request('https://urbano3d.example/api/pi/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paymentId: 'pay_live_1' }),
+      }),
+      env
+    );
+    expect(liveApprove.status).toBe(200);
+
+    const liveComplete = await handleWorkerRequest(
+      new Request('https://urbano3d.example/api/pi/complete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paymentId: 'pay_live_1', txid: 'tx_999' }),
+      }),
+      env
+    );
+    expect(liveComplete.status).toBe(200);
 
     // Mock D1 condiviso tra due isolate distinti
     const d1Rows = new Map<string, string>();
@@ -241,75 +384,68 @@ describe('Cloudflare Pages + Worker + Urbano3D Security & TDZ Suite', () => {
       },
     };
 
-    const env = { PI_API_KEY: 'pi_secret_xyz', DB: sharedD1 };
+    const fullA2uEnv = {
+      ...env,
+      PI_WALLET_PUBLIC_KEY: 'GC4QNJHVWYXOJ5ZO3SDCCAITO7IE6VM22CKPPGQJL737AOWUTVLJQE7X',
+      PI_WALLET_SEED: 'SBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      DB: sharedD1,
+    };
 
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: any, init: any) => {
-      const url = typeof input === 'string' ? input : input.url;
-      expect(init?.headers?.Authorization).toBe('Key pi_secret_xyz');
-      if (url.endsWith('/approve')) {
-        return new Response(
-          JSON.stringify({ identifier: 'pay_live_1', status: { developer_approved: true } }),
-          { status: 200 }
-        );
-      }
-      if (url.endsWith('/payments/pay_live_1/complete')) {
-        return new Response(
-          JSON.stringify({ identifier: 'pay_live_1', transaction: { txid: 'tx_999' } }),
-          { status: 200 }
-        );
-      }
-      return new Response('{}', { status: 404 });
-    });
-
-    const liveApprove = await handleWorkerRequest(
-      new Request('https://urbano3d.example/api/pi/approve', {
+    const liveWithdraw = await handleWorkerRequest(
+      new Request('https://urbano3d.example/api/pi/withdraw', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paymentId: 'pay_live_1' }),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer valid_pioneer_token',
+          'Idempotency-Key': 'wth_unique_1',
+        },
+        body: JSON.stringify({
+          requestedPi: 1.5,
+          walletAddress: 'GC4QNJHVWYXOJ5ZO3SDCCAITO7IE6VM22CKPPGQJL737AOWUTVLJQE7X',
+          pioneerUsername: '@pioniere',
+          uid: 'uid_abc',
+        }),
       }),
-      env
+      fullA2uEnv,
+      undefined,
+      {
+        horizonSigner: async () => ({ txid: 'real_horizon_tx_a2u_123', ledger: 42 }),
+      }
     );
-    expect(liveApprove.status).toBe(200);
-    const liveApproveJson: any = await liveApprove.json();
-    expect(liveApproveJson.payment).toBeUndefined();
-
-    const liveComplete = await handleWorkerRequest(
-      new Request('https://urbano3d.example/api/pi/complete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paymentId: 'pay_live_1', txid: 'tx_999' }),
-      }),
-      env
-    );
-    expect(liveComplete.status).toBe(200);
-    const liveCompleteJson: any = await liveComplete.json();
-    expect(liveCompleteJson.idempotencyScope).toBe('d1_global');
-    expect(liveCompleteJson.payment).toBeUndefined();
+    const liveWithdrawJson: any = await liveWithdraw.json();
+    expect(liveWithdraw.status).toBe(200);
+    expect(liveWithdrawJson.mode).toBe('live_pi_api');
+    expect(liveWithdrawJson.stage).toBe('a2u_completed_on_chain');
+    expect(liveWithdrawJson.netPiSent).toBe(1.49);
+    expect(liveWithdrawJson.txHash).toBe('real_horizon_tx_a2u_123');
+    expect(liveWithdrawJson.idempotencyScope).toBe('d1_global');
 
     // Simula un NUOVO isolate Cloudflare Worker (reset memoria locale) con stesso DB condiviso -> deve bloccare 409!
     resetWorkerDeduplicationStateForTests();
 
     const crossIsolateReplay = await handleWorkerRequest(
-      new Request('https://urbano3d.example/api/pi/complete', {
+      new Request('https://urbano3d.example/api/pi/withdraw', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paymentId: 'pay_live_1', txid: 'tx_999' }),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer valid_pioneer_token',
+          'Idempotency-Key': 'wth_unique_1',
+        },
+        body: JSON.stringify({
+          requestedPi: 1.5,
+          walletAddress: 'GC4QNJHVWYXOJ5ZO3SDCCAITO7IE6VM22CKPPGQJL737AOWUTVLJQE7X',
+          uid: 'uid_abc',
+        }),
       }),
-      env
+      fullA2uEnv,
+      undefined,
+      {
+        horizonSigner: async () => ({ txid: 'should_never_run' }),
+      }
     );
     expect(crossIsolateReplay.status).toBe(409);
 
-    const crossIsolateTxidReuse = await handleWorkerRequest(
-      new Request('https://urbano3d.example/api/pi/complete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paymentId: 'pay_live_other', txid: 'tx_999' }),
-      }),
-      env
-    );
-    expect(crossIsolateTxidReuse.status).toBe(409);
-
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(9);
   });
 
   it('POST /api/auth/firebase-token autentica token Pi e firma Custom Token RS256 valido', async () => {

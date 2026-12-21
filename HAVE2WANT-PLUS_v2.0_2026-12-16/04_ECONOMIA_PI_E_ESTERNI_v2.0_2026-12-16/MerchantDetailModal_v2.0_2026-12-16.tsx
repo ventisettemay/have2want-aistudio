@@ -16,7 +16,7 @@ import {
   Star,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { classifyMerchantPin, MerchantPinCategory } from '@/lib/merchantPinClassifier';
+import { classifyMerchantPin, computeMerchantTransparency, MerchantPinCategory } from '@/lib/merchantPinClassifier';
 import { executePiSdkPayment } from '@/lib/piSdkService';
 import { computeSellerReputation } from '@/lib/verifiedReviewsService';
 import VideoBannerAndPin from './VideoBannerAndPin';
@@ -140,6 +140,7 @@ export default function MerchantDetailModal({
   // VISTA 1: DETTAGLIO SINGOLO COMMERCIANTE
   if (selectedBusiness) {
     const visual = classifyMerchantPin(selectedBusiness);
+    const transparency = computeMerchantTransparency(selectedBusiness);
     const activeVideoUrl = selectedBusiness.videoAdUrl || selectedBusiness.creatorVideoUrl;
 
     return (
@@ -228,6 +229,25 @@ export default function MerchantDetailModal({
                 </p>
               </div>
             )}
+
+            <div className="p-3 rounded-xl bg-zinc-900/70 border border-zinc-800 space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className={`font-black text-[11px] uppercase tracking-wider ${transparency.isComplete ? 'text-emerald-300' : 'text-zinc-200'}`}>
+                  {transparency.badgeText}
+                </span>
+                <span className="font-mono text-[10px] text-zinc-400">
+                  {transparency.criteriaMet}/{transparency.totalCriteria} requisiti
+                </span>
+              </div>
+              <p className="text-[11px] text-zinc-400 leading-snug">
+                {transparency.disclaimer}
+              </p>
+              {transparency.missingItems.length > 0 && (
+                <p className="text-[10px] text-zinc-500">
+                  Dati non ancora dichiarati: {transparency.missingItems.join(', ')}.
+                </p>
+              )}
+            </div>
 
             {visual.hasPi ? (
               <div className="p-4 rounded-xl bg-zinc-950 border-0 space-y-3">

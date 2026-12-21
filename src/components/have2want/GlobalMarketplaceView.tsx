@@ -268,7 +268,12 @@ export function GlobalMarketplaceView({
         </div>
       </div>
 
-      <PriceComparator listings={listings} embedded={embedded} />
+      <PriceComparator
+        listings={listings}
+        internalMerchants={internalMerchants}
+        embedded={embedded}
+        onOpenTrackTrick={(q) => onVerifyListingPrice?.({ title: q } as HaveWantListing)}
+      />
 
       {/* Barra sezioni senza bottoni né cornici (solo testo e underline attivo) */}
       <div className="px-4 py-1.5 flex items-center gap-5 overflow-x-auto no-scrollbar shrink-0">
@@ -342,6 +347,7 @@ export function GlobalMarketplaceView({
             setOrderTarget(target);
           }}
           onOpenListing={(item) => setSelectedListingDetail(item)}
+          onOpenTrackTrick={(q) => onVerifyListingPrice?.({ title: q } as HaveWantListing)}
         />
       ) : activeSection === 'ANNUNCI_P2P' ? (
         <div className="px-4 py-3 max-w-7xl mx-auto w-full space-y-3">
@@ -702,6 +708,19 @@ export function GlobalMarketplaceView({
             >
               Ordina in Pi ({selectedProductDetail.formattedPrice})
             </button>
+            {onVerifyListingPrice && (
+              <button
+                type="button"
+                onClick={() => {
+                  const p = selectedProductDetail;
+                  setSelectedProductDetail(null);
+                  onVerifyListingPrice({ title: p.title } as HaveWantListing);
+                }}
+                className="w-full py-2 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-300 font-black text-xs cursor-pointer"
+              >
+                Verifica su Track &amp; Trick
+              </button>
+            )}
           </div>
         </div>
       )}

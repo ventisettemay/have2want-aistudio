@@ -96,15 +96,20 @@ function drawGeographicGraticule(ctx: CanvasRenderingContext2D, width: number, h
  * - Reticolo cartografico di coordinate
  */
 export function createPoliticalGlobeTexture(): THREE.Texture {
-  const width = 4096;
-  const height = 2048;
+  const isCompactViewport =
+    typeof window !== 'undefined' &&
+    typeof window.innerWidth === 'number' &&
+    window.innerWidth > 0 &&
+    window.innerWidth < 768;
+  const width = isCompactViewport ? 2048 : 4096;
+  const height = isCompactViewport ? 1024 : 2048;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
 
-  if (ctx) {
-    // Sfondo oceani: elegante gradiente blu notte cartografico ad alto contrasto
+  const paintOceanAndGraticule = () => {
+    if (!ctx) return;
     if (typeof ctx.createLinearGradient === 'function') {
       const grad = ctx.createLinearGradient(0, 0, 0, height);
       grad.addColorStop(0, '#040b14');   // Polo Nord
@@ -117,10 +122,10 @@ export function createPoliticalGlobeTexture(): THREE.Texture {
       ctx.fillStyle = '#081728';
     }
     ctx.fillRect(0, 0, width, height);
-
-    // Reticolo geografico iniziale
     drawGeographicGraticule(ctx, width, height);
-  }
+  };
+
+  paintOceanAndGraticule();
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = THREE.RepeatWrapping;
@@ -133,32 +138,27 @@ export function createPoliticalGlobeTexture(): THREE.Texture {
   if (typeof window !== 'undefined' && typeof Image !== 'undefined') {
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      if (ctx) {
-        if (typeof ctx.createLinearGradient === 'function') {
-          const grad = ctx.createLinearGradient(0, 0, 0, height);
-          grad.addColorStop(0, '#040b14');
-          grad.addColorStop(0.3, '#081728');
-          grad.addColorStop(0.5, '#0a1d33');
-          grad.addColorStop(0.7, '#081728');
-          grad.addColorStop(1, '#040b14');
-          ctx.fillStyle = grad;
-        } else {
-          ctx.fillStyle = '#081728';
+    img.onload = async () => {
+      if (!ctx) return;
+      try {
+        if (typeof img.decode === 'function') {
+          await img.decode();
         }
-        ctx.fillRect(0, 0, width, height);
-
-        drawGeographicGraticule(ctx, width, height);
-
-        // Disegna i 177 paesi vettoriali da earth_political.svg
+        if (!img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+          return;
+        }
+        paintOceanAndGraticule();
         if (typeof ctx.drawImage === 'function') {
           ctx.drawImage(img, 0, 0, width, height);
         }
-
         drawGeographicGraticule(ctx, width, height);
-
         texture.needsUpdate = true;
+      } catch {
+        // Mantiene oceano + reticolo cartografico se il browser non riesce a decodificare l'SVG
       }
+    };
+    img.onerror = () => {
+      // Mantiene lo sfondo oceanico + reticolo senza generare errori non gestiti
     };
     img.src = '/textures/earth_political.svg';
   }

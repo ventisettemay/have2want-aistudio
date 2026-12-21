@@ -10,14 +10,22 @@ export const MULTI_NODE_ENV_CONTRACT = {
   cloudinary: ['CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_UPLOAD_PRESET'] as const,
 };
 
+/**
+ * Contratti endpoint multi-nodo.
+ *
+ * Implementato dal backend: solo `adCounters` (`GET|POST /api/ads/counter`).
+ * Non implementati: `listings`, `shops`, `expiry`, `skuCompare`, `feedCache`,
+ * `mediaUpload`. Restano dichiarati come contratto futuro e oggi nessun codice
+ * li chiama; se venissero chiamati, il backend risponde `404 { error: 'Not found' }`.
+ */
 export const MULTI_NODE_ENDPOINTS = {
-  listings: '/api/listings',
-  shops: '/api/shops',
-  expiry: '/api/expiry',
-  skuCompare: '/api/sku-compare',
-  feedCache: '/api/cache/feed',
+  listings: '/api/listings', // non implementato
+  shops: '/api/shops', // non implementato
+  expiry: '/api/expiry', // non implementato
+  skuCompare: '/api/sku-compare', // non implementato
+  feedCache: '/api/cache/feed', // non implementato
   adCounters: '/api/ads/counter',
-  mediaUpload: '/api/media/upload',
+  mediaUpload: '/api/media/upload', // non implementato
 } as const;
 
 export const DEFAULT_BROWSER_CACHE_TTL_MS = 5 * 60 * 1000;

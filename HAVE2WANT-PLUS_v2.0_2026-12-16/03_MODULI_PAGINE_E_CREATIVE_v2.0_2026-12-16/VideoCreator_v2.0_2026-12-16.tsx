@@ -20,6 +20,8 @@ import {
   Send,
 } from 'lucide-react';
 import { resolveApiUrl } from '@/lib/apiConfig';
+import { getClientAuthHeaders } from '@/lib/clientAuthHeaders';
+import { getCurrentPiAccessToken } from '@/lib/piSdkService';
 import { publishDefiancePostToCloud } from '@/lib/firestoreService';
 import { CREATOR_DISCLAIMER_STORAGE_KEY } from './CreativeStudio';
 import DisappearingAdBanner from './DisappearingAdBanner';
@@ -194,6 +196,7 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
   const startTimeRef = useRef<number>(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const imageCacheRef = useRef<Map<string, HTMLImageElement | null>>(new Map());
 
   const dimensions =
     format === 'custom' ? { w: customWidth, h: customHeight } : FORMAT_DIMENSIONS[format];
@@ -223,6 +226,7 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
       u?.accessToken ||
       u?.idToken ||
       u?.token ||
+      getCurrentPiAccessToken() ||
       (typeof localStorage !== 'undefined'
         ? localStorage.getItem('access_token') || localStorage.getItem('pi_access_token')
         : null);
@@ -261,14 +265,42 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
         const drawH = dimensions.h * (clip.scale ?? 1);
         const drawX = (dimensions.w - drawW) / 2 + clip.x * dimensions.w * 0.3;
         const drawY = (dimensions.h - drawH) / 2 + clip.y * dimensions.h * 0.3;
-        if ((clip.type === 'video' || clip.type === 'image') && clip.url) {
-          const img = new Image();
-          img.src = clip.url;
-          if (img.complete) {
-            ctx.drawImage(img, drawX, drawY, drawW, drawH);
-          } else {
-            img.onload = () => ctx.drawImage(img, drawX, drawY, drawW, drawH);
+        if (clip.type === 'image' && clip.url) {
+          let cached = imageCacheRef.current.get(clip.url);
+          if (cached === undefined) {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            imageCacheRef.current.set(clip.url, img);
+            img.onload = () => {
+              if (img.complete && img.naturalWidth > 0) {
+                try {
+                  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+                } catch {
+                  // ignore canvas decode error
+                }
+              }
+            };
+            img.onerror = () => {
+              imageCacheRef.current.set(clip.url!, null);
+            };
+            img.src = clip.url;
+            cached = img;
           }
+          if (cached && cached.complete && cached.naturalWidth > 0 && cached.naturalHeight > 0) {
+            try {
+              ctx.drawImage(cached, drawX, drawY, drawW, drawH);
+            } catch {
+              // ignore canvas decode error
+            }
+          }
+        } else if (clip.type === 'video') {
+          ctx.fillStyle = '#111827';
+          ctx.fillRect(drawX, drawY, drawW, drawH);
+          ctx.fillStyle = '#00ff66';
+          ctx.font = 'bold 22px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(clip.content || projectName, drawX + drawW / 2, drawY + drawH / 2);
         } else if (clip.type === 'text' && clip.content) {
           ctx.fillStyle = '#ffffff';
           ctx.font = `bold ${Math.max(20, (clip.scale ?? 1) * 32)}px sans-serif`;
@@ -336,9 +368,10 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
     setIsAiBusy(true);
 
     try {
+      const authHeaders = await getClientAuthHeaders();
       const res = await fetch(resolveApiUrl('/api/ai/assist'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           targetSection: 'VIDEO',
           textPrompt: promptText,
@@ -453,7 +486,7 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
       const url = URL.createObjectURL(file);
       const isVideo = file.type.startsWith('video/');
       const clip: Clip = {
-        id: `clip_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        id: `clip_${Date.now()}_${typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 6) : Array.from(globalThis.crypto.getRandomValues(new Uint8Array(3)), (b) => b.toString(16).padStart(2, '0')).join('')}`,
         type: isVideo ? 'video' : 'image',
         url,
         startTime: clips.length === 0 ? 0 : duration,
@@ -478,7 +511,7 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
     setTexts((prev) => [
       ...prev,
       {
-        id: `txt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        id: `txt_${Date.now()}_${typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 4) : Array.from(globalThis.crypto.getRandomValues(new Uint8Array(2)), (b) => b.toString(16).padStart(2, '0')).join('')}`,
         content: projectName || 'Testo Video',
         startTime: currentTime,
         duration: 3,
@@ -614,10 +647,23 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
         const drawH = dimensions.h * (clip.scale ?? 1);
         const drawX = (dimensions.w - drawW) / 2;
         const drawY = (dimensions.h - drawH) / 2;
-        if ((clip.type === 'video' || clip.type === 'image') && clip.url) {
-          const img = new Image();
-          img.src = clip.url;
-          if (img.complete) ctx.drawImage(img, drawX, drawY, drawW, drawH);
+        if (clip.type === 'image' && clip.url) {
+          const cached = imageCacheRef.current.get(clip.url);
+          if (cached && cached.complete && cached.naturalWidth > 0 && cached.naturalHeight > 0) {
+            try {
+              ctx.drawImage(cached, drawX, drawY, drawW, drawH);
+            } catch {
+              // ignore canvas decode error
+            }
+          }
+        } else if (clip.type === 'video') {
+          ctx.fillStyle = '#111827';
+          ctx.fillRect(drawX, drawY, drawW, drawH);
+          ctx.fillStyle = '#00ff66';
+          ctx.font = 'bold 24px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(clip.content || projectName, drawX + drawW / 2, drawY + drawH / 2);
         } else if (clip.type === 'text' && clip.content) {
           ctx.fillStyle = '#ffffff';
           ctx.font = 'bold 32px sans-serif';

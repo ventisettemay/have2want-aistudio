@@ -67,7 +67,9 @@ describe('Scadenza Annunci 15/30gg, Connettori Multi-Nodo TTL & Fix di Flusso', 
       path.resolve(process.cwd(), 'src/components/have2want/BusinessSponsorModal.jsx'),
       'utf8'
     );
-    expect(sponsorSrc).toContain('if (!spent?.success)');
+    expect(sponsorSrc).toContain('if (!paymentResult.success || !paymentResult.txId)');
+    expect(sponsorSrc).toContain('runRewardedGate');
+    expect(sponsorSrc).not.toContain('spendMerchantPiBalance');
 
     const km0Src = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/have2want/VetrinaKmZero.tsx'),

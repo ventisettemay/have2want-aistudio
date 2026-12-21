@@ -24,11 +24,11 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { resolveCreatorMediaSource, publishSyncMessage } from '@/lib/freeServicesConfig';
-import { creditPiReward } from '@/lib/communityRewardsService';
 import {
   publishDefiancePostToCloud,
   subscribeToCloudDefiancePosts,
 } from '@/lib/firestoreService';
+import { uploadMediaToCloudinary } from '@/lib/cloudinaryUpload';
 import DisappearingAdBanner from './DisappearingAdBanner';
 
 export type CreatorPlacementTarget = 'PIN' | 'BANNER' | 'CREATOR_SPACE';
@@ -56,7 +56,15 @@ interface DefiancePulseHubProps {
     title: string;
     mediaUrl: string;
     placement: CreatorPlacementTarget;
+    lat?: number;
+    lng?: number;
+    city?: string;
   }) => void;
+  currentLocation?: {
+    lat?: number | null;
+    lng?: number | null;
+    city?: string;
+  };
   embedded?: boolean;
   focusedVideoId?: string | null;
   focusedVideoTrigger?: number;
@@ -208,6 +216,7 @@ export default function DefiancePulseHub({
   externalCreatorVideos = [],
   onOpenVideoCreator,
   onPublishCreatorPromo,
+  currentLocation,
   embedded = false,
   focusedVideoId = null,
   focusedVideoTrigger = 0,
@@ -596,11 +605,6 @@ export default function DefiancePulseHub({
     } catch {
       toast.success(`Condivisione "${video.title}" registrata`);
     }
-
-    const res = creditPiReward('COMMUNITY_SHARING', `Condivisione video: ${video.title}`);
-    if (res.success) {
-      toast.info(`+${res.piEarned.toFixed(3)} π accreditati per condivisione`);
-    }
   };
 
   const handleSubmitComment = (e: React.FormEvent) => {
@@ -731,10 +735,30 @@ export default function DefiancePulseHub({
     if (!newVideoTitle.trim()) return;
 
     const resolved = resolveCreatorMediaSource(localMediaFile || remoteMediaUrl);
-    const mediaUrl = resolved?.url || '';
-    if (resolved?.kind === 'object_url' && mediaUrl) {
+    let mediaUrl = resolved?.url || '';
+    let persistedMediaUrl = resolved?.kind === 'object_url' ? '' : mediaUrl;
+
+    if (localMediaFile) {
+      const uploaded = await uploadMediaToCloudinary(localMediaFile).catch(() => null);
+      if (uploaded?.url) {
+        mediaUrl = uploaded.url;
+        persistedMediaUrl = uploaded.url;
+      } else if (resolved?.kind === 'object_url' && mediaUrl) {
+        createdObjectUrlsRef.current.push(mediaUrl);
+      }
+    } else if (resolved?.kind === 'object_url' && mediaUrl) {
       createdObjectUrlsRef.current.push(mediaUrl);
     }
+
+    const validLat =
+      typeof currentLocation?.lat === 'number' && Number.isFinite(currentLocation.lat) && currentLocation.lat !== 0
+        ? currentLocation.lat
+        : undefined;
+    const validLng =
+      typeof currentLocation?.lng === 'number' && Number.isFinite(currentLocation.lng) && currentLocation.lng !== 0
+        ? currentLocation.lng
+        : undefined;
+    const safeCity = currentLocation?.city ? String(currentLocation.city).trim() : undefined;
 
     const postId = `vid_${Date.now()}`;
     const newItem: VideoReelItem = {
@@ -749,6 +773,8 @@ export default function DefiancePulseHub({
       placement: placementTarget,
       baseLikes: 1,
       baseShares: 0,
+      ...(validLat !== undefined && validLng !== undefined ? { lat: validLat, lng: validLng } : {}),
+      ...(safeCity ? { city: safeCity } : {}),
     };
 
     setLocalVideos((prev) => [newItem, ...prev]);
@@ -762,14 +788,14 @@ export default function DefiancePulseHub({
       tag: 'Video',
       kind: 'reel',
       description: 'Pubblicato su Defiance Pulse',
-      mediaUrl: resolved?.kind === 'object_url' ? '' : mediaUrl,
+      mediaUrl: persistedMediaUrl,
       placement: placementTarget,
     });
 
     publishSyncMessage('CREATOR_PROMO_PUBLISHED', {
       id: postId,
       title: newVideoTitle.trim(),
-      mediaUrl,
+      mediaUrl: persistedMediaUrl || mediaUrl,
       placement: placementTarget,
     });
 
@@ -777,8 +803,10 @@ export default function DefiancePulseHub({
       onPublishCreatorPromo({
         id: postId,
         title: newVideoTitle.trim(),
-        mediaUrl,
+        mediaUrl: persistedMediaUrl || mediaUrl,
         placement: placementTarget,
+        ...(validLat !== undefined && validLng !== undefined ? { lat: validLat, lng: validLng } : {}),
+        ...(safeCity ? { city: safeCity } : {}),
       });
     }
 
@@ -786,7 +814,11 @@ export default function DefiancePulseHub({
     setRemoteMediaUrl('');
     setLocalMediaFile(null);
     setShowPublishComposer(false);
-    toast.success('Video pubblicato in Defiance Pulse');
+    toast.success(
+      persistedMediaUrl && localMediaFile
+        ? 'Video caricato su Cloudinary e pubblicato in Defiance Pulse!'
+        : 'Video pubblicato in Defiance Pulse'
+    );
   };
 
   const handleAddTrack = async (e: React.FormEvent) => {

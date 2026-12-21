@@ -141,11 +141,21 @@ export function PubblicitaPage({
             currentCity={currentLocation?.city || ''}
             onExport={(res) => {
               if (res?.dataUrl) {
+                const validLat =
+                  typeof currentLocation?.lat === 'number' && Number.isFinite(currentLocation.lat) && currentLocation.lat !== 0
+                    ? currentLocation.lat
+                    : undefined;
+                const validLng =
+                  typeof currentLocation?.lng === 'number' && Number.isFinite(currentLocation.lng) && currentLocation.lng !== 0
+                    ? currentLocation.lng
+                    : undefined;
                 onAddCommercialAd({
                   id: 'cs_' + Date.now(),
                   title: 'Creatività H2W',
                   mediaUrl: res.dataUrl,
                   placement: 'BANNER',
+                  ...(validLat !== undefined && validLng !== undefined ? { lat: validLat, lng: validLng } : {}),
+                  ...(currentLocation?.city ? { city: currentLocation.city } : {}),
                 });
                 toast.success('Creatività pronta!');
                 setSelectedFlow('SPONSOR');
@@ -163,6 +173,7 @@ export function PubblicitaPage({
    ============================================================================ */
 export function DefiancePage({
   currentCountryCode = 'GLOBAL',
+  currentLocation,
   defianceCreatorVideos = [],
   onAddCreatorVideo,
   currentUserId = 'current_user',
@@ -175,6 +186,7 @@ export function DefiancePage({
   onOpenCreatorChat,
 }: {
   currentCountryCode?: string;
+  currentLocation?: { lat?: number | null; lng?: number | null; city?: string };
   defianceCreatorVideos?: Array<any>;
   onAddCreatorVideo: (video: any) => void;
   currentUserId?: string;
@@ -222,6 +234,7 @@ export function DefiancePage({
             currentCountryCode={currentCountryCode}
             initialSection="VIDEO"
             externalCreatorVideos={defianceCreatorVideos}
+            currentLocation={currentLocation}
             focusedVideoId={focusedVideoId}
             focusedVideoTrigger={focusedVideoTrigger}
             onLocateVideoOnMap={onLocateVideoOnMap}
@@ -229,12 +242,16 @@ export function DefiancePage({
             onOpenCreatorChat={onOpenCreatorChat}
             onOpenVideoCreator={() => setSubTab('VIDEO_CREATOR')}
             onPublishCreatorPromo={(promo: any) => {
-              if (promo?.mediaUrl) {
+              if (promo?.mediaUrl || promo?.title) {
                 onAddCreatorVideo({
                   id: promo.id,
                   title: promo.title,
-                  mediaUrl: promo.mediaUrl,
+                  mediaUrl: promo.mediaUrl || '',
                   creator: username || '@creator_defiance',
+                  ...(typeof promo.lat === 'number' && typeof promo.lng === 'number'
+                    ? { lat: promo.lat, lng: promo.lng }
+                    : {}),
+                  ...(promo.city ? { city: promo.city } : {}),
                 });
               }
             }}
@@ -275,7 +292,7 @@ const EXTERNAL_QUICK_PHOTOS = [
 ];
 
 /* ============================================================================
-   PAGINA 7: MARKET ESTERNI (Layout fotografico senza cornici + testo sotto foto)
+   PAGINA 9: MARKET ESTERNI (Layout fotografico senza cornici + testo sotto foto)
    ============================================================================ */
 export function MarketEsterniPage({
   externalSearchQuery,

@@ -1,6 +1,6 @@
 import React from 'react';
 import { ShieldCheck, Coins, ExternalLink } from 'lucide-react';
-import { checkIsPiBrowser } from '@/lib/piSdkService';
+import { checkIsPiBrowser, resolvePiSandboxMode } from '@/lib/piSdkService';
 
 interface PiWalletPanelProps {
   onManagePlans?: () => void;
@@ -12,6 +12,7 @@ export default function PiWalletPanel({
   onOpenAdModal,
 }: PiWalletPanelProps) {
   const isPiBrowser = checkIsPiBrowser();
+  const isTestnet = resolvePiSandboxMode();
 
   return (
     <div className="p-4 rounded-xl bg-zinc-950 border-0 space-y-3">
@@ -22,19 +23,24 @@ export default function PiWalletPanel({
             <span>Pagamenti Diretti Wallet Pi della Piattaforma (Modello v2.0)</span>
           </div>
           <p className="text-[11px] text-zinc-400 leading-relaxed">
-            Nessuna custodia fondi utente, nessun saldo punti interno e nessun prelievo A2U: piani commerciali, vetrina esercenti e inserzioni vengono pagati direttamente dal tuo Pi Wallet verso il wallet della piattaforma (incluso Test-Pi su Testnet).
+            Nessuna custodia fondi utente, nessun saldo punti interno e nessun prelievo A2U: piani commerciali, vetrina esercenti e inserzioni vengono pagati direttamente dal tuo Pi Wallet verso il wallet della piattaforma ({isTestnet ? 'Test-Pi su Testnet attivo' : 'Pi Network SDK / Testnet pronto'}).
           </p>
         </div>
 
-        <span
-          className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold shrink-0 ${
-            isPiBrowser
-              ? 'bg-emerald-950/60 text-[#00ff66]'
-              : 'bg-zinc-900 text-zinc-300'
-          }`}
-        >
-          {isPiBrowser ? 'Pi Browser Attivo' : 'Modalità Web'}
-        </span>
+        <div className="flex flex-col items-end gap-1 shrink-0">
+          <span
+            className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold ${
+              isPiBrowser
+                ? 'bg-emerald-950/60 text-[#00ff66]'
+                : 'bg-zinc-900 text-zinc-300'
+            }`}
+          >
+            {isPiBrowser ? 'Pi Browser Attivo' : 'Modalità Web'}
+          </span>
+          <span className="px-2 py-0.5 rounded bg-amber-950/60 text-amber-300 text-[10px] font-mono font-bold">
+            {isTestnet ? 'Pi Testnet (Sandbox)' : 'Pi Network SDK'}
+          </span>
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-2 pt-1">

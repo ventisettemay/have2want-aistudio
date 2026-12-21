@@ -25,7 +25,7 @@ export default function OrbitalSatellitesHub({
 
   return (
     <>
-      {/* Dock fisso inferiore Flotta 11 Satelliti */}
+      {/* Dock fisso inferiore Flotta 13 Satelliti */}
       <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-30 flex items-center shrink-0 px-2 py-1.5 rounded-2xl bg-black/75 backdrop-blur-md border border-zinc-800/90 shadow-2xl">
         <button
           id="btn-orbital-satellites-menu"
@@ -38,14 +38,14 @@ export default function OrbitalSatellitesHub({
               ? 'bg-[#00ff66] text-black border-[#00ff66] shadow-[#00ff66]/20'
               : 'bg-zinc-950/90 hover:bg-zinc-900 text-white border-zinc-700/80 hover:border-emerald-500/70'
           }`}
-          title="Flotta 11 Satelliti: Telemetria Reale, Ispezione 3D e Lancio Canali"
+          title="Flotta 13 Satelliti: Telemetria Reale, Ispezione 3D e Lancio Canali"
         >
           <Satellite className="w-3.5 h-3.5 text-[#00ff66] shrink-0" />
-          <span className="font-black tracking-wide">FLOTTA 11 SATELLITI</span>
+          <span className="font-black tracking-wide">FLOTTA 13 SATELLITI</span>
         </button>
       </div>
 
-      {/* 🛰️ MODALE FLOTTA 11 SATELLITI & ISPEZIONE 3D */}
+      {/* 🛰️ MODALE FLOTTA 13 SATELLITI & ISPEZIONE 3D */}
       <SpacecraftInspectorModal
         isOpen={isFleetModalOpen}
         selectedSatelliteId={selectedSatForFleet}

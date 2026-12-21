@@ -9,7 +9,7 @@ import type {
   AdCreative,
   AdCreativeStatus,
 } from './adTypes';
-import { getCampaign, getCreative, approveCreative } from './adStore';
+import { getCreative, approveCreative, safeKey } from './adStore';
 import { validateFileUpload } from './adSecurity';
 
 const STORE_PATH = path.resolve(process.cwd(), '.runtime-ads-orders.json');
@@ -97,7 +97,6 @@ export interface SubmitDraftInput {
   mimeType: string;
   sizeBytes: number;
   uploadedBy: string;
-  uploaderRole?: 'advertiser' | 'creator' | 'platform';
   message?: string;
 }
 
@@ -113,7 +112,6 @@ export interface ChangeOrderStatusInput {
   orderId: string;
   status: CreativeOrderStatus;
   changedBy: string;
-  changedByRole?: 'advertiser' | 'creator' | 'platform';
   reason?: string;
 }
 
@@ -121,7 +119,27 @@ interface OrdersStore {
   orders: Record<string, CreativeOrder>;
 }
 
-const EMPTY_STORE: OrdersStore = { orders: {} };
+function createEmptyStore(): OrdersStore {
+  return { orders: Object.create(null) };
+}
+
+function toNullProtoOrders(src: Record<string, CreativeOrder> | null | undefined): Record<string, CreativeOrder> {
+  const out: Record<string, CreativeOrder> = Object.create(null);
+  if (!src || typeof src !== 'object') return out;
+  for (const [k, v] of Object.entries(src)) {
+    const key = safeKey(k);
+    if (key && Object.prototype.hasOwnProperty.call(src, k)) {
+      out[key] = v;
+    }
+  }
+  return out;
+}
+
+function readOrder(store: OrdersStore, id: unknown): CreativeOrder | null {
+  const key = safeKey(id);
+  if (!key || !Object.prototype.hasOwnProperty.call(store.orders, key)) return null;
+  return store.orders[key] ?? null;
+}
 
 let _cache: OrdersStore | null = null;
 let _dirty = false;
@@ -132,12 +150,12 @@ function loadStore(): OrdersStore {
     if (fs.existsSync(STORE_PATH)) {
       const raw = fs.readFileSync(STORE_PATH, 'utf8');
       const parsed = JSON.parse(raw) as Partial<OrdersStore>;
-      _cache = { orders: parsed.orders ?? {} };
+      _cache = { orders: toNullProtoOrders(parsed.orders) };
     } else {
-      _cache = { ...EMPTY_STORE };
+      _cache = createEmptyStore();
     }
   } catch {
-    _cache = { ...EMPTY_STORE };
+    _cache = createEmptyStore();
   }
   return _cache;
 }
@@ -167,7 +185,7 @@ function nowMs(): number {
 // ========== Ordini creativi ==========
 
 export function getOrder(id: string): CreativeOrder | null {
-  return loadStore().orders[id] ?? null;
+  return readOrder(loadStore(), id);
 }
 
 export function listAllOrders(): CreativeOrder[] {
@@ -182,22 +200,17 @@ export function listOrdersByCreator(creatorId: string): CreativeOrder[] {
   return Object.values(loadStore().orders).filter((o) => o.creatorId === creatorId);
 }
 
-export function findOrderByIdempotencyKey(
-  idempotencyKey: string,
-  advertiserId?: string
-): CreativeOrder | null {
+export function findOrderByIdempotencyKey(idempotencyKey: string): CreativeOrder | null {
   return (
-    Object.values(loadStore().orders).find(
-      (o) =>
-        o.idempotencyKey === idempotencyKey &&
-        (advertiserId === undefined || o.advertiserId === advertiserId)
-    ) ?? null
+    Object.values(loadStore().orders).find((o) => o.idempotencyKey === idempotencyKey) ?? null
   );
 }
 
 export function saveOrder(order: CreativeOrder): void {
+  const key = safeKey(order.id);
+  if (!key) return;
   const store = loadStore();
-  store.orders[order.id] = order;
+  store.orders[key] = order;
   markDirty();
   saveStore();
 }
@@ -205,7 +218,7 @@ export function saveOrder(order: CreativeOrder): void {
 export function createOrder(input: CreateCreativeOrderInput): CreativeOrder {
   const idempotencyKey = input.idempotencyKey || genId();
 
-  const existing = findOrderByIdempotencyKey(idempotencyKey, input.advertiserId);
+  const existing = findOrderByIdempotencyKey(idempotencyKey);
   if (existing) {
     return existing;
   }
@@ -235,33 +248,20 @@ export function createOrder(input: CreateCreativeOrderInput): CreativeOrder {
   return order;
 }
 
-function resolveOrderRole(
-  order: CreativeOrder,
-  actorId: string,
-  explicitRole?: 'advertiser' | 'creator' | 'platform'
-): 'advertiser' | 'creator' | 'platform' {
-  if (explicitRole) return explicitRole;
-  if (order.creatorId && actorId === order.creatorId) return 'creator';
-  if (actorId === order.advertiserId) return 'advertiser';
-  return 'platform';
-}
-
 export function updateOrderStatus(
   orderId: string,
   status: CreativeOrderStatus,
   changedBy: string,
-  reason?: string,
-  changedByRole?: 'advertiser' | 'creator' | 'platform'
+  reason?: string
 ): CreativeOrder | null {
   const store = loadStore();
-  const order = store.orders[orderId];
+  const order = readOrder(store, orderId);
   if (!order) return null;
 
   order.status = status;
   order.updatedAt = nowMs();
   if (reason) {
-    const role = resolveOrderRole(order, changedBy, changedByRole);
-    addOrderMessage(orderId, changedBy, role, `Stato cambiato: ${status}. ${reason || ''}`);
+    addOrderMessage(orderId, changedBy, 'platform', `Stato cambiato: ${status}. ${reason || ''}`);
   }
   if (status === 'approved') order.approvedAt = nowMs();
   if (status === 'rejected') order.rejectedReason = reason;
@@ -277,7 +277,7 @@ export function assignCreator(
   creatorUsername?: string
 ): CreativeOrder | null {
   const store = loadStore();
-  const order = store.orders[orderId];
+  const order = readOrder(store, orderId);
   if (!order) return null;
   order.creatorId = creatorId;
   order.creatorUsername = creatorUsername;
@@ -293,7 +293,7 @@ export function submitDraft(
   input: SubmitDraftInput
 ): { order: CreativeOrder | null; file: CreativeOrderFile | null; error?: string } {
   const store = loadStore();
-  const order = store.orders[orderId];
+  const order = readOrder(store, orderId);
   if (!order) {
     return { order: null, file: null, error: 'Ordine non trovato' };
   }
@@ -325,8 +325,7 @@ export function submitDraft(
   order.updatedAt = nowMs();
 
   if (input.message) {
-    const role = resolveOrderRole(order, input.uploadedBy, input.uploaderRole);
-    addOrderMessage(orderId, input.uploadedBy, role, input.message, file.id);
+    addOrderMessage(orderId, input.uploadedBy, 'advertiser', input.message, file.id);
   }
 
   markDirty();
@@ -342,7 +341,7 @@ export function addOrderMessage(
   fileId?: string
 ): CreativeOrderMessage | null {
   const store = loadStore();
-  const order = store.orders[orderId];
+  const order = readOrder(store, orderId);
   if (!order) return null;
 
   const message: CreativeOrderMessage = {
@@ -373,7 +372,7 @@ export function reviewOrder(
   input: ReviewOrderInput
 ): { order: CreativeOrder | null; error?: string } {
   const store = loadStore();
-  const order = store.orders[orderId];
+  const order = readOrder(store, orderId);
   if (!order) {
     return { order: null, error: 'Ordine non trovato' };
   }
@@ -405,9 +404,11 @@ export function reviewOrder(
 }
 
 export function deleteOrder(id: string): boolean {
+  const key = safeKey(id);
+  if (!key) return false;
   const store = loadStore();
-  if (!store.orders[id]) return false;
-  delete store.orders[id];
+  if (!Object.prototype.hasOwnProperty.call(store.orders, key) || !store.orders[key]) return false;
+  delete store.orders[key];
   markDirty();
   saveStore();
   return true;
@@ -438,37 +439,20 @@ export function resetForTests(): void {
  */
 export function linkOrderToCreative(
   orderId: string,
-  creativeId: string,
-  actorId?: string,
-  actorRole?: 'advertiser' | 'creator' | 'platform'
+  creativeId: string
 ): { order: CreativeOrder | null; creative: AdCreative | null; error?: string } {
   const order = getOrder(orderId);
   if (!order) {
     return { order: null, creative: null, error: 'Ordine non trovato' };
   }
 
-  if (
-    actorId &&
-    actorRole !== 'platform' &&
-    order.advertiserId !== actorId &&
-    order.creatorId !== actorId
-  ) {
-    return { order, creative: null, error: 'Accesso negato a questo ordine' };
-  }
-
-  // la creatività deve essere già approvata e appartenere all'inserzionista dell'ordine
+  // la creatività deve essere già approvata
   const creative = getCreative(creativeId);
   if (!creative) {
     return { order, creative: null, error: 'Creatività non trovata' };
   }
   if (creative.status !== 'approved') {
     return { order, creative, error: 'La creatività non è ancora approvata' };
-  }
-
-  const campaign = getCampaign(creative.campaignId);
-  const creativeOwnerId = campaign?.advertiserId || creative.advertiserId;
-  if (actorRole !== 'platform' && (!creativeOwnerId || creativeOwnerId !== order.advertiserId)) {
-    return { order, creative, error: 'La creatività non appartiene al proprietario dell\'ordine' };
   }
 
   order.creativeId = creativeId;

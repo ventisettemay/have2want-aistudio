@@ -199,8 +199,16 @@ export function donateSuspendedMeal(
 ): SuspendedMealState {
   const state = getSuspendedMealState();
   const mealsProvided = Math.floor(amountPi); // 1 pi = 1 pasto
+  const mealSuffix =
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 8)
+      : (() => {
+          const b = new Uint8Array(4);
+          globalThis.crypto.getRandomValues(b);
+          return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+        })();
   const donation: SuspendedMealDonation = {
-    id: `meal_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    id: `meal_${Date.now()}_${mealSuffix}`,
     donorUsername,
     amountPi: Number(amountPi.toFixed(4)),
     mealsProvided,

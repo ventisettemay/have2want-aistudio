@@ -45,7 +45,7 @@ export const H2W_LIMITS = {
   MONTHLY: 1900,
 };
 
-// Listino commercianti in Pi Coin (π) con sconto 50% sulle varianti promo
+// Listino commercianti in Pi Coin (π) con sconto 50% sulle varianti promo (pagato via Pi SDK)
 export const MERCHANT_SUBSCRIPTION_PI = {
   DAILY: 20,
   WEEKLY: 120,
@@ -148,7 +148,6 @@ export function H2WProvider({ children }: H2WProviderProps) {
     }
     return 0;
   });
-
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.DAILY, h2wDaily.toString());

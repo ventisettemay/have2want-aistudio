@@ -23,6 +23,7 @@ import { REAL_CATEGORIES_MATRIX } from "../categories";
 import { toast } from "sonner";
 import { publishProductApi } from "../lib/testnetEngine";
 import { findCountryByNameOrCode, isValidCoord, WORLD_COUNTRIES } from "../lib/worldAtlas";
+import { getClientAuthHeaders } from "../lib/clientAuthHeaders";
 import {
   DEFAULT_LISTING_EXPIRY_DAYS,
   LISTING_EXPIRY_OPTIONS,
@@ -188,10 +189,11 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
     if (!newTitle.trim() && !newDescription.trim() && !imagePreview) return;
     setIsAiFilling(true);
     try {
+      const authHeaders = await getClientAuthHeaders();
       const [assistRes, merchantRes] = await Promise.all([
         fetch(resolveApiUrl("/api/ai/assist"), {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: authHeaders,
           body: JSON.stringify({
             targetSection: "LISTING",
             textPrompt: newTitle.trim(),
@@ -200,7 +202,7 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
         }),
         fetch(resolveApiUrl("/api/merchant/ai"), {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: authHeaders,
           body: JSON.stringify({
             draft: {
               title: newTitle.trim(),

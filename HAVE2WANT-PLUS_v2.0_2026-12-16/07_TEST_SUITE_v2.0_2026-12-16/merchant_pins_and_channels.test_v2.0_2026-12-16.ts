@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { classifyMerchantPin } from '../src/lib/merchantPinClassifier';
+import { classifyMerchantPin, computeMerchantTransparency } from '../src/lib/merchantPinClassifier';
 import { ACTIVE_CHAT_USERS } from '../src/data/chatUsers';
 import { SPONSORED_BUSINESSES } from '../src/data/regions';
 
@@ -81,6 +81,38 @@ describe('HAVE2WANT PLUS - Merchant PIN Classification (3-Tier Grammar)', () => 
     expect(types.has('DOUBLE_RING')).toBe(true);
     expect(types.has('PI_ACCEPTED')).toBe(true);
     expect(types.has('AD_ONLY')).toBe(true);
+  });
+
+  it('evaluates merchant transparency neutrally and informatively without sponsorship or penalty', () => {
+    const complete = computeMerchantTransparency({
+      name: 'Bottega Artigiana',
+      category: 'Artigianato',
+      city: 'Milano',
+      lat: 45.4642,
+      lng: 9.19,
+      description: 'Laboratorio artigiano storico',
+      phone: '+39 02 123456',
+      piAccepted: true,
+    });
+    expect(complete.isComplete).toBe(true);
+    expect(complete.isTransparent).toBe(true);
+    expect(complete.criteriaMet).toBe(complete.totalCriteria);
+    expect(complete.missingItems).toEqual([]);
+    expect(complete.badgeText).toBe('Trasparenza Informativa Verificata');
+    expect(complete.disclaimer).toContain('non è sponsorizzazione né penalizzazione');
+
+    const partial = computeMerchantTransparency({
+      name: 'Chiosco Test',
+      city: 'Roma',
+      lat: 41.9,
+      lng: 12.5,
+    });
+    expect(partial.isComplete).toBe(false);
+    expect(partial.isTransparent).toBe(false);
+    expect(partial.criteriaMet).toBeLessThan(partial.totalCriteria);
+    expect(partial.missingItems.length).toBeGreaterThan(0);
+    expect(partial.badgeText).toBe('Dati Informativi Parziali');
+    expect(partial.disclaimer).toContain('non è sponsorizzazione né penalizzazione');
   });
 });
 

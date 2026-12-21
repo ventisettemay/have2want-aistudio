@@ -1,5 +1,5 @@
-// SPACECRAFT INSPECTOR & FLOTTA 11 SATELLITI – HAVE2WANT PLUS
-// Ispezione telemetrica e lancio diretto di tutti gli 11 satelliti confermati senza interruttori ON/OFF superflui.
+// SPACECRAFT INSPECTOR & FLOTTA 13 SATELLITI – HAVE2WANT PLUS
+// Ispezione telemetrica e lancio diretto di tutti i 13 satelliti confermati senza interruttori ON/OFF superflui.
 
 import React, { useState, useEffect } from 'react';
 import {
@@ -176,7 +176,7 @@ export default function SpacecraftInspectorModal({
           </div>
         </div>
 
-        {/* CORPO MODALE: TELEMETRIA E FLOTTA 11 SATELLITI */}
+        {/* CORPO MODALE: TELEMETRIA E FLOTTA 13 SATELLITI */}
         <div className="overflow-y-auto p-5 sm:p-6 space-y-6">
 
           {/* SCHEDA TELEMETRIA REALE DEL SATELLITE */}
@@ -356,7 +356,7 @@ export default function SpacecraftInspectorModal({
             </div>
           </div>
 
-          {/* NAVIGAZIONE RAPIDA TRA TUTTI GLI 11 SATELLITI */}
+          {/* NAVIGAZIONE RAPIDA TRA TUTTI I 13 SATELLITI */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">

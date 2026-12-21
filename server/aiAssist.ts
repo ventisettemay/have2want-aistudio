@@ -110,30 +110,36 @@ function normalizePriceNumber(val: unknown, fallback = 0): number {
 
 function buildTrackTrickPrompt(input: AiAssistInput): string {
   const text = String(input.textPrompt || '').trim() || 'Contratto / fattura / servizio generico';
-  const ctx = input.context ? JSON.stringify(input.context) : '{}';
-  return `Sei TrackTrick AI di HAVE2WANT PLUS. Analizza in italiano con testi ultra-concisi questa entità, offerta, bolletta, abbonamento o documento:
+  const ctxObj = (input.context && typeof input.context === 'object' ? input.context : {}) as Record<string, any>;
+  const hasInternalOffers = Number(ctxObj.matchedOffersCount || 0) > 0;
+  const ctx = JSON.stringify(ctxObj);
+  return `Sei Track&Trick AI di HAVE2WANT PLUS. Analizza in italiano con testi ultra-concisi questa richiesta:
 "${text}"
-Contesto reale piattaforma HAVE2WANT (offerte comparatore, costi rilevati, dati mancanti, recensioni verificate): ${ctx}
-Regola fondamentale: usa ESCLUSIVAMENTE i dati presenti nel prompt e nel contesto reale sopra; non inventare mai prezzi, recensioni, sconti o certificazioni assenti. Se nel contesto ci sono offerte reali o dati mancanti, riportali nei rispettivi pilastri.
+Contesto reale piattaforma HAVE2WANT (offerte interne del comparatore, prezzi dichiarati, recensioni verificate): ${ctx}
+REGOLE OBBLIGATORIE:
+1. Usa ESCLUSIVAMENTE i dati presenti nel prompt e nel contesto reale sopra; non inventare mai prezzi, recensioni, sconti o certificazioni assenti.
+2. ${hasInternalOffers
+    ? 'Sono presenti offerte interne HAVE2WANT: confrontale SOLO in modo neutrale e trasparente (prezzo totale, spedizione dichiarata, recensioni verificate, pro/contro informativi) SENZA MAI contestarle, screditarle o etichettarle come truffe/anomalie/trucchi.'
+    : 'Rispondi solo con pareri informativi e confronti su richiesta; evidenzia clausole o costi accessori SOLO se la richiesta riguarda contratti, bollette, abbonamenti o offerte esterne di terzi.'}
 Restituisci SOLO JSON valido con questa struttura esatta:
 {
   "entityName": "nome sintetico max 50 caratteri",
-  "summary": "sintesi 1 frase max 120 caratteri",
-  "riskScore": 0-100,
+  "summary": "sintesi neutrale 1 frase max 120 caratteri",
+  "riskScore": ${hasInternalOffers ? '0-30 (informativo, mai accusatorio verso offerte interne)' : '0-100'},
   "trueCost": {
-    "headline": "Costo reale stimato",
+    "headline": "Confronto costi dichiarati",
     "points": ["voce sintetica max 80 caratteri", "voce 2"]
   },
   "trick": {
-    "headline": "Anomalie o clausole nascoste",
-    "points": ["anomalia sintetica max 80 caratteri", "anomalia 2"]
+    "headline": "${hasInternalOffers ? 'Aspetti da confrontare su richiesta' : 'Clausole o costi esterni da verificare'}",
+    "points": ["punto informativo max 80 caratteri", "punto 2"]
   },
   "watch": {
-    "headline": "Soglie e alert da monitorare",
-    "points": ["alert sintetico max 80 caratteri", "alert 2"]
+    "headline": "Dettagli utili prima di decidere",
+    "points": ["dettaglio sintetico max 80 caratteri", "dettaglio 2"]
   },
   "act": {
-    "headline": "Azioni immediate consigliate",
+    "headline": "Prossimi passi consigliati",
     "points": ["azione pratica max 80 caratteri", "azione 2"]
   },
   "track": {
@@ -141,7 +147,7 @@ Restituisci SOLO JSON valido con questa struttura esatta:
     "points": ["indicatore da monitorare max 80 caratteri", "indicatore 2"]
   },
   "certified": {
-    "headline": "Verifiche e certificazioni disponibili",
+    "headline": "Verifiche e recensioni disponibili",
     "points": ["verifica documentabile max 80 caratteri", "verifica 2"]
   }
 }`;
@@ -262,10 +268,19 @@ function normalizeTrackTrickAnalysis(
       ? ctx.verifiedReviewAverage
       : null;
 
-  const defaultScore = hasHighRiskWords ? 68 : missingDataCount > 0 ? 52 : 42;
+  const defaultScore =
+    matchedOffersCount > 0
+      ? 20
+      : hasHighRiskWords
+      ? 68
+      : missingDataCount > 0
+      ? 52
+      : 42;
   const riskScoreRaw = Number(parsed?.riskScore);
   const riskScore = Number.isFinite(riskScoreRaw)
-    ? Math.max(5, Math.min(98, Math.round(riskScoreRaw)))
+    ? matchedOffersCount > 0
+      ? Math.max(5, Math.min(35, Math.round(riskScoreRaw)))
+      : Math.max(5, Math.min(98, Math.round(riskScoreRaw)))
     : defaultScore;
 
   const ensureSection = (
@@ -292,13 +307,18 @@ function normalizeTrackTrickAnalysis(
         ];
 
   const trickFallback =
-    missingDataCount > 0
+    matchedOffersCount > 0
       ? [
-          `Rilevati ${missingDataCount} annunci/offerte con dati incompleti (es. spedizione o codici assenti).`,
-          'Voci accessorie o condizioni non dichiarate richiedono conferma scritta.',
+          'Confronto informativo su richiesta: le offerte interne HAVE2WANT non sono contestate.',
+          'Chiedi al venditore in chat eventuali dettagli su spedizione o condizioni prima di accordarti.',
+        ]
+      : missingDataCount > 0
+      ? [
+          `Alcuni parametri esterni risultano da completare (${missingDataCount} schede).`,
+          'Conferma per iscritto condizioni o costi accessori su offerte esterne.',
         ]
       : [
-          'Clausole di rinnovo tacito o variazioni unilaterali oltre il primo periodo.',
+          'Clausole di rinnovo tacito o variazioni unilaterali oltre il primo periodo (offerte esterne).',
           'Voci accessorie non incluse nel prezzo base pubblicizzato.',
         ];
 
@@ -318,12 +338,16 @@ function normalizeTrackTrickAnalysis(
     summary: String(
       parsed?.summary ||
         (matchedOffersCount > 0
-          ? `Trovate ${matchedOffersCount} offerte HAVE2WANT per ${safeEntity}; controllo costi e verifiche.`
+          ? `Trovate ${matchedOffersCount} offerte HAVE2WANT per ${safeEntity}; confronto neutrale e informativo.`
           : `Controllo rapido costi nascosti e clausole su ${safeEntity}.`)
     ).slice(0, 160),
     riskScore,
     trueCost: ensureSection(parsed?.trueCost, 'Costi reali e spese accessorie', trueCostFallback),
-    trick: ensureSection(parsed?.trick, 'Possibili anomalie / vincoli', trickFallback),
+    trick: ensureSection(
+      parsed?.trick,
+      matchedOffersCount > 0 ? 'Aspetti da confrontare su richiesta' : 'Possibili anomalie / vincoli esterni',
+      trickFallback
+    ),
     watch: ensureSection(parsed?.watch, 'Alert attivi da monitorare', [
       'Scadenza finestra di disdetta gratuita prima del rinnovo.',
       'Controllo estratti conto e variazioni tariffarie mensili.',

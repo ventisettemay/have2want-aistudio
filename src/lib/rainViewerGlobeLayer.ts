@@ -70,14 +70,30 @@ function loadCorsImage(url: string): Promise<HTMLImageElement | null> {
     }
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    const timeoutId = setTimeout(() => resolve(null), 6500);
-    img.onload = () => {
+    let settled = false;
+    const finish = (val: HTMLImageElement | null) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timeoutId);
-      resolve(img);
+      resolve(val);
+    };
+    const timeoutId = setTimeout(() => finish(null), 6500);
+    img.onload = async () => {
+      try {
+        if (typeof img.decode === 'function') {
+          await img.decode();
+        }
+        if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+          finish(img);
+          return;
+        }
+      } catch {
+        // Immagine non decodificabile: scarta in sicurezza
+      }
+      finish(null);
     };
     img.onerror = () => {
-      clearTimeout(timeoutId);
-      resolve(null);
+      finish(null);
     };
     img.src = buildProxiedTileUrl(url);
   });
@@ -102,7 +118,7 @@ export function collectRainViewerTimelineFrames(
       .map((f) => ({
         time: typeof f.timestamp === 'number' ? Math.floor(f.timestamp / 1000) : typeof f.time === 'number' ? f.time : Math.floor(Date.parse(f.time || '') / 1000) || Math.floor(Date.now() / 1000),
         path: f.path || '',
-        wmsLayer: f.wmsLayer || 'dwd:Radarfilm_Aktuell',
+        wmsLayer: f.wmsLayer || 'dwd:Niederschlagsradar',
         label: f.label || undefined,
         isNowcast: Boolean(f.isNowcast),
         kind: f.isNowcast ? ('nowcast' as const) : ('past' as const),
@@ -117,15 +133,36 @@ export function collectRainViewerTimelineFrames(
   return [...past, ...nowcast];
 }
 
+function normalizeDwdWmsLayer(layerName?: string): string {
+  const clean = (layerName || '').trim();
+  if (!clean || clean === 'dwd:Radarfilm_Aktuell' || clean === 'dwd:FX-Produkt') {
+    return 'dwd:Niederschlagsradar';
+  }
+  return clean;
+}
+
 export function buildDwdMapLibreTileUrl(
-  layerName = 'dwd:Radarfilm_Aktuell',
+  layerName = 'dwd:Niederschlagsradar',
   wmsBaseUrl = 'https://maps.dwd.de/geoserver/dwd/wms',
   isoTime?: string
 ): string {
+  const safeLayer = normalizeDwdWmsLayer(layerName);
+  const isBrowserHttp =
+    typeof window !== 'undefined' &&
+    window.location &&
+    typeof window.location.protocol === 'string' &&
+    window.location.protocol.startsWith('http');
+
+  if (isBrowserHttp) {
+    return `${buildApiUrl('/api/weather/dwd-radar/tile')}?layers=${encodeURIComponent(
+      safeLayer
+    )}&bbox={bbox-epsg-3857}`;
+  }
+
   const base = (wmsBaseUrl || 'https://maps.dwd.de/geoserver/dwd/wms').replace(/\?$/, '');
   const timeParam = isoTime ? `&time=${encodeURIComponent(isoTime)}` : '';
   return `${base}?service=WMS&version=1.3.0&request=GetMap&layers=${encodeURIComponent(
-    layerName
+    safeLayer
   )}&styles=&format=image/png&transparent=true&crs=EPSG:3857&width=256&height=256${timeParam}&bbox={bbox-epsg-3857}`;
 }
 
@@ -142,7 +179,7 @@ export function buildRainViewerMapLibreTileUrl(
         ? new Date(frame.timestamp).toISOString()
         : undefined;
     return buildDwdMapLibreTileUrl(
-      frame?.wmsLayer || 'dwd:Radarfilm_Aktuell',
+      frame?.wmsLayer || 'dwd:Niederschlagsradar',
       typeof host === 'string' && host.includes('dwd.de') ? host : 'https://maps.dwd.de/geoserver/dwd/wms',
       isoTime
     );
@@ -282,18 +319,24 @@ export async function composeRainViewerFrameCanvas(
 
       for (let tx = 0; tx < n; tx++) {
         const tileImg = grid[tx][ty];
-        if (!tileImg) continue;
-        scratchCtx.drawImage(
-          tileImg,
-          0,
-          srcY,
-          tilePx,
-          2,
-          tx * colWidth,
-          dy,
-          colWidth + 0.5,
-          stripHeight + 0.5
-        );
+        if (!tileImg || !tileImg.complete || tileImg.naturalWidth <= 0 || tileImg.naturalHeight <= 0) {
+          continue;
+        }
+        try {
+          scratchCtx.drawImage(
+            tileImg,
+            0,
+            srcY,
+            tilePx,
+            2,
+            tx * colWidth,
+            dy,
+            colWidth + 0.5,
+            stripHeight + 0.5
+          );
+        } catch {
+          // Ignora eventuale tile corrotto senza interrompere il compositing
+        }
       }
     }
 
@@ -305,7 +348,13 @@ export async function composeRainViewerFrameCanvas(
     if ('filter' in ctx) {
       ctx.filter = 'blur(2.5px)';
     }
-    ctx.drawImage(scratchCanvas, 0, 0, width, height);
+    try {
+      if (scratchCanvas.width > 0 && scratchCanvas.height > 0) {
+        ctx.drawImage(scratchCanvas, 0, 0, width, height);
+      }
+    } catch {
+      // Ignora errore compositing canvas
+    }
     if ('filter' in ctx) {
       ctx.filter = 'none';
     }

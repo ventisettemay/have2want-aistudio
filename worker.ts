@@ -47,6 +47,7 @@ import {
 } from './server/pricing/core';
 import {
   PriceLockError,
+  computePricingQuote,
   consumePriceLock,
   createPriceLock,
   getPriceLock,
@@ -2788,6 +2789,30 @@ export async function handleWorkerRequest(
         503,
         NO_CACHE_HEADERS
       );
+    }
+  }
+
+  if (method === 'GET' && pathname === '/api/pricing/quote') {
+    const url = new URL(request.url);
+    try {
+      const quote = await computePricingQuote({
+        countryCode: url.searchParams.get('countryCode') || 'IT',
+        durationDays: url.searchParams.get('durationDays')
+          ? Number(url.searchParams.get('durationDays'))
+          : 7,
+      });
+      return jsonResponse(
+        {
+          success: true,
+          sandbox: isSandboxMode(env),
+          ...quote,
+        },
+        200,
+        NO_CACHE_HEADERS,
+        PUBLIC_CORS_HEADERS
+      );
+    } catch (err) {
+      return workerPriceLockError(err, PUBLIC_CORS_HEADERS);
     }
   }
 

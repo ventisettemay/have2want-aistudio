@@ -27,6 +27,7 @@ import { checkIsPiBrowser, executePiSdkPayment } from '@/lib/piSdkService';
 import { listVerifiedReviews } from '@/lib/verifiedReviewsService';
 import { getPiIdentitySnapshot } from '@/lib/piIdentityService';
 import VerifiedReviewModal from './VerifiedReviewModal';
+import OrderReviewModal, { SellerRating } from './OrderReviewModal';
 
 export interface MarketplaceOrderTarget {
   itemTitle: string;
@@ -94,6 +95,7 @@ export default function MarketplaceOrderModal({
   const [qrInputs, setQrInputs] = useState<Record<string, string>>({});
   const [trackingInputs, setTrackingInputs] = useState<Record<string, string>>({});
   const [reviewOrderTarget, setReviewOrderTarget] = useState<Order | null>(null);
+  const [reviewOrder, setReviewOrder] = useState<any | null>(null);
   const [reviewedOrderIds, setReviewedOrderIds] = useState<Set<string>>(() => {
     return new Set(listVerifiedReviews().map((r) => r.orderId));
   });
@@ -401,6 +403,12 @@ export default function MarketplaceOrderModal({
 
           {activeTab === 'STORICO' && (
             <div className="space-y-3">
+              <OrderReviewModal
+                isOpen={Boolean(reviewOrder)}
+                order={reviewOrder}
+                onClose={() => setReviewOrder(null)}
+              />
+
               {orders.length === 0 ? (
                 <div className="p-8 text-center rounded-2xl bg-zinc-900/50 border border-zinc-800 space-y-2">
                   <Clock className="w-8 h-8 text-zinc-500 mx-auto" />
@@ -432,6 +440,9 @@ export default function MarketplaceOrderModal({
                             {ord.isKmZeroPickup ? 'Ritiro Km 0' : 'Spedizione'}
                             {ord.shippingAddress ? ` (${ord.shippingAddress})` : ''}
                           </p>
+                          <div className="mt-1">
+                            <SellerRating sellerUid={(ord as any).sellerUid || (ord as any).merchantId || ''} compact />
+                          </div>
                         </div>
                         <div className="text-right font-mono shrink-0">
                           <span className="text-sm font-black text-[#00ff66]">
@@ -554,6 +565,15 @@ export default function MarketplaceOrderModal({
                               {reviewedOrderIds.has(ord.id) ? 'Vedi recensioni' : 'Valuta ordine'}
                             </span>
                           </button>
+                          {String(ord.status) === 'completato_ritirato' && (
+                            <button
+                              type="button"
+                              onClick={() => setReviewOrder(ord)}
+                              className="px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] font-bold cursor-pointer shrink-0"
+                            >
+                              Lascia recensione
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>

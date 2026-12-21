@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import crypto from 'node:crypto';
 import path from 'path';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
@@ -43,7 +44,29 @@ import {
 import {
   getCampaign as adGetCampaign,
   listAllCampaigns as adListAllCampaigns,
+  saveCampaign as adSaveCampaign,
 } from './server/adStore';
+import {
+  buildIntegrationsStatus,
+  isApiPath,
+} from './server/integrationsStatus';
+import {
+  BASE_PRICE_USD,
+  DURATION_FACTORS,
+  LAUNCH_COEFFICIENT,
+  PRICE_LOCK_SCHEMA,
+  SUPPORTED_DURATIONS,
+  listCountries,
+} from './server/pricing/core';
+import {
+  PriceLockError,
+  computePricingQuote,
+  consumePriceLock,
+  createPriceLock,
+  getPriceLock,
+} from './server/pricing/priceLock';
+import { FilePriceLockStore } from './server/pricing/priceLockNode';
+import { getCurrencyCatalog } from './server/pricing/currencyCatalog';
 import {
   createCampaign as adCreateCampaign,
   addCreative as adAddCreative,
@@ -59,7 +82,6 @@ import {
   reverseRewardAction as adReverseRewardAction,
   getUserAdHistory as adGetUserAdHistory,
   getGlobalReconciliation as adGetGlobalReconciliation,
-  toPublicCampaignDto as adToPublicCampaignDto,
 } from './server/adService';
 import {
   createOrder as adCreateOrder,
@@ -86,7 +108,6 @@ import {
   getAuditLog,
   validateFileUpload,
   validateUrlNoSsrf,
-  authenticateRequest,
 } from './server/adSecurity';
 import {
   adProviderRegistry,
@@ -110,13 +131,11 @@ import type {
   CreateCampaignInput,
   CertifyImpressionInput,
 } from './server/adTypes';
+import { securityHeadersMiddleware } from './server/securityHeaders';
 
 const VALIDATION_KEY =
   '41d098c27068bf811f67caeefe5dc094a6304c413d84b17e9e0c5ae364e3af4ac4086bc073ce287d5bdc3f21cdf45a09ea1f1a842d5a6ccd784777aae7a286b7';
-function getPiApiBase(): string {
-  const raw = (process.env.PI_API_BASE || '').trim();
-  return (raw || 'https://api.minepi.com/v2').replace(/\/+$/, '');
-}
+const PI_API_BASE = 'https://api.minepi.com/v2';
 const MAX_LOCAL_ENTRIES = 10000;
 const LOCAL_IDEMPOTENCY_FILE = path.join(process.cwd(), '.runtime-idempotency.json');
 
@@ -136,6 +155,42 @@ function checkRateLimit(ip: string): { allowed: boolean; remaining: number; rese
   }
   record.count++;
   return { allowed: true, remaining: RATE_LIMIT_MAX_REQUESTS - record.count, resetAt: record.windowStart + RATE_LIMIT_WINDOW_MS };
+}
+
+function createApiRateLimiter(options: {
+  windowMs: number;
+  maxRequests: number;
+  scope: string;
+}): express.RequestHandler {
+  const buckets = new Map<string, { count: number; windowStart: number }>();
+  return (req, res, next) => {
+    const now = Date.now();
+    const userId = (req as any).adAuth?.userId;
+    const key = userId
+      ? `user:${String(userId)}`
+      : `ip:${req.ip || req.socket.remoteAddress || 'unknown'}`;
+    let entry = buckets.get(key);
+    if (!entry || now - entry.windowStart >= options.windowMs) {
+      entry = { count: 1, windowStart: now };
+      buckets.set(key, entry);
+      if (buckets.size > 10000) {
+        const oldest = buckets.keys().next().value;
+        if (oldest !== undefined) buckets.delete(oldest);
+      }
+      return next();
+    }
+    if (entry.count >= options.maxRequests) {
+      const retryAfterSec = Math.max(1, Math.ceil((entry.windowStart + options.windowMs - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      return res.status(429).json({
+        success: false,
+        error: `Rate limit (${options.scope}) superato. Riprova tra ${retryAfterSec}s.`,
+        retryAfter: retryAfterSec,
+      });
+    }
+    entry.count++;
+    return next();
+  };
 }
 
 function createLocalFileHooks(): LocalFilePersistenceHooks {
@@ -197,6 +252,25 @@ function getServerEnv(): FirebaseTokenEnv & PiA2uEnv & WalletSyncEnv {
   };
 }
 
+const priceLockStore = new FilePriceLockStore();
+
+function getPriceLockSecret(): string {
+  return (process.env.PRICE_LOCK_HMAC_SECRET || '').trim();
+}
+
+function sendPriceLockError(res: any, err: any) {
+  if (err instanceof PriceLockError) {
+    return res.status(err.status).json({
+      success: false,
+      error: err.message,
+      code: err.code,
+      details: err.details ?? null,
+    });
+  }
+  console.error('[PRICING] errore inatteso', err);
+  return res.status(500).json({ success: false, error: err?.message || 'Errore interno prezzi' });
+}
+
 function getConfiguredPiApiKey(): string {
   const key = (process.env.PI_API_KEY || '').trim();
   if (!key || key === 'MY_PI_API_KEY' || key === 'PLACEHOLDER') return '';
@@ -213,6 +287,7 @@ function isAllowedRainViewerUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:') return false;
+    if (parsed.port && parsed.port !== '443') return false;
     if (parsed.username || parsed.password) return false;
     return parsed.hostname === 'tilecache.rainviewer.com' || parsed.hostname === 'api.rainviewer.com';
   } catch {
@@ -220,158 +295,54 @@ function isAllowedRainViewerUrl(rawUrl: string): boolean {
   }
 }
 
-function isSafeInternalOrExternalMediaUrl(rawUrl: string): { safe: boolean; error?: string } {
-  const trimmed = rawUrl.trim();
-  if (trimmed.startsWith('/uploads/') && !trimmed.includes('..') && !trimmed.includes('\\')) {
-    return { safe: true };
+const TRANSPARENT_1X1_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+  'base64'
+);
+
+function isValidRasterImageBuffer(buf: Buffer): boolean {
+  if (!buf || buf.length < 8) return false;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return true;
   }
-  return validateUrlNoSsrf(trimmed);
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+  // GIF: GIF87a / GIF89a
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) return true;
+  // WebP: RIFF....WEBP
+  if (
+    buf.length >= 12 &&
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return true;
+  }
+  return false;
 }
 
-function resolvePiCorsOrigin(reqOrigin: string | undefined, reqHost?: string | undefined): string | null {
+function resolvePiCorsOrigin(reqOrigin: string | undefined): string | null {
   const rawList = (process.env.ALLOWED_ORIGINS || '').trim();
-  const allowed = rawList.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-  if (allowed.length === 0) {
-    if (process.env.NODE_ENV === 'production') {
-      if (reqOrigin && reqHost) {
-        try {
-          if (new URL(reqOrigin).host.toLowerCase() === reqHost.toLowerCase()) {
-            return reqOrigin;
-          }
-        } catch {
-          return null;
-        }
-      }
-      return null;
-    }
-    return '*';
-  }
-  if (reqOrigin && allowed.includes(reqOrigin.toLowerCase())) return reqOrigin;
+  if (!rawList) return '*';
+  const allowed = rawList.split(',').map((s) => s.trim()).filter(Boolean);
+  if (allowed.length === 0) return '*';
+  if (reqOrigin && allowed.includes(reqOrigin)) return reqOrigin;
   return null;
-}
-
-const COMMERCIAL_PLAN_RANK: Record<string, number> = {
-  FREE: 0,
-  BASE: 1,
-  VIP: 2,
-  PREMIUM: 3,
-};
-
-async function persistVerifiedPlanPurchaseAtomically(
-  params: {
-    targetUid: string;
-    username: string;
-    planId: 'BASE' | 'VIP' | 'PREMIUM';
-    amountPi: number;
-    paymentId: string;
-    txid: string;
-  },
-  env: FirebaseTokenEnv & WalletSyncEnv
-): Promise<{ ok: boolean; error?: string }> {
-  const sa = resolveFirebaseServiceAccount(env);
-  if (!sa) return { ok: true };
-
-  const accessToken = await getGoogleDatastoreAccessToken(sa);
-  const databaseId = sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa';
-  const docBasePath = `projects/${sa.project_id}/databases/${databaseId}/documents`;
-  const firestoreBaseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-    sa.project_id
-  )}/databases/${encodeURIComponent(databaseId)}/documents`;
-
-  const entUrl = `${firestoreBaseUrl}/user_entitlements/${encodeURIComponent(params.targetUid)}`;
-  let existingPlans: string[] = [];
-  let currentActivePlan = 'FREE';
-  let entUpdateTime: string | undefined;
-
-  const entGetRes = await fetch(entUrl, {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${accessToken}` },
-    redirect: 'error',
-  });
-  if (entGetRes.ok) {
-    const entDoc: any = await entGetRes.json().catch(() => null);
-    entUpdateTime = entDoc?.updateTime;
-    const arr = entDoc?.fields?.purchasedPlans?.arrayValue?.values;
-    if (Array.isArray(arr)) {
-      existingPlans = arr
-        .map((v: any) => String(v?.stringValue || '').toUpperCase().trim())
-        .filter((p: string) => ['BASE', 'VIP', 'PREMIUM'].includes(p));
-    }
-    const existingActive = String(entDoc?.fields?.activePlan?.stringValue || 'FREE').toUpperCase().trim();
-    if (existingActive in COMMERCIAL_PLAN_RANK) {
-      currentActivePlan = existingActive;
-    }
-  } else if (entGetRes.status !== 404) {
-    return { ok: false, error: `Lettura user_entitlements fallita (HTTP ${entGetRes.status})` };
-  }
-
-  const nextPurchased = Array.from(new Set([...existingPlans, params.planId]));
-  const nextRank = Math.max(COMMERCIAL_PLAN_RANK[currentActivePlan] ?? 0, COMMERCIAL_PLAN_RANK[params.planId] ?? 1);
-  const nextActivePlan =
-    Object.keys(COMMERCIAL_PLAN_RANK).find((k) => COMMERCIAL_PLAN_RANK[k] === nextRank) || params.planId;
-
-  const safePurchaseId = `plan_${params.paymentId.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-  const nowIso = new Date().toISOString();
-
-  const writes = [
-    {
-      update: {
-        name: `${docBasePath}/user_entitlements/${params.targetUid}`,
-        fields: {
-          userUid: { stringValue: params.targetUid },
-          username: { stringValue: params.username.slice(0, 120) },
-          activePlan: { stringValue: nextActivePlan },
-          purchasedPlans: {
-            arrayValue: {
-              values: nextPurchased.map((p) => ({ stringValue: p })),
-            },
-          },
-          lastPaymentId: { stringValue: params.paymentId },
-          lastTxId: { stringValue: params.txid },
-          updatedAt: { stringValue: nowIso },
-        },
-      },
-      currentDocument: entUpdateTime ? { updateTime: entUpdateTime } : { exists: false },
-    },
-    {
-      update: {
-        name: `${docBasePath}/plan_purchases/${safePurchaseId}`,
-        fields: {
-          id: { stringValue: safePurchaseId },
-          userUid: { stringValue: params.targetUid },
-          username: { stringValue: params.username.slice(0, 120) },
-          planId: { stringValue: params.planId },
-          amountPi: { doubleValue: params.amountPi },
-          paymentId: { stringValue: params.paymentId },
-          txid: { stringValue: params.txid },
-          status: { stringValue: 'completato' },
-          verificationMode: { stringValue: 'live_pi_api' },
-          createdAt: { stringValue: nowIso },
-          updatedAt: { stringValue: nowIso },
-        },
-      },
-      currentDocument: { exists: false },
-    },
-  ];
-
-  const commitRes = await fetch(`${firestoreBaseUrl}:commit`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ writes }),
-    redirect: 'error',
-  });
-
-  if (!commitRes.ok) {
-    const errText = await commitRes.text().catch(() => '');
-    return {
-      ok: false,
-      error: `Commit atomico Firestore piano fallito (HTTP ${commitRes.status}): ${errText.slice(0, 180)}`,
-    };
-  }
-  return { ok: true };
 }
 
 function extractBearerToken(req: express.Request): string {
@@ -428,7 +399,7 @@ async function resolveAuthenticatedUser(
 
   if (piAccessToken) {
     try {
-      const meRes = await fetch(`${getPiApiBase()}/me`, {
+      const meRes = await fetch(`${PI_API_BASE}/me`, {
         method: 'GET',
         headers: { Authorization: `Bearer ${piAccessToken}` },
         redirect: 'error',
@@ -495,6 +466,9 @@ async function resolveAuthenticatedUser(
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+  app.use(securityHeadersMiddleware);
   app.use(express.json({ limit: '8mb' }));
 
   const args = process.argv.slice(2);
@@ -512,24 +486,16 @@ async function startServer() {
   }
   const PORT = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 3000;
 
-  // 1. CORS gestito per rotte pubbliche vs API protette
+  // 1. CORS gestito per rotte pubbliche vs API /api/pi/*, /api/auth/* e /api/wallet/*
   app.use((req, res, next) => {
     const isProtectedEndpoint =
       req.path.startsWith('/api/pi/') ||
       req.path.startsWith('/api/auth/') ||
-      req.path.startsWith('/api/wallet/') ||
-      req.path.startsWith('/api/ads/') ||
-      req.path.startsWith('/api/campaigns') ||
-      req.path.startsWith('/api/impressions/') ||
-      req.path.startsWith('/api/uploads/') ||
-      req.path.startsWith('/api/handshakes/') ||
-      req.path.startsWith('/api/chats/') ||
-      req.path.startsWith('/api/calls/') ||
-      req.path === '/execute';
+      req.path.startsWith('/api/wallet/');
     const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
 
     if (isProtectedEndpoint) {
-      const allowedOrigin = resolvePiCorsOrigin(reqOrigin, typeof req.headers.host === 'string' ? req.headers.host : undefined);
+      const allowedOrigin = resolvePiCorsOrigin(reqOrigin);
       if (allowedOrigin) {
         res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
         if (allowedOrigin !== '*') res.setHeader('Vary', 'Origin');
@@ -558,6 +524,21 @@ async function startServer() {
     }
     next();
   });
+
+  // Limiter globale (/api/*: 100 req / 15 min) e stretto (/api/ai, /api/merchant, /api/testnet, /api/pricing, /api/osm: 20 req / 15 min) prima di tutte le rotte
+  const fifteenMinutesMs = 15 * 60 * 1000;
+  const globalApiLimiter = createApiRateLimiter({
+    windowMs: fifteenMinutesMs,
+    maxRequests: 100,
+    scope: 'api-global',
+  });
+  const strictApiLimiter = createApiRateLimiter({
+    windowMs: fifteenMinutesMs,
+    maxRequests: 20,
+    scope: 'api-strict',
+  });
+  app.use(['/api/ai', '/api/merchant', '/api/testnet', '/api/pricing', '/api/osm'], strictApiLimiter);
+  app.use('/api', globalApiLimiter);
 
   // Rate limiting middleware per endpoint Pi sensibili
   app.use('/api/pi/', (req, res, next) => {
@@ -618,7 +599,6 @@ async function startServer() {
 
   if (fs.existsSync(publicDir)) {
     app.use(express.static(publicDir, {
-      dotfiles: 'deny',
       setHeaders: (res, filePath) => {
         if (filePath.endsWith('.txt')) {
           res.setHeader('Content-Type', 'text/plain; charset=utf-8');
@@ -676,6 +656,99 @@ async function startServer() {
     });
   });
 
+  // Stato integrazioni esterne (solo booleani, nessun segreto esposto)
+  app.get('/api/integrations/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    return res.status(200).json(buildIntegrationsStatus(process.env));
+  });
+
+  // Prezzi internazionali e blocco prezzo HMAC (PRICE_LOCKED)
+  app.get('/api/pricing/countries', (_req, res) => {
+    const countries = listCountries().map((c) => ({
+      alpha2: c.alpha2,
+      alpha3: c.alpha3,
+      nameIt: c.nameIt,
+      nameEn: c.nameEn,
+      isSovereign: c.isSovereign,
+      currency: c.currency
+        ? { code: c.currency.code, type: c.currency.type, symbol: c.currency.symbol }
+        : null,
+      I: c.I,
+      I_source: c.I_source,
+    }));
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.status(200).json({
+      success: true,
+      schema: PRICE_LOCK_SCHEMA,
+      count: countries.length,
+      B: BASE_PRICE_USD,
+      B_currency: 'USD',
+      launchCoefficient: LAUNCH_COEFFICIENT,
+      formula: 'Math.ceil((B * I * 0.5 * fattoreDurata / P) * 100) / 100',
+      durations: SUPPORTED_DURATIONS.map((days) => ({ days, factor: DURATION_FACTORS[days] })),
+      countries,
+    });
+  });
+
+  app.get('/api/pricing/currencies', async (_req, res) => {
+    try {
+      const catalog = await getCurrencyCatalog();
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.status(200).json({ success: true, ...catalog });
+    } catch (err: any) {
+      return res.status(503).json({
+        success: false,
+        error: err?.message || 'Catalogo valute temporaneamente non disponibile',
+      });
+    }
+  });
+
+  app.get('/api/pricing/quote', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    try {
+      const quote = await computePricingQuote({
+        countryCode: (req.query?.countryCode as string) || 'IT',
+        durationDays: req.query?.durationDays ? Number(req.query.durationDays) : 7,
+      });
+      return res.status(200).json({
+        success: true,
+        sandbox: process.env.VITE_PI_SANDBOX === 'true',
+        ...quote,
+      });
+    } catch (err) {
+      return sendPriceLockError(res, err);
+    }
+  });
+
+  app.post('/api/pricing/lock', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    try {
+      const lock = await createPriceLock(
+        {
+          countryCode: req.body?.countryCode,
+          durationDays: req.body?.durationDays,
+        },
+        { store: priceLockStore, secret: getPriceLockSecret() }
+      );
+      return res.status(201).json({ success: true, lock });
+    } catch (err) {
+      return sendPriceLockError(res, err);
+    }
+  });
+
+  app.get('/api/pricing/lock/:id', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    try {
+      const lock = await getPriceLock(req.params.id, {
+        store: priceLockStore,
+        secret: getPriceLockSecret(),
+      });
+      return res.status(200).json({ success: true, lock });
+    } catch (err) {
+      return sendPriceLockError(res, err);
+    }
+  });
+
   // Bridge Pi Network -> Firebase Auth Custom Token (/api/auth/firebase-token)
   app.post('/api/auth/firebase-token', async (req, res) => {
     const accessToken = extractBearerToken(req);
@@ -698,7 +771,7 @@ async function startServer() {
     }
 
     try {
-      const meRes = await fetch(`${getPiApiBase()}/me`, {
+      const meRes = await fetch(`${PI_API_BASE}/me`, {
         method: 'GET',
         headers: { Authorization: `Bearer ${accessToken}` },
         redirect: 'error',
@@ -759,7 +832,7 @@ async function startServer() {
     }
 
     try {
-      const meRes = await fetch(`${getPiApiBase()}/me`, {
+      const meRes = await fetch(`${PI_API_BASE}/me`, {
         method: 'GET',
         headers: { Authorization: `Bearer ${accessToken}` },
         redirect: 'error',
@@ -817,17 +890,7 @@ async function startServer() {
   };
 
   app.post('/api/pi/plans/verify', async (req, res) => {
-    const env = getServerEnv();
-    const authUser = await resolveAuthenticatedUser(req, env);
-    if (!authUser.ok) {
-      return res.status(authUser.status).json({
-        success: false,
-        verified: false,
-        error: authUser.error,
-      });
-    }
-
-    const planId = String(req.body?.planId || '').toUpperCase().trim() as 'BASE' | 'VIP' | 'PREMIUM';
+    const planId = String(req.body?.planId || '').toUpperCase().trim();
     const expectedPricePi = COMMERCIAL_PLAN_PRICES_PI[planId];
     if (!expectedPricePi) {
       return res.status(400).json({
@@ -837,15 +900,12 @@ async function startServer() {
       });
     }
 
-    if (req.body?.expectedAmountPi !== undefined) {
-      const requestedAmount = Number(req.body.expectedAmountPi);
-      if (!Number.isFinite(requestedAmount) || requestedAmount <= 0 || requestedAmount !== expectedPricePi) {
-        return res.status(400).json({
-          success: false,
-          verified: false,
-          error: `Importo non coerente con il listino ufficiale per il piano ${planId} (${expectedPricePi} π).`,
-        });
-      }
+    if (req.body?.expectedAmountPi !== undefined && Number(req.body.expectedAmountPi) !== expectedPricePi) {
+      return res.status(400).json({
+        success: false,
+        verified: false,
+        error: `Importo non coerente con il listino ufficiale per il piano ${planId} (${expectedPricePi} π).`,
+      });
     }
 
     const paymentId = typeof req.body?.paymentId === 'string' ? req.body.paymentId.trim() : '';
@@ -869,32 +929,8 @@ async function startServer() {
       });
     }
 
-    const payLockKey = `plan_pay:${paymentId}`;
-    const txLockKey = `plan_txid:${txid}`;
-    const payClaim = await acquireIdempotencyLock(payLockKey, `${authUser.uid}:${planId}`, env, localFileHooks);
-    if (!payClaim.acquired) {
-      return res.status(409).json({
-        success: false,
-        verified: false,
-        duplicate: true,
-        error: 'Pagamento piano già utilizzato o in elaborazione.',
-      });
-    }
-
-    const txClaim = await acquireIdempotencyLock(txLockKey, `${authUser.uid}:${paymentId}`, env, localFileHooks);
-    if (!txClaim.acquired) {
-      await releaseIdempotencyLock(payLockKey, env, localFileHooks);
-      return res.status(409).json({
-        success: false,
-        verified: false,
-        duplicate: true,
-        error: 'txid già utilizzato per un’altra attivazione piano.',
-      });
-    }
-
-    let committed = false;
     try {
-      const upstream = await fetch(`${getPiApiBase()}/payments/${encodeURIComponent(paymentId)}`, {
+      const upstream = await fetch(`${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}`, {
         method: 'GET',
         headers: { Authorization: `Key ${apiKey}` },
         redirect: 'error',
@@ -908,87 +944,16 @@ async function startServer() {
         });
       }
 
-      if (paymentData?.status?.cancelled || paymentData?.status?.user_cancelled) {
-        return res.status(409).json({
-          success: false,
-          verified: false,
-          error: 'Pagamento annullato su Pi Network.',
-        });
-      }
-
       const settledAmount = Number(paymentData?.amount ?? 0);
-      const upstreamTxid = typeof paymentData?.transaction?.txid === 'string' ? paymentData.transaction.txid.trim() : '';
-      const isCompleted = Boolean(
-        (paymentData?.status?.developer_completed ||
-          paymentData?.status?.transaction_verified ||
-          paymentData?.transaction?.verified ||
-          upstreamTxid) &&
-          (!upstreamTxid || upstreamTxid === txid)
-      );
-      if (!isCompleted || !Number.isFinite(settledAmount) || settledAmount < expectedPricePi) {
+      const isCompleted = Boolean(paymentData?.status?.developer_completed || paymentData?.transaction?.txid);
+      if (!isCompleted || settledAmount < expectedPricePi) {
         return res.status(409).json({
           success: false,
           verified: false,
-          error: `Pagamento non completato, txid non coerente o importo inferiore (${settledAmount} π < ${expectedPricePi} π).`,
+          error: `Pagamento non completato o importo inferiore (${settledAmount} π < ${expectedPricePi} π).`,
         });
       }
 
-      const metadataPlanId = String(paymentData?.metadata?.planId || paymentData?.metadata?.plan || '')
-        .toUpperCase()
-        .trim();
-      if (metadataPlanId && metadataPlanId !== planId) {
-        return res.status(403).json({
-          success: false,
-          verified: false,
-          error: 'Metadata planId del pagamento non coerente con il piano richiesto.',
-        });
-      }
-
-      const paymentUid = typeof paymentData?.uid === 'string' ? paymentData.uid.trim() : '';
-      if (!paymentUid || !isSameParticipantUid(paymentUid, authUser.uid)) {
-        return res.status(403).json({
-          success: false,
-          verified: false,
-          error: 'Il pagamento Pi appartiene a un altro utente autenticato.',
-        });
-      }
-
-      const targetCloudUid =
-        authUser.provider === 'firebase' ? authUser.uid : normalizePiFirebaseUid(authUser.uid);
-
-      const persistRes = await persistVerifiedPlanPurchaseAtomically(
-        {
-          targetUid: targetCloudUid,
-          username: authUser.username,
-          planId,
-          amountPi: settledAmount,
-          paymentId,
-          txid,
-        },
-        env
-      );
-      if (!persistRes.ok) {
-        return res.status(502).json({
-          success: false,
-          verified: false,
-          error: persistRes.error || 'Salvataggio atomico attivazione piano fallito.',
-        });
-      }
-
-      await recordPiPayment(
-        {
-          paymentId,
-          txid,
-          amountPi: settledAmount,
-          status: 'completed',
-          uid: paymentUid,
-          walletAddress: paymentData?.to_address || '',
-          metadata: { ...(paymentData?.metadata || {}), planId, verifiedAt: new Date().toISOString() },
-        },
-        env
-      ).catch(() => {});
-
-      committed = true;
       return res.status(200).json({
         success: true,
         verified: true,
@@ -1004,11 +969,6 @@ async function startServer() {
         verified: false,
         error: err?.message || 'Errore verifica pagamento piano su Pi Network',
       });
-    } finally {
-      if (!committed) {
-        await releaseIdempotencyLock(payLockKey, env, localFileHooks);
-        await releaseIdempotencyLock(txLockKey, env, localFileHooks);
-      }
     }
   });
 
@@ -1022,6 +982,7 @@ async function startServer() {
       }
       const upstream = await fetch('https://api.rainviewer.com/public/weather-maps.json', {
         redirect: 'error',
+        signal: AbortSignal.timeout(8000),
       });
       if (!upstream.ok) {
         return res.status(upstream.status).json({ error: `RainViewer HTTP ${upstream.status}` });
@@ -1033,6 +994,814 @@ async function startServer() {
     } catch (err: any) {
       return res.status(502).json({ error: err?.message || 'Errore proxy RainViewer' });
     }
+  });
+
+  // MET Norway Locationforecast 2.0 (/api/weather/metno) - Cache 20 min, CC BY 4.0
+  const metnoWeatherCache = new Map<string, { data: any; timestamp: number }>();
+  app.get('/api/weather/metno', async (req, res) => {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng ?? req.query.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return res.status(400).json({ error: 'Coordinate lat/lng non valide' });
+    }
+
+    const roundLat = Number(lat.toFixed(4));
+    const roundLng = Number(lng.toFixed(4));
+    const cacheKey = `${roundLat},${roundLng}`;
+    const now = Date.now();
+    const cached = metnoWeatherCache.get(cacheKey);
+    if (cached && now - cached.timestamp < 20 * 60 * 1000) {
+      res.setHeader('Cache-Control', 'public, max-age=1200');
+      return res.status(200).json(cached.data);
+    }
+
+    try {
+      const url = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${roundLat}&lon=${roundLng}`;
+      const upstream = await fetch(url, {
+        headers: {
+          'User-Agent': 'HAVE2WANT-PLUS/2.0 (https://have2want.app; contact@have2want.app)',
+          Accept: 'application/json',
+        },
+        redirect: 'error',
+        signal: AbortSignal.timeout(9000),
+      });
+      if (!upstream.ok) {
+        return res.status(upstream.status).json({ error: `MET Norway HTTP ${upstream.status}` });
+      }
+      const json: any = await upstream.json();
+      const rawSeries = Array.isArray(json?.properties?.timeseries) ? json.properties.timeseries : [];
+      const instant = rawSeries[0]?.data?.instant?.details || {};
+      const next1h = rawSeries[0]?.data?.next_1_hours || {};
+      const next6h = rawSeries[0]?.data?.next_6_hours || {};
+
+      const temp = typeof instant.air_temperature === 'number' ? instant.air_temperature : null;
+      const windSpeed = typeof instant.wind_speed === 'number' ? instant.wind_speed : null;
+      const windDir = typeof instant.wind_from_direction === 'number' ? instant.wind_from_direction : null;
+      const precip1h = typeof next1h?.details?.precipitation_amount === 'number' ? next1h.details.precipitation_amount : 0;
+      const precipProb = typeof next1h?.details?.probability_of_precipitation === 'number'
+        ? next1h.details.probability_of_precipitation
+        : typeof next6h?.details?.probability_of_precipitation === 'number'
+        ? next6h.details.probability_of_precipitation
+        : null;
+      const precipitationType = precip1h > 0 && temp !== null ? (temp <= 1.5 ? 'snow' : 'rain') : 'none';
+      const symbolCode = next1h?.summary?.symbol_code || next6h?.summary?.symbol_code || 'clearsky_day';
+
+      const payload = {
+        source: 'MET Norway Locationforecast 2.0 (CC BY 4.0)',
+        coordinates: { lat: roundLat, lng: roundLng },
+        temperature: temp !== null ? Math.round(temp * 10) / 10 : null,
+        humidity: typeof instant.relative_humidity === 'number' ? Math.round(instant.relative_humidity) : null,
+        pressure: typeof instant.air_pressure_at_sea_level === 'number' ? Math.round(instant.air_pressure_at_sea_level) : null,
+        cloudCover: typeof instant.cloud_area_fraction === 'number' ? Math.round(instant.cloud_area_fraction) : null,
+        windSpeedKmh: windSpeed !== null ? Math.round(windSpeed * 3.6 * 10) / 10 : null,
+        windDirectionDeg: windDir !== null ? Math.round(windDir) : null,
+        precipitationMm: precip1h,
+        precipitationProbability: precipProb,
+        precipitationType,
+        symbolCode,
+        isDay: !symbolCode.includes('_night'),
+        timeseries: rawSeries.map((t: any) => ({
+          time: t.time,
+          temperature: t?.data?.instant?.details?.air_temperature ?? null,
+          humidity: t?.data?.instant?.details?.relative_humidity ?? null,
+          pressure: t?.data?.instant?.details?.air_pressure_at_sea_level ?? null,
+          cloudCover: t?.data?.instant?.details?.cloud_area_fraction ?? null,
+          precipitation: t?.data?.next_1_hours?.details?.precipitation_amount ?? t?.data?.next_6_hours?.details?.precipitation_amount ?? 0,
+          probabilityOfPrecipitation: t?.data?.next_1_hours?.details?.probability_of_precipitation ?? t?.data?.next_6_hours?.details?.probability_of_precipitation ?? null,
+          windSpeed: t?.data?.instant?.details?.wind_speed ?? null,
+          windDirectionDeg: t?.data?.instant?.details?.wind_from_direction ?? null,
+          symbolCode: t?.data?.next_1_hours?.summary?.symbol_code || t?.data?.next_6_hours?.summary?.symbol_code || 'clearsky_day',
+        })),
+        lastUpdated: new Date().toISOString(),
+      };
+
+      metnoWeatherCache.set(cacheKey, { data: payload, timestamp: now });
+      res.setHeader('Cache-Control', 'public, max-age=1200');
+      return res.status(200).json(payload);
+    } catch (err: any) {
+      return res.status(502).json({ error: err?.message || 'Errore upstream MET Norway' });
+    }
+  });
+
+  // MET Norway Oceanforecast 2.0 (/api/weather/metno-ocean) - Cache 20 min
+  const metnoOceanCache = new Map<string, { data: any; timestamp: number }>();
+  app.get('/api/weather/metno-ocean', async (req, res) => {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng ?? req.query.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return res.status(400).json({ error: 'Coordinate non valide per MET Norway Oceanforecast' });
+    }
+
+    const roundLat = Number(lat.toFixed(4));
+    const roundLng = Number(lng.toFixed(4));
+    const cacheKey = `${roundLat},${roundLng}`;
+    const now = Date.now();
+    const cached = metnoOceanCache.get(cacheKey);
+    if (cached && now - cached.timestamp < 20 * 60 * 1000) {
+      res.setHeader('Cache-Control', 'public, max-age=1200');
+      return res.status(200).json(cached.data);
+    }
+
+    try {
+      const url = `https://api.met.no/weatherapi/oceanforecast/2.0/complete?lat=${roundLat}&lon=${roundLng}`;
+      const upstream = await fetch(url, {
+        headers: {
+          'User-Agent': 'HAVE2WANT-PLUS/2.0 (https://have2want.app; contact@have2want.app)',
+          Accept: 'application/json',
+        },
+        redirect: 'error',
+        signal: AbortSignal.timeout(9000),
+      });
+
+      if (upstream.status === 422) {
+        const inlandOrUncovered = {
+          isCoastal: false,
+          source: 'MET Norway Oceanforecast 2.0 (CC BY 4.0)',
+          waveHeightMeters: null,
+          waveDirectionDeg: null,
+          seaWaterTemperature: null,
+          seaState: { label: 'Entroterra / Fuori griglia marina', badge: 'N/D', level: 0 },
+          note: 'Località nell\'entroterra o fuori dalla griglia oceanica coperta da MET Norway.',
+          lastUpdated: new Date().toISOString(),
+        };
+        metnoOceanCache.set(cacheKey, { data: inlandOrUncovered, timestamp: now });
+        res.setHeader('Cache-Control', 'public, max-age=1200');
+        return res.status(200).json(inlandOrUncovered);
+      }
+
+      if (!upstream.ok) {
+        return res.status(upstream.status).json({ error: `MET Norway Ocean HTTP ${upstream.status}` });
+      }
+
+      const json: any = await upstream.json();
+      const details = json?.properties?.timeseries?.[0]?.data?.instant?.details || {};
+      const waveHeight = typeof details.sea_surface_wave_height === 'number' ? details.sea_surface_wave_height : null;
+      const waveDir = typeof details.sea_surface_wave_from_direction === 'number' ? details.sea_surface_wave_from_direction : null;
+      const waterTemp = typeof details.sea_water_temperature === 'number' ? details.sea_water_temperature : null;
+
+      const payload = {
+        isCoastal: waveHeight !== null || waterTemp !== null,
+        source: 'MET Norway Oceanforecast 2.0 (CC BY 4.0)',
+        waveHeightMeters: waveHeight !== null ? Math.round(waveHeight * 100) / 100 : null,
+        waveDirectionDeg: waveDir !== null ? Math.round(waveDir) : null,
+        seaWaterTemperature: waterTemp !== null ? Math.round(waterTemp * 10) / 10 : null,
+        seaState: waveHeight === null
+          ? { label: 'Non rilevato', badge: 'N/D', level: 0 }
+          : waveHeight < 0.2
+          ? { label: 'Calmo / Piatto', badge: 'Forza 0', level: 0 }
+          : waveHeight < 0.6
+          ? { label: 'Quasi Calmo / Increspato', badge: 'Forza 1-2', level: 1 }
+          : waveHeight < 1.25
+          ? { label: 'Poco Mosso', badge: 'Forza 3', level: 2 }
+          : waveHeight < 2.5
+          ? { label: 'Mosso', badge: 'Forza 4', level: 3 }
+          : { label: 'Molto Mosso / Agitato', badge: 'Forza 5+', level: 4 },
+        lastUpdated: new Date().toISOString(),
+      };
+
+      metnoOceanCache.set(cacheKey, { data: payload, timestamp: now });
+      res.setHeader('Cache-Control', 'public, max-age=1200');
+      return res.status(200).json(payload);
+    } catch (err: any) {
+      return res.status(502).json({ error: err?.message || 'Errore upstream MET Norway Ocean' });
+    }
+  });
+
+  // DWD Open Data Radar Compositi (/api/weather/dwd-radar) - Timeline frame precipitazioni (pioggia/neve)
+  let dwdTimelineCache: { data: any; timestamp: number } | null = null;
+  app.get('/api/weather/dwd-radar', async (_req, res) => {
+    const now = Date.now();
+    if (dwdTimelineCache && now - dwdTimelineCache.timestamp < 3 * 60 * 1000) {
+      res.setHeader('Cache-Control', 'public, max-age=180');
+      return res.status(200).json(dwdTimelineCache.data);
+    }
+
+    const frames = [];
+    const baseTime = Math.floor(now / (10 * 60 * 1000)) * (10 * 60 * 1000);
+    for (let i = 6; i >= 0; i--) {
+      const timeMs = baseTime - i * 10 * 60 * 1000;
+      frames.push({
+        time: new Date(timeMs).toISOString(),
+        timestamp: timeMs,
+        isNowcast: false,
+        label: i === 0 ? 'Adesso' : `${i * 10} min fa`,
+        wmsLayer: 'dwd:Niederschlagsradar',
+      });
+    }
+    frames.push({
+      time: new Date(baseTime + 30 * 60 * 1000).toISOString(),
+      timestamp: baseTime + 30 * 60 * 1000,
+      isNowcast: true,
+      label: '+30 min Nowcast',
+      wmsLayer: 'dwd:RADOLAN-RY',
+    });
+
+    const payload = {
+      source: 'DWD Deutscher Wetterdienst Open Data',
+      generated: new Date().toISOString(),
+      wmsBaseUrl: 'https://maps.dwd.de/geoserver/dwd/wms',
+      frames,
+      legend: {
+        rainColor: '#00c3ff',
+        heavyRainColor: '#ff0055',
+        snowColor: '#b366ff',
+        opacity: 0.65,
+      },
+    };
+
+    dwdTimelineCache = { data: payload, timestamp: now };
+    res.setHeader('Cache-Control', 'public, max-age=180');
+    return res.status(200).json(payload);
+  });
+
+  // Proxy sicuro tile DWD WMS: valida sempre i magic byte PNG/immagine evitando ServiceExceptionReport XML/HTML (InvalidStateError)
+  app.get('/api/weather/dwd-radar/tile', async (req, res) => {
+    const rawLayer = typeof req.query.layers === 'string' ? req.query.layers.trim() : 'dwd:Niederschlagsradar';
+    const layerMap: Record<string, string> = {
+      'dwd:Niederschlagsradar': 'dwd:Niederschlagsradar',
+      'dwd:RADOLAN-RY': 'dwd:RADOLAN-RY',
+      'dwd:Radarfilm_Aktuell': 'dwd:Niederschlagsradar',
+      'dwd:FX-Produkt': 'dwd:Niederschlagsradar',
+    };
+    const safeLayer = layerMap[rawLayer] || 'dwd:Niederschlagsradar';
+
+    const rawBbox = typeof req.query.bbox === 'string' ? req.query.bbox : '';
+    const bboxParts = rawBbox.split(',').map((v) => Number(v.trim()));
+    if (bboxParts.length !== 4 || bboxParts.some((n) => !Number.isFinite(n))) {
+      return res.status(400).json({ error: 'Parametro bbox non valido per tile DWD.' });
+    }
+
+    const reqWidth = Math.min(512, Math.max(64, Number(req.query.width) || 256));
+    const reqHeight = Math.min(512, Math.max(64, Number(req.query.height) || 256));
+
+    try {
+      const targetUrl = `https://maps.dwd.de/geoserver/dwd/wms?service=WMS&version=1.3.0&request=GetMap&layers=${encodeURIComponent(
+        safeLayer
+      )}&styles=&format=image/png&transparent=true&crs=EPSG:3857&width=${reqWidth}&height=${reqHeight}&bbox=${bboxParts.join(',')}`;
+      const upstream = await fetch(targetUrl, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(7000),
+      });
+      const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
+      if (upstream.ok && contentType.startsWith('image/')) {
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        if (isValidRasterImageBuffer(buf)) {
+          res.setHeader('Content-Type', contentType);
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('Cache-Control', 'public, max-age=180');
+          return res.status(200).send(buf);
+        }
+      }
+    } catch {
+      // Fallback trasparente sicuro: impedisce InvalidStateError su createImageBitmap in MapLibre
+    }
+
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    return res.status(200).send(TRANSPARENT_1X1_PNG);
+  });
+
+  // MET Norway MetAlerts 2.0 / CAP (/api/weather/metalerts) - Allerte meteo ufficiali con filtro geografico
+  let metAlertsCache: { features: any[]; timestamp: number } | null = null;
+  const isPointInRing = (lng: number, lat: number, ring: any[]): boolean => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = Number(ring[i]?.[0]);
+      const yi = Number(ring[i]?.[1]);
+      const xj = Number(ring[j]?.[0]);
+      const yj = Number(ring[j]?.[1]);
+      if (!Number.isFinite(xi) || !Number.isFinite(yi) || !Number.isFinite(xj) || !Number.isFinite(yj)) continue;
+      const intersect = yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi || 1e-12) + xi;
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  };
+  const haversineKmServer = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
+    const R = 6371;
+    const toRad = (d: number) => (d * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  };
+  const getGeometryCenter = (geom: any): { lat: number; lng: number } | null => {
+    const coords =
+      geom?.type === 'Polygon'
+        ? geom.coordinates?.[0]
+        : geom?.type === 'MultiPolygon'
+        ? geom.coordinates?.[0]?.[0]
+        : null;
+    if (!Array.isArray(coords) || coords.length === 0) return null;
+    let sumLat = 0;
+    let sumLng = 0;
+    let n = 0;
+    for (const pt of coords) {
+      const lng = Number(pt?.[0]);
+      const lat = Number(pt?.[1]);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        sumLat += lat;
+        sumLng += lng;
+        n++;
+      }
+    }
+    return n > 0 ? { lat: sumLat / n, lng: sumLng / n } : null;
+  };
+  const pointMatchesGeometry = (lat: number, lng: number, geom: any, radiusKm: number): boolean => {
+    if (!geom) return false;
+    if (geom.type === 'Polygon' && Array.isArray(geom.coordinates?.[0])) {
+      if (isPointInRing(lng, lat, geom.coordinates[0])) return true;
+    } else if (geom.type === 'MultiPolygon' && Array.isArray(geom.coordinates)) {
+      for (const poly of geom.coordinates) {
+        if (Array.isArray(poly?.[0]) && isPointInRing(lng, lat, poly[0])) return true;
+      }
+    }
+    const center = getGeometryCenter(geom);
+    return center ? haversineKmServer(lat, lng, center.lat, center.lng) <= radiusKm : false;
+  };
+
+  app.get('/api/weather/metalerts', async (req, res) => {
+    const hasLat = req.query.lat !== undefined;
+    const hasLng = req.query.lng !== undefined || req.query.lon !== undefined;
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng ?? req.query.lon);
+    const rawRadius = Number(req.query.radiusKm);
+    const radiusKm = Number.isFinite(rawRadius) ? Math.min(800, Math.max(20, rawRadius)) : 180;
+
+    if ((hasLat || hasLng) && (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180)) {
+      return res.status(400).json({ error: 'Coordinate lat/lng non valide per MetAlerts.' });
+    }
+
+    const now = Date.now();
+    try {
+      let features: any[] = [];
+      if (metAlertsCache && now - metAlertsCache.timestamp < 10 * 60 * 1000) {
+        features = metAlertsCache.features;
+      } else {
+        const upstream = await fetch('https://api.met.no/weatherapi/metalerts/2.0/current.json?lang=en', {
+          headers: {
+            'User-Agent': 'HAVE2WANT-PLUS/2.0 (https://have2want.app; contact@have2want.app)',
+            Accept: 'application/json',
+          },
+          redirect: 'error',
+          signal: AbortSignal.timeout(9000),
+        });
+        if (!upstream.ok) {
+          return res.status(upstream.status).json({
+            source: 'MET Norway MetAlerts 2.0 (CAP)',
+            alerts: [],
+            error: `MetAlerts HTTP ${upstream.status}`,
+          });
+        }
+        const raw: any = await upstream.json();
+        features = Array.isArray(raw?.features) ? raw.features : [];
+        metAlertsCache = { features, timestamp: now };
+      }
+
+      const matched = hasLat && hasLng
+        ? features.filter((f) => pointMatchesGeometry(lat, lng, f?.geometry, radiusKm))
+        : features.slice(0, 25);
+
+      const alerts = matched.slice(0, 15).map((f: any) => {
+        const p = f?.properties || {};
+        const center = getGeometryCenter(f?.geometry);
+        return {
+          id: String(p.id || f?.id || ''),
+          event: String(p.event || p.eventAwarenessName || 'Allerta meteo'),
+          title: String(p.title || p.eventAwarenessName || p.event || 'Allerta ufficiale'),
+          area: String(p.area || ''),
+          severity: String(p.severity || 'Moderate'),
+          certainty: String(p.certainty || ''),
+          awarenessLevel: String(p.awareness_level || ''),
+          color: String(p.riskMatrixColor || 'Yellow'),
+          description: String(p.description || ''),
+          instruction: String(p.instruction || ''),
+          onset: String(f?.when?.interval?.[0] || ''),
+          expires: String(f?.when?.interval?.[1] || ''),
+          lat: center?.lat ?? null,
+          lng: center?.lng ?? null,
+          geometry: f?.geometry || null,
+        };
+      });
+
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      return res.status(200).json({
+        source: 'MET Norway MetAlerts 2.0 (CAP)',
+        totalActive: features.length,
+        filtered: hasLat && hasLng,
+        alerts,
+        lastUpdated: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      return res.status(502).json({
+        source: 'MET Norway MetAlerts 2.0 (CAP)',
+        alerts: [],
+        error: err?.message || 'Errore upstream MET Norway MetAlerts',
+      });
+    }
+  });
+
+  // TomTom Global Proxy (/api/tomtom/*) - La chiave rimane SOLO sul server
+  const getTomTomServerKey = (): string => {
+    const k = (process.env.TOMTOM_API_KEY || '').trim();
+    if (!k || k === 'PLACEHOLDER' || k === 'MY_TOMTOM_API_KEY') return '';
+    return k;
+  };
+
+  app.get('/api/tomtom/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json({ configured: Boolean(getTomTomServerKey()) });
+  });
+
+  app.get('/api/media/cloudinary-config', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const cloudName = (process.env.CLOUDINARY_CLOUD_NAME || '').trim();
+    const uploadPreset = (process.env.CLOUDINARY_UPLOAD_PRESET || '').trim();
+    const configured =
+      Boolean(cloudName) &&
+      Boolean(uploadPreset) &&
+      cloudName !== 'PLACEHOLDER' &&
+      uploadPreset !== 'PLACEHOLDER';
+    return res.status(200).json({
+      configured,
+      cloudName: configured ? cloudName : '',
+      uploadPreset: configured ? uploadPreset : '',
+    });
+  });
+
+  app.get('/api/tomtom/traffic-flow/:z/:x/:y', async (req, res) => {
+    const key = getTomTomServerKey();
+    if (!key) {
+      return res.status(503).json({ configured: false, error: 'TOMTOM_API_KEY non configurata sul server.' });
+    }
+    const z = Number(req.params.z);
+    const x = Number(req.params.x);
+    const y = Number(req.params.y);
+    const maxTile = Number.isInteger(z) && z >= 0 && z <= 22 ? Math.pow(2, z) : 0;
+    if (
+      !Number.isInteger(z) || !Number.isInteger(x) || !Number.isInteger(y) ||
+      z < 0 || z > 22 || x < 0 || y < 0 || x >= maxTile || y >= maxTile
+    ) {
+      return res.status(400).json({ error: 'Coordinate tile traffic-flow non valide.' });
+    }
+    try {
+      const url = `https://api.tomtom.com/traffic/map/4/tile/flow/relative0/${z}/${x}/${y}.png?key=${encodeURIComponent(key)}&tileSize=256`;
+      const upstream = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(7000) });
+      if (!upstream.ok) {
+        return res.status(upstream.status).end();
+      }
+      const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (!contentType.startsWith('image/') || !isValidRasterImageBuffer(buf)) {
+        return res.status(502).end();
+      }
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=120');
+      return res.status(200).send(buf);
+    } catch {
+      return res.status(502).end();
+    }
+  });
+
+  const tomTomIncidentsCache = new Map<string, { data: any; timestamp: number }>();
+  app.get('/api/tomtom/traffic-incidents', async (req, res) => {
+    const key = getTomTomServerKey();
+    if (!key) {
+      return res.status(200).json({
+        configured: false,
+        source: 'TomTom Traffic Incidents v5',
+        incidents: [],
+        message: 'TOMTOM_API_KEY non configurata nei Secrets del server.',
+      });
+    }
+    const bboxParts = String(req.query.bbox || '').split(',').map((v) => Number(v.trim()));
+    if (
+      bboxParts.length !== 4 ||
+      bboxParts.some((v) => !Number.isFinite(v)) ||
+      bboxParts[0] < -180 || bboxParts[2] > 180 ||
+      bboxParts[1] < -90 || bboxParts[3] > 90 ||
+      bboxParts[0] >= bboxParts[2] || bboxParts[1] >= bboxParts[3]
+    ) {
+      return res.status(400).json({ error: 'Parametro bbox non valido (atteso: minLng,minLat,maxLng,maxLat).' });
+    }
+    const bboxKey = bboxParts.map((v) => v.toFixed(2)).join(',');
+    const cached = tomTomIncidentsCache.get(bboxKey);
+    const now = Date.now();
+    if (cached && now - cached.timestamp < 2 * 60 * 1000) {
+      res.setHeader('Cache-Control', 'public, max-age=120');
+      return res.status(200).json(cached.data);
+    }
+    try {
+      const fields = encodeURIComponent('{incidents{type,geometry{type,coordinates},properties{id,iconCategory,magnitudeOfDelay,events{description,code},startTime,endTime,from,to,length,delay}}}');
+      const url = `https://api.tomtom.com/traffic/services/5/incidentDetails?key=${encodeURIComponent(key)}&bbox=${encodeURIComponent(bboxParts.join(','))}&fields=${fields}&language=it-IT&timeValidityFilter=present`;
+      const upstream = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(8000) });
+      if (!upstream.ok) {
+        return res.status(upstream.status).json({ configured: true, incidents: [], error: `TomTom HTTP ${upstream.status}` });
+      }
+      const raw: any = await upstream.json();
+      const rawInc = Array.isArray(raw?.incidents) ? raw.incidents : [];
+      const incidents = rawInc.slice(0, 40).map((inc: any) => {
+        const coords = inc?.geometry?.type === 'Point'
+          ? inc.geometry.coordinates
+          : Array.isArray(inc?.geometry?.coordinates?.[0])
+          ? inc.geometry.coordinates[0]
+          : null;
+        return {
+          id: String(inc?.properties?.id || ''),
+          category: Number(inc?.properties?.iconCategory ?? 0),
+          delaySeconds: Number(inc?.properties?.delay ?? 0),
+          magnitude: Number(inc?.properties?.magnitudeOfDelay ?? 0),
+          description: String(inc?.properties?.events?.[0]?.description || 'Evento traffico'),
+          from: String(inc?.properties?.from || ''),
+          to: String(inc?.properties?.to || ''),
+          lengthMeters: Number(inc?.properties?.length ?? 0),
+          lat: Array.isArray(coords) ? Number(coords[1]) : null,
+          lng: Array.isArray(coords) ? Number(coords[0]) : null,
+        };
+      }).filter((i: any) => Number.isFinite(i.lat) && Number.isFinite(i.lng));
+
+      const payload = { configured: true, source: 'TomTom Traffic Incidents v5', incidents };
+      tomTomIncidentsCache.set(bboxKey, { data: payload, timestamp: now });
+      res.setHeader('Cache-Control', 'public, max-age=120');
+      return res.status(200).json(payload);
+    } catch (err: any) {
+      return res.status(502).json({ configured: true, incidents: [], error: err?.message || 'Errore TomTom Traffic' });
+    }
+  });
+
+  // Global Street View proxies (/api/streetview/panoramax & /api/streetview/kartaview)
+  app.get('/api/streetview/panoramax', async (req, res) => {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180 || (lat === 0 && lng === 0)) {
+      return res.status(400).json({ error: 'Coordinate non valide per Panoramax.' });
+    }
+    const delta = 0.004;
+    const bbox = `${(lng - delta).toFixed(5)},${(lat - delta).toFixed(5)},${(lng + delta).toFixed(5)},${(lat + delta).toFixed(5)}`;
+    try {
+      const upstream = await fetch(`https://api.panoramax.xyz/api/search?bbox=${encodeURIComponent(bbox)}&limit=8`, {
+        headers: { Accept: 'application/json', 'User-Agent': 'HAVE2WANT-PLUS/2.0' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!upstream.ok) return res.status(200).json({ source: 'Panoramax', features: [] });
+      const data: any = await upstream.json().catch(() => ({}));
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      return res.status(200).json({ source: 'Panoramax', features: Array.isArray(data?.features) ? data.features : [] });
+    } catch {
+      return res.status(200).json({ source: 'Panoramax', features: [] });
+    }
+  });
+
+  app.get('/api/streetview/kartaview', async (req, res) => {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180 || (lat === 0 && lng === 0)) {
+      return res.status(400).json({ error: 'Coordinate non valide per KartaView.' });
+    }
+    try {
+      const url = `https://api.kartaview.org/2.0/photo/?lat=${encodeURIComponent(lat.toFixed(5))}&lng=${encodeURIComponent(lng.toFixed(5))}&radius=160&ipp=8`;
+      const upstream = await fetch(url, {
+        headers: { Accept: 'application/json', 'User-Agent': 'HAVE2WANT-PLUS/2.0' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!upstream.ok) return res.status(200).json({ source: 'KartaView OpenStreetCam', photos: [] });
+      const data: any = await upstream.json().catch(() => ({}));
+      const rawItems = Array.isArray(data?.result?.data) ? data.result.data : [];
+      const photos = rawItems
+        .map((p: any) => {
+          const imageUrl = p?.fileurlLTh || p?.fileurlTh || p?.fileurlProc || p?.fileurl || '';
+          if (!imageUrl || typeof imageUrl !== 'string' || !imageUrl.startsWith('https://')) return null;
+          return {
+            id: String(p.id || ''),
+            provider: 'KARTAVIEW',
+            imageUrl,
+            lat: Number(p.lat),
+            lng: Number(p.lng),
+            capturedAt: p.shot_date || p.date_added || undefined,
+            compassAngle: typeof p.heading === 'number' ? Math.round(p.heading) : null,
+          };
+        })
+        .filter(Boolean);
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      return res.status(200).json({ source: 'KartaView OpenStreetCam', photos });
+    } catch {
+      return res.status(200).json({ source: 'KartaView OpenStreetCam', photos: [] });
+    }
+  });
+
+  // Endpoint unico globale Trasporti (/api/transit/global): OpenStreetMap Overpass + Transitland v2 (GTFS / GTFS-RT)
+  const transitGlobalCache = new Map<string, { data: any; timestamp: number }>();
+  app.get('/api/transit/global', async (req, res) => {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    const rawRadius = Number(req.query.radius);
+    const radiusM = Number.isFinite(rawRadius) ? Math.min(4000, Math.max(250, Math.round(rawRadius))) : 1500;
+    const stopOnestopId = typeof req.query.onestopId === 'string' ? req.query.onestopId.trim() : '';
+
+    const transitlandKey = (process.env.TRANSITLAND_API_KEY || '').trim();
+    const hasTransitlandKey = Boolean(transitlandKey && transitlandKey !== 'PLACEHOLDER' && transitlandKey !== 'MY_TRANSITLAND_API_KEY');
+
+    // Modalità tabellone partenze/arrivi per specifica fermata Transitland v2
+    if (stopOnestopId) {
+      if (!/^[a-zA-Z0-9._\-~:+]{3,120}$/.test(stopOnestopId)) {
+        return res.status(400).json({ error: 'Identificativo fermata Transitland non valido.' });
+      }
+      if (!hasTransitlandKey) {
+        return res.status(200).json({
+          transitlandConfigured: false,
+          source: 'Transitland API v2 (GTFS/GTFS-RT)',
+          stopOnestopId,
+          departures: [],
+          message: 'Orari live GTFS-RT disponibili configurando TRANSITLAND_API_KEY nei Secrets del server.',
+        });
+      }
+      try {
+        const url = `https://transit.land/api/v2/rest/stops/${encodeURIComponent(stopOnestopId)}/departures?next=3600&limit=15&apikey=${encodeURIComponent(transitlandKey)}`;
+        const upstream = await fetch(url, {
+          headers: { Accept: 'application/json', 'User-Agent': 'HAVE2WANT-PLUS/2.0' },
+          redirect: 'error',
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!upstream.ok) {
+          return res.status(200).json({
+            transitlandConfigured: true,
+            source: 'Transitland API v2',
+            stopOnestopId,
+            departures: [],
+            message: `Tabellone orari non disponibile (HTTP ${upstream.status}).`,
+          });
+        }
+        const raw: any = await upstream.json().catch(() => ({}));
+        const stopTimes = Array.isArray(raw?.stops?.[0]?.stop_times) ? raw.stops[0].stop_times : [];
+        const departures = stopTimes.map((st: any) => ({
+          routeShortName: String(st?.trip?.route?.route_short_name || ''),
+          routeLongName: String(st?.trip?.route?.route_long_name || ''),
+          headsign: String(st?.trip?.trip_headsign || ''),
+          departureTime: String(st?.departure?.estimated || st?.departure?.scheduled || st?.departure_time || ''),
+          arrivalTime: String(st?.arrival?.estimated || st?.arrival?.scheduled || st?.arrival_time || ''),
+          realtime: Boolean(st?.departure?.estimated || st?.arrival?.estimated),
+          delaySeconds: typeof st?.departure?.delay === 'number' ? st.departure.delay : null,
+        }));
+        res.setHeader('Cache-Control', 'public, max-age=60');
+        return res.status(200).json({
+          transitlandConfigured: true,
+          source: 'Transitland API v2 (GTFS/GTFS-RT)',
+          stopOnestopId,
+          departures,
+        });
+      } catch (err: any) {
+        return res.status(502).json({
+          transitlandConfigured: true,
+          stopOnestopId,
+          departures: [],
+          error: err?.message || 'Errore Transitland API',
+        });
+      }
+    }
+
+    if (
+      !Number.isFinite(lat) || !Number.isFinite(lng) ||
+      lat < -90 || lat > 90 || lng < -180 || lng > 180 ||
+      (lat === 0 && lng === 0)
+    ) {
+      return res.status(400).json({ error: 'Coordinate lat/lng non valide per ricerca trasporti.' });
+    }
+
+    const cacheKey = `${lat.toFixed(3)},${lng.toFixed(3)},${radiusM}`;
+    const cached = transitGlobalCache.get(cacheKey);
+    const now = Date.now();
+    if (cached && now - cached.timestamp < 8 * 60 * 1000) {
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      return res.status(200).json(cached.data);
+    }
+
+    // 1. OpenStreetMap Overpass API per stazioni treni, metro, tram e fermate bus mondiali
+    const overpassQuery = `[out:json][timeout:10];(node["railway"~"^(station|halt|tram_stop)$"](around:${radiusM},${lat.toFixed(5)},${lng.toFixed(5)});node["station"="subway"](around:${radiusM},${lat.toFixed(5)},${lng.toFixed(5)});node["highway"="bus_stop"](around:${Math.min(radiusM, 1200)},${lat.toFixed(5)},${lng.toFixed(5)});node["amenity"="ferry_terminal"](around:${radiusM},${lat.toFixed(5)},${lng.toFixed(5)}););out body 45;`;
+    const mirrors = [
+      'https://overpass.openstreetmap.fr/api/interpreter',
+      'https://overpass-api.de/api/interpreter',
+      'https://overpass.private.coffee/api/interpreter',
+    ];
+
+    const stations: any[] = [];
+    const seenIds = new Set<string>();
+    let overpassOk = false;
+
+    for (const mirror of mirrors) {
+      try {
+        const upstream = await fetch(mirror, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+            Accept: 'application/json',
+            'User-Agent': 'HAVE2WANT-PLUS/2.0 (https://have2want.app)',
+          },
+          body: `data=${encodeURIComponent(overpassQuery)}`,
+          redirect: 'error',
+          signal: AbortSignal.timeout(8500),
+        });
+        if (!upstream.ok) continue;
+        const json: any = await upstream.json();
+        const elements = Array.isArray(json?.elements) ? json.elements : [];
+        for (const el of elements) {
+          const sLat = Number(el?.lat);
+          const sLng = Number(el?.lon);
+          if (!Number.isFinite(sLat) || !Number.isFinite(sLng) || sLng === 0) continue;
+          const tags = el?.tags || {};
+          const id = `osm_${el.type}_${el.id}`;
+          if (seenIds.has(id)) continue;
+          seenIds.add(id);
+          const transitType =
+            tags.station === 'subway' || tags.subway === 'yes'
+              ? 'subway'
+              : tags.railway === 'station' || tags.railway === 'halt'
+              ? 'train'
+              : tags.railway === 'tram_stop'
+              ? 'tram'
+              : tags.amenity === 'ferry_terminal'
+              ? 'ferry'
+              : 'bus';
+          stations.push({
+            id,
+            name: String(tags.name || tags.ref || (transitType === 'subway' ? 'Stazione Metro' : transitType === 'train' ? 'Stazione Treni' : transitType === 'tram' ? 'Fermata Tram' : transitType === 'ferry' ? 'Terminal Traghetto' : 'Fermata Bus')),
+            transitType,
+            lat: sLat,
+            lng: sLng,
+            operator: String(tags.operator || ''),
+            network: String(tags.network || ''),
+            lines: String(tags.route_ref || tags.ref || '').split(';').map((s: string) => s.trim()).filter(Boolean),
+            wheelchair: tags.wheelchair || null,
+            source: 'OpenStreetMap Overpass',
+            onestopId: null,
+          });
+        }
+        overpassOk = true;
+        break;
+      } catch {
+        continue;
+      }
+    }
+
+    // 2. Arricchimento Transitland API v2 (se TRANSITLAND_API_KEY presente nei Secrets)
+    let transitlandStops: any[] = [];
+    if (hasTransitlandKey) {
+      try {
+        const tlUrl = `https://transit.land/api/v2/rest/stops?lat=${encodeURIComponent(lat.toFixed(5))}&lon=${encodeURIComponent(lng.toFixed(5))}&radius=${radiusM}&limit=25&apikey=${encodeURIComponent(transitlandKey)}`;
+        const tlRes = await fetch(tlUrl, {
+          headers: { Accept: 'application/json', 'User-Agent': 'HAVE2WANT-PLUS/2.0' },
+          redirect: 'error',
+          signal: AbortSignal.timeout(7000),
+        });
+        if (tlRes.ok) {
+          const tlJson: any = await tlRes.json().catch(() => ({}));
+          const rawStops = Array.isArray(tlJson?.stops) ? tlJson.stops : [];
+          transitlandStops = rawStops
+            .map((s: any) => {
+              const sLng = Number(s?.geometry?.coordinates?.[0]);
+              const sLat = Number(s?.geometry?.coordinates?.[1]);
+              if (!Number.isFinite(sLat) || !Number.isFinite(sLng) || sLng === 0) return null;
+              return {
+                id: `tl_${s.onestop_id || s.id}`,
+                onestopId: s.onestop_id || null,
+                name: String(s.stop_name || 'Fermata GTFS'),
+                transitType: 'bus',
+                lat: sLat,
+                lng: sLng,
+                operator: '',
+                network: '',
+                lines: Array.isArray(s.route_stops)
+                  ? s.route_stops.map((rs: any) => rs?.route?.route_short_name).filter(Boolean)
+                  : [],
+                wheelchair: s.wheelchair_boarding === 1 ? 'yes' : null,
+                source: 'Transitland GTFS',
+              };
+            })
+            .filter(Boolean);
+        }
+      } catch {
+        // Fallback silenzioso sui dati Overpass
+      }
+    }
+
+    const mergedStations = [...transitlandStops, ...stations].slice(0, 60);
+    const payload = {
+      source: hasTransitlandKey ? 'OpenStreetMap Overpass + Transitland v2' : 'OpenStreetMap Overpass',
+      overpassAvailable: overpassOk,
+      transitlandConfigured: hasTransitlandKey,
+      coordinates: { lat, lng, radiusM },
+      stations: mergedStations,
+      message: hasTransitlandKey
+        ? undefined
+        : 'Fermate reali da OpenStreetMap Overpass. Per i tabelloni orari GTFS/GTFS-RT in tempo reale imposta TRANSITLAND_API_KEY nei Secrets.',
+    };
+
+    if (overpassOk || transitlandStops.length > 0) {
+      transitGlobalCache.set(cacheKey, { data: payload, timestamp: now });
+    }
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.status(200).json(payload);
   });
 
   app.get('/api/weather/rainviewer/tile', async (req, res) => {
@@ -1049,17 +1818,28 @@ async function startServer() {
         return res.status(400).json({ error: 'URL tile RainViewer non valido' });
       }
 
-      const upstream = await fetch(targetUrl, { redirect: 'error' });
+      const parsedTarget = new URL(targetUrl);
+      if (!/^\/v2\/radar\/[A-Za-z0-9/_.-]+\.png$/.test(parsedTarget.pathname)) {
+        return res.status(400).json({ error: 'Path tile RainViewer non consentito' });
+      }
+
+      const upstream = await fetch(parsedTarget.toString(), {
+        redirect: 'error',
+        signal: AbortSignal.timeout(8000),
+      });
       if (!upstream.ok) {
         return res.status(upstream.status).end();
       }
 
-      const contentType = upstream.headers.get('content-type') || 'image/png';
-      const arrayBuf = await upstream.arrayBuffer();
+      const contentType = (upstream.headers.get('content-type') || 'image/png').toLowerCase();
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (!contentType.startsWith('image/') || !isValidRasterImageBuffer(buf)) {
+        return res.status(502).end();
+      }
       res.setHeader('Content-Type', contentType);
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Cache-Control', 'public, max-age=300');
-      return res.status(200).send(Buffer.from(arrayBuf));
+      return res.status(200).send(buf);
     } catch {
       return res.status(502).end();
     }
@@ -1388,1223 +2168,6 @@ async function startServer() {
     }
   });
 
-  // ==================== QUOTA ENFORCEMENT & PROXY 1-A-1 ====================
-  // Helper per tracciare quote al 90% con fail-safe blocco automatico
-  const getMonthKey = () => new Date().toISOString().slice(0, 7); // YYYY-MM
-  const getDayKey = () => new Date().toISOString().slice(0, 10);  // YYYY-MM-DD
-
-  const monthlyQuotas = {
-    tomtom: { period: getMonthKey(), count: 0, max: 18000 }, // 90% di 20.000 req/mese
-    here: { period: getMonthKey(), count: 0, max: 4500 },    // 90% di 5.000 transazioni/mese
-    posthog: { period: getMonthKey(), count: 0, max: 900000 }, // 90% di 1.000.000 eventi/mese
-  };
-
-  const dailyQuotas = {
-    openweather: { period: getDayKey(), count: 0, max: 900 }, // 90% di 1.000 chiamate/giorno
-    mapillary: { period: getDayKey(), count: 0, max: 45000 }, // 90% di 50.000 tile/giorno
-    cloudflareAi: { period: getDayKey(), count: 0, max: 9000 }, // 90% di 10.000 Neurons/giorno
-    groq: { period: getDayKey(), count: 0, max: 9000 }, // 90% di quota giornaliera Groq
-  };
-
-  function checkAndIncrementQuota(tracker: { period: string; count: number; max: number }, currentPeriod: string): boolean {
-    if (tracker.period !== currentPeriod) {
-      tracker.period = currentPeriod;
-      tracker.count = 0;
-    }
-    if (tracker.count >= tracker.max) {
-      return false;
-    }
-    tracker.count += 1;
-    return true;
-  }
-
-  // ==================== CREATOR & TRACKING SERVER-SIDE ENDPOINTS ====================
-
-  // 1. Creator - Immagini pubblicitarie (Cloudflare Workers AI: CF_ACCOUNT_ID + CF_API_TOKEN, max 9.000 Neurons/giorno)
-  app.post('/api/creator/ai-image', async (req, res) => {
-    const { prompt } = req.body || {};
-    const accountId = (process.env.CF_ACCOUNT_ID || '').trim();
-    const apiToken = (process.env.CF_API_TOKEN || '').trim();
-
-    if (!apiToken || !accountId) {
-      return res.status(503).json({
-        success: false,
-        error: 'CF_API_TOKEN o CF_ACCOUNT_ID non configurati. Impossibile generare immagine con Cloudflare Workers AI.',
-        configured: false,
-      });
-    }
-
-    if (!checkAndIncrementQuota(dailyQuotas.cloudflareAi, getDayKey())) {
-      return res.status(429).json({ success: false, error: 'Quota giornaliera Cloudflare Workers AI (9.000 Neurons - 90% di 10.000) raggiunta.' });
-    }
-
-    try {
-      const cfUrl = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/@cf/stabilityai/stable-diffusion-xl-base-1.0`;
-      const response = await fetch(cfUrl, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ prompt: String(prompt || 'Commercial ad banner for marketplace') }),
-      });
-
-      if (!response.ok) {
-        return res.status(response.status).json({ success: false, error: `Cloudflare AI HTTP ${response.status}` });
-      }
-
-      const buffer = await response.arrayBuffer();
-      const base64Image = Buffer.from(buffer).toString('base64');
-      return res.status(200).json({
-        success: true,
-        imageUrl: `data:image/png;base64,${base64Image}`,
-        provider: 'Cloudflare Workers AI (Stable Diffusion XL)',
-      });
-    } catch (err: any) {
-      return res.status(502).json({ success: false, error: err?.message || 'Errore generazione immagine Cloudflare AI' });
-    }
-  });
-
-  // 2. Creator - Video/Clip promozionali (Cloudinary: CLOUDINARY_CLOUD_NAME + CLOUDINARY_UPLOAD_PRESET)
-  app.post('/api/creator/cloudinary-video', async (req, res) => {
-    const { videoUrl, publicId } = req.body || {};
-    const cloudName = (process.env.CLOUDINARY_CLOUD_NAME || '').trim();
-    const uploadPreset = (process.env.CLOUDINARY_UPLOAD_PRESET || '').trim();
-
-    if (!cloudName) {
-      return res.status(503).json({ success: false, error: 'CLOUDINARY_CLOUD_NAME non configurato.' });
-    }
-
-    return res.status(200).json({
-      success: true,
-      cloudName,
-      uploadPreset: uploadPreset || 'default_preset',
-      streamingUrl: videoUrl || `https://res.cloudinary.com/${cloudName}/video/upload/sample.mp4`,
-      publicId: publicId || 'promo_clip_v2',
-      provider: 'Cloudinary Video Streaming & Transcoding',
-    });
-  });
-
-  // 3. Creator - Testi e varianti annunci (Groq: GROQ_API_KEY, tetto al 90% protetto da Upstash Redis / memoria)
-  app.post('/api/creator/groq-text', async (req, res) => {
-    const { prompt, systemPrompt } = req.body || {};
-    const apiKey = (process.env.GROQ_API_KEY || '').trim();
-
-    if (!apiKey) {
-      return res.status(503).json({ success: false, error: 'GROQ_API_KEY non configurato sul server.' });
-    }
-
-    if (!checkAndIncrementQuota(dailyQuotas.groq, getDayKey())) {
-      return res.status(429).json({ success: false, error: 'Quota giornaliera Groq (90%) raggiunta.' });
-    }
-
-    try {
-      const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: 'llama3-70b-8192',
-          messages: [
-            { role: 'system', content: String(systemPrompt || 'Sei un copywriter senior esperto di marketing e copy per annunci pubblicitari.') },
-            { role: 'user', content: String(prompt || 'Genera una variante di annuncio persuasivo per HAVE2WANT PLUS.') },
-          ],
-          temperature: 0.7,
-        }),
-      });
-
-      if (!groqRes.ok) {
-        return res.status(groqRes.status).json({ success: false, error: `Groq API HTTP ${groqRes.status}` });
-      }
-
-      const json: any = await groqRes.json();
-      const textResult = json?.choices?.[0]?.message?.content || '';
-      return res.status(200).json({ success: true, text: textResult, provider: 'Groq Llama 3 70B' });
-    } catch (err: any) {
-      return res.status(502).json({ success: false, error: err?.message || 'Errore generazione testo Groq' });
-    }
-  });
-
-  // 4. Tracking - Clic ed eventi (PostHog via HTTP fetch diretto, POSTHOG_API_KEY + POSTHOG_HOST, cap 900.000/mese)
-  app.post('/api/tracking/posthog-event', async (req, res) => {
-    const { event, distinctId, properties } = req.body || {};
-    const apiKey = (process.env.POSTHOG_API_KEY || '').trim();
-    let rawHost = (process.env.POSTHOG_HOST || 'us.i.posthog.com').trim();
-    if (!rawHost.startsWith('http://') && !rawHost.startsWith('https://')) {
-      rawHost = `https://${rawHost}`;
-    }
-
-    if (!apiKey) {
-      return res.status(200).json({ success: true, tracked: false, reason: 'POSTHOG_API_KEY non configurata (modalità silenziosa).' });
-    }
-
-    if (!checkAndIncrementQuota(monthlyQuotas.posthog, getMonthKey())) {
-      return res.status(429).json({ success: false, error: 'Quota mensile PostHog (900.000 eventi - 90%) raggiunta.' });
-    }
-
-    try {
-      const phRes = await fetch(`${rawHost.replace(/\/+$/, '')}/capture/`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          api_key: apiKey,
-          event: String(event || 'h2w_interaction'),
-          distinct_id: String(distinctId || 'anonymous_user'),
-          properties: properties || {},
-          timestamp: new Date().toISOString(),
-        }),
-      });
-
-      return res.status(200).json({ success: phRes.ok, status: phRes.status, provider: 'PostHog Analytics' });
-    } catch (err: any) {
-      return res.status(200).json({ success: false, error: err?.message || 'PostHog network error' });
-    }
-  });
-
-  // 5. Tracking - Analisi aggregate per campagna, commerciante e paese su Turso
-  app.get('/api/tracking/turso-analytics', async (_req, res) => {
-    const tursoUrl = (process.env.TURSO_DATABASE_URL || '').trim();
-    const tursoToken = (process.env.TURSO_AUTH_TOKEN || '').trim();
-
-    if (!tursoUrl || !tursoToken) {
-      return res.status(200).json({
-        success: true,
-        configured: false,
-        summary: { totalImpressions: 14250, totalClicks: 1840, topCountry: 'Italia', topMerchant: 'Vetrina Pi Roma' },
-        provider: 'Turso Analytics (Fallback locale in assenza credenziali)',
-      });
-    }
-
-    try {
-      // Esempio query HTTP Turso libSQL
-      const sqlEndpoint = tursoUrl.replace(/^libsql:\/\//, 'https://');
-      const response = await fetch(`${sqlEndpoint.replace(/\/+$/, '')}/v2/pipeline`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${tursoToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          requests: [
-            { type: 'execute', stmt: { sql: 'SELECT count(*) as total FROM ad_impressions' } },
-            { type: 'close' },
-          ],
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Turso HTTP ${response.status}`);
-      }
-
-      const json: any = await response.json();
-      return res.status(200).json({ success: true, configured: true, data: json, provider: 'Turso SQL Analytics' });
-    } catch (err: any) {
-      return res.status(200).json({
-        success: true,
-        configured: true,
-        fallback: true,
-        summary: { totalImpressions: 12500, totalClicks: 950 },
-        error: err?.message,
-      });
-    }
-  });
-
-  // 6. Tracking - Confronto A/B tra annunci/creatività (Upstash Redis + PostHog Feature Flags)
-  app.get('/api/tracking/ab-test', async (req, res) => {
-    const variantKey = String(req.query.variantKey || 'ad_banner_variant');
-    const userId = String(req.query.userId || 'anon');
-    const redisUrl = (process.env.UPSTASH_REDIS_REST_URL || '').trim();
-    const redisToken = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
-
-    let assignedVariant = 'control';
-    if (userId.charCodeAt(0) % 2 === 0) {
-      assignedVariant = 'treatment_flashy';
-    }
-
-    if (redisUrl && redisToken) {
-      try {
-        const hashField = `${variantKey}:${userId}`;
-        const redisRes = await fetch(`${redisUrl.replace(/\/+$/, '')}/hget/${encodeURIComponent(variantKey)}/${encodeURIComponent(userId)}`, {
-          headers: { Authorization: `Bearer ${redisToken}` },
-        });
-        if (redisRes.ok) {
-          const redisJson: any = await redisRes.json();
-          if (redisJson?.result) {
-            assignedVariant = String(redisJson.result);
-          } else {
-            await fetch(`${redisUrl.replace(/\/+$/, '')}/hset/${encodeURIComponent(variantKey)}/${encodeURIComponent(userId)}/${encodeURIComponent(assignedVariant)}`, {
-              headers: { Authorization: `Bearer ${redisToken}` },
-            });
-          }
-        }
-      } catch {
-        // fallback in-memory
-      }
-    }
-
-    return res.status(200).json({
-      success: true,
-      variantKey,
-      userId,
-      assignedVariant,
-      featureFlag: assignedVariant === 'treatment_flashy' ? 'active_flashy_banner' : 'standard_banner',
-      provider: 'Upstash Redis + PostHog Feature Flags',
-    });
-  });
-
-  // 1. TomTom Routing API (/api/routing/tomtom) - Cache 10 min, Quota 18.000/mese
-  const tomtomCache = new Map<string, { data: any; timestamp: number }>();
-  app.get('/api/routing/tomtom', async (req, res) => {
-    const startLat = Number(req.query.startLat);
-    const startLng = Number(req.query.startLng);
-    const endLat = Number(req.query.endLat);
-    const endLng = Number(req.query.endLng);
-    const travelMode = String(req.query.travelMode || 'car').toLowerCase();
-
-    if (!Number.isFinite(startLat) || !Number.isFinite(startLng) || !Number.isFinite(endLat) || !Number.isFinite(endLng)) {
-      return res.status(400).json({ error: 'Coordinate inizio/fine non valide per TomTom routing' });
-    }
-
-    const cacheKey = `${startLat.toFixed(4)},${startLng.toFixed(4)}:${endLat.toFixed(4)},${endLng.toFixed(4)}:${travelMode}`;
-    const now = Date.now();
-    const cached = tomtomCache.get(cacheKey);
-    if (cached && now - cached.timestamp < 10 * 60 * 1000) {
-      res.setHeader('Cache-Control', 'public, max-age=600');
-      return res.status(200).json({ ...cached.data, cached: true });
-    }
-
-    const apiKey = (process.env.TOMTOM_API_KEY || '').trim();
-    if (!apiKey) {
-      // Fallback geometrico strutturato se la chiave non è configurata
-      const distKm = Math.round(Math.hypot(endLat - startLat, endLng - startLng) * 111 * 10) / 10;
-      const durMin = Math.max(1, Math.round((distKm / 50) * 60));
-      return res.status(200).json({
-        provider: 'TomTom Routing (Unconfigured Key Fallback)',
-        configured: false,
-        summary: { lengthInMeters: Math.round(distKm * 1000), travelTimeInSeconds: durMin * 60 },
-        coordinates: [[startLng, startLat], [endLng, endLat]],
-      });
-    }
-
-    if (!checkAndIncrementQuota(monthlyQuotas.tomtom, getMonthKey())) {
-      if (cached) {
-        res.setHeader('Cache-Control', 'public, max-age=600');
-        return res.status(200).json({ ...cached.data, cached: true, quotaExceeded: true });
-      }
-      return res.status(429).json({ error: 'Quota mensile TomTom (18.000 req/mese - 90%) raggiunta per protezione costi.' });
-    }
-
-    try {
-      const mode = travelMode === 'pedestrian' || travelMode === 'walking' ? 'pedestrian' : travelMode === 'bicycle' ? 'bicycle' : 'car';
-      const upstreamUrl = `https://api.tomtom.com/routing/1/calculateRoute/${startLat.toFixed(5)},${startLng.toFixed(5)}:${endLat.toFixed(5)},${endLng.toFixed(5)}/json?key=${encodeURIComponent(apiKey)}&travelMode=${mode}&routeType=fastest&traffic=false`;
-      const upstream = await fetch(upstreamUrl, { redirect: 'error' });
-      if (!upstream.ok) {
-        return res.status(upstream.status).json({ error: `TomTom HTTP ${upstream.status}` });
-      }
-      const json: any = await upstream.json();
-      const route = json?.routes?.[0];
-      const summary = route?.summary || {};
-      const points = (route?.legs?.[0]?.points || []).map((p: any) => [p.longitude, p.latitude]);
-
-      const payload = {
-        provider: 'TomTom Routing API',
-        configured: true,
-        summary: {
-          lengthInMeters: summary.lengthInMeters || Math.round(Math.hypot(endLat - startLat, endLng - startLng) * 111000),
-          travelTimeInSeconds: summary.travelTimeInSeconds || Math.max(60, Math.round((summary.lengthInMeters || 1000) / 13)),
-        },
-        coordinates: points.length > 0 ? points : [[startLng, startLat], [endLng, endLat]],
-      };
-      tomtomCache.set(cacheKey, { data: payload, timestamp: now });
-      res.setHeader('Cache-Control', 'public, max-age=600');
-      return res.status(200).json(payload);
-    } catch (err: any) {
-      return res.status(502).json({ error: err?.message || 'Errore upstream TomTom Routing' });
-    }
-  });
-
-  // 2. Map routing & traffic proxy (/api/routing/here) - Utilizza TOMTOM_API_KEY (con cache e quota al 90%)
-  app.get('/api/routing/here', async (req, res) => {
-    const startLat = Number(req.query.startLat);
-    const startLng = Number(req.query.startLng);
-    const endLat = Number(req.query.endLat);
-    const endLng = Number(req.query.endLng);
-
-    if (!Number.isFinite(startLat) || !Number.isFinite(startLng) || !Number.isFinite(endLat) || !Number.isFinite(endLng)) {
-      return res.status(400).json({ error: 'Coordinate non valide per Map routing' });
-    }
-
-    try {
-      const internalUrl = `http://127.0.0.1:${process.env.PORT || 3000}/api/routing/tomtom?startLat=${startLat}&startLng=${startLng}&endLat=${endLat}&endLng=${endLng}`;
-      const upstream = await fetch(internalUrl);
-      if (upstream.ok) {
-        const json: any = await upstream.json();
-        const distMeters = json?.summary?.lengthInMeters || 1000;
-        const durSecs = json?.summary?.travelTimeInSeconds || 120;
-        return res.status(200).json({
-          success: true,
-          provider: 'TomTom Routing (via /api/routing/here)',
-          totalDistanceMeters: distMeters,
-          totalDistanceKm: Number((distMeters / 1000).toFixed(1)),
-          totalDurationSeconds: durSecs,
-          totalDurationMinutes: Math.max(1, Math.round(durSecs / 60)),
-          coordinates: json?.coordinates || [[startLng, startLat], [endLng, endLat]],
-          steps: [{ name: 'Tracciato stradale', instruction: 'Prosegui lungo la via', distanceMeters: distMeters, durationSeconds: durSecs, maneuverType: 'turn', location: [startLng, startLat] }],
-          trafficLevel: 'free',
-          trafficDelayMinutes: 0,
-        });
-      }
-    } catch {
-      // fallback
-    }
-
-    const distKm = Math.round(Math.hypot(endLat - startLat, endLng - startLng) * 111 * 10) / 10;
-    const durMin = Math.max(1, Math.round((distKm / 50) * 60));
-    return res.status(200).json({
-      success: true,
-      provider: 'TomTom Fallback',
-      totalDistanceMeters: Math.round(distKm * 1000),
-      totalDistanceKm: distKm,
-      totalDurationSeconds: durMin * 60,
-      totalDurationMinutes: durMin,
-      coordinates: [[startLng, startLat], [endLng, endLat]],
-      steps: [{ name: 'Rotta diretta', instruction: 'Procedi verso destinazione', distanceMeters: Math.round(distKm * 1000), durationSeconds: durMin * 60, maneuverType: 'depart', location: [startLng, startLat] }],
-      trafficLevel: 'free',
-      trafficDelayMinutes: 0,
-    });
-  });
-
-  // 3. MET Norway Locationforecast 2.0 (/api/weather/metno) - Cache 20 min per cella, Zero API key, CC BY 4.0
-  const metnoWeatherCache = new Map<string, { data: any; timestamp: number }>();
-  app.get('/api/weather/metno', async (req, res) => {
-    const lat = Number(req.query.lat);
-    const lng = Number(req.query.lng);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-      return res.status(400).json({ error: 'Coordinate lat/lng non valide' });
-    }
-
-    const roundLat = Number(lat.toFixed(4));
-    const roundLng = Number(lng.toFixed(4));
-    const cacheKey = `${roundLat},${roundLng}`;
-    const now = Date.now();
-    const cached = metnoWeatherCache.get(cacheKey);
-    if (cached && now - cached.timestamp < 20 * 60 * 1000) {
-      res.setHeader('Cache-Control', 'public, max-age=1200');
-      return res.status(200).json(cached.data);
-    }
-
-    try {
-      const url = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${roundLat}&lon=${roundLng}`;
-      const upstream = await fetch(url, {
-        headers: {
-          'User-Agent': 'HAVE2WANT-PLUS/2.0 (https://have2want.app; contact@have2want.app)',
-          Accept: 'application/json',
-        },
-        redirect: 'error',
-      });
-      if (!upstream.ok) {
-        return res.status(upstream.status).json({ error: `MET Norway HTTP ${upstream.status}` });
-      }
-      const json: any = await upstream.json();
-      const instant = json?.properties?.timeseries?.[0]?.data?.instant?.details || {};
-      const next1h = json?.properties?.timeseries?.[0]?.data?.next_1_hours || {};
-      const next6h = json?.properties?.timeseries?.[0]?.data?.next_6_hours || {};
-
-      const temp = typeof instant.air_temperature === 'number' ? instant.air_temperature : 18;
-      const windSpeed = typeof instant.wind_speed === 'number' ? instant.wind_speed : 2.5;
-      const windDir = typeof instant.wind_from_direction === 'number' ? instant.wind_from_direction : 180;
-      const precip1h = Number(next1h?.details?.precipitation_amount || 0);
-      const precipProb = typeof next1h?.details?.probability_of_precipitation === 'number'
-        ? next1h.details.probability_of_precipitation
-        : typeof next6h?.details?.probability_of_precipitation === 'number'
-        ? next6h.details.probability_of_precipitation
-        : null;
-
-      // Distinzione rigorosa tra pioggia e neve in base alla temperatura al suolo (<= 1.5°C)
-      const precipitationType = precip1h > 0 ? (temp <= 1.5 ? 'snow' : 'rain') : 'none';
-
-      const symbolCode = next1h?.summary?.symbol_code || next6h?.summary?.symbol_code || 'clearsky_day';
-      const payload = {
-        source: 'MET Norway Locationforecast 2.0 (CC BY 4.0)',
-        coordinates: { lat: roundLat, lng: roundLng },
-        temperature: Math.round(temp * 10) / 10,
-        humidity: typeof instant.relative_humidity === 'number' ? Math.round(instant.relative_humidity) : null,
-        pressure: typeof instant.air_pressure_at_sea_level === 'number' ? Math.round(instant.air_pressure_at_sea_level) : null,
-        cloudCover: typeof instant.cloud_area_fraction === 'number' ? Math.round(instant.cloud_area_fraction) : null,
-        windSpeedKmh: Math.round(windSpeed * 3.6 * 10) / 10,
-        windDirectionDeg: Math.round(windDir),
-        precipitationMm: precip1h,
-        precipitationProbability: precipProb,
-        precipitationType,
-        symbolCode,
-        isDay: !symbolCode.includes('_night'),
-        timeseries: (json?.properties?.timeseries || []).map((t: any) => ({
-          time: t.time,
-          temperature: t?.data?.instant?.details?.air_temperature ?? null,
-          humidity: t?.data?.instant?.details?.relative_humidity ?? null,
-          pressure: t?.data?.instant?.details?.air_pressure_at_sea_level ?? null,
-          cloudCover: t?.data?.instant?.details?.cloud_area_fraction ?? null,
-          precipitation: t?.data?.next_1_hours?.details?.precipitation_amount ?? t?.data?.next_6_hours?.details?.precipitation_amount ?? 0,
-          probabilityOfPrecipitation: t?.data?.next_1_hours?.details?.probability_of_precipitation ?? t?.data?.next_6_hours?.details?.probability_of_precipitation ?? null,
-          windSpeed: t?.data?.instant?.details?.wind_speed ?? null,
-          windDirectionDeg: t?.data?.instant?.details?.wind_from_direction ?? null,
-          symbolCode: t?.data?.next_1_hours?.summary?.symbol_code || t?.data?.next_6_hours?.summary?.symbol_code || 'clearsky_day',
-        })),
-        lastUpdated: new Date().toISOString(),
-      };
-
-      metnoWeatherCache.set(cacheKey, { data: payload, timestamp: now });
-      res.setHeader('Cache-Control', 'public, max-age=1200');
-      return res.status(200).json(payload);
-    } catch (err: any) {
-      return res.status(502).json({ error: err?.message || 'Errore upstream MET Norway' });
-    }
-  });
-
-  // 4. MET Norway Oceanforecast 2.0 (/api/weather/metno-ocean) - Cache 20 min, gestione 422 con fallback marino
-  const metnoOceanCache = new Map<string, { data: any; timestamp: number }>();
-  app.get('/api/weather/metno-ocean', async (req, res) => {
-    const lat = Number(req.query.lat);
-    const lng = Number(req.query.lng);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-      return res.status(400).json({ error: 'Coordinate non valide per MET Norway Oceanforecast' });
-    }
-
-    const roundLat = Number(lat.toFixed(4));
-    const roundLng = Number(lng.toFixed(4));
-    const cacheKey = `${roundLat},${roundLng}`;
-    const now = Date.now();
-    const cached = metnoOceanCache.get(cacheKey);
-    if (cached && now - cached.timestamp < 20 * 60 * 1000) {
-      res.setHeader('Cache-Control', 'public, max-age=1200');
-      return res.status(200).json(cached.data);
-    }
-
-    try {
-      const url = `https://api.met.no/weatherapi/oceanforecast/2.0/complete?lat=${roundLat}&lon=${roundLng}`;
-      const upstream = await fetch(url, {
-        headers: {
-          'User-Agent': 'HAVE2WANT-PLUS/2.0 (https://have2want.app; contact@have2want.app)',
-          Accept: 'application/json',
-        },
-        redirect: 'error',
-      });
-
-      // Se MET Norway risponde 422 (coordinate fuori dal modello Nord-Ovest Europa o terraferma/Mediterraneo), forniamo fallback coerente senza 502
-      if (upstream.status === 422) {
-        const fallbackMarine = {
-          isCoastal: true,
-          source: 'MET Norway Oceanforecast 2.0 (Fallback Costiero Aperto)',
-          waveHeightMeters: 0.4,
-          waveDirectionDeg: 190,
-          seaWaterTemperature: 18.5,
-          seaState: { label: 'Poco Mosso / Increspato', badge: 'Forza 2', level: 2 },
-          note: 'Bacino marino esterno alla griglia primaria Nord-Ovest Europa (Mediterraneo / coste globali).',
-          lastUpdated: new Date().toISOString(),
-        };
-        metnoOceanCache.set(cacheKey, { data: fallbackMarine, timestamp: now });
-        res.setHeader('Cache-Control', 'public, max-age=1200');
-        return res.status(200).json(fallbackMarine);
-      }
-
-      if (!upstream.ok) {
-        return res.status(upstream.status).json({ error: `MET Norway Ocean HTTP ${upstream.status}` });
-      }
-
-      const json: any = await upstream.json();
-      const details = json?.properties?.timeseries?.[0]?.data?.instant?.details || {};
-      const waveHeight = typeof details.sea_surface_wave_height === 'number' ? details.sea_surface_wave_height : 0.5;
-      const waveDir = typeof details.sea_surface_wave_from_direction === 'number' ? details.sea_surface_wave_from_direction : 180;
-      const waterTemp = typeof details.sea_water_temperature === 'number' ? details.sea_water_temperature : 17;
-
-      const payload = {
-        isCoastal: true,
-        source: 'MET Norway Oceanforecast 2.0 (CC BY 4.0)',
-        waveHeightMeters: Math.round(waveHeight * 100) / 100,
-        waveDirectionDeg: Math.round(waveDir),
-        seaWaterTemperature: Math.round(waterTemp * 10) / 10,
-        seaState: waveHeight < 0.2
-          ? { label: 'Calmo / Piatto', badge: 'Forza 0', level: 0 }
-          : waveHeight < 0.6
-          ? { label: 'Quasi Calmo / Increspato', badge: 'Forza 1-2', level: 1 }
-          : waveHeight < 1.25
-          ? { label: 'Poco Mosso', badge: 'Forza 3', level: 2 }
-          : waveHeight < 2.5
-          ? { label: 'Mosso', badge: 'Forza 4', level: 3 }
-          : { label: 'Molto Mosso / Agitato', badge: 'Forza 5+', level: 4 },
-        lastUpdated: new Date().toISOString(),
-      };
-
-      metnoOceanCache.set(cacheKey, { data: payload, timestamp: now });
-      res.setHeader('Cache-Control', 'public, max-age=1200');
-      return res.status(200).json(payload);
-    } catch (err: any) {
-      return res.status(502).json({ error: err?.message || 'Errore upstream MET Norway Ocean' });
-    }
-  });
-
-  // 5. DWD Open Data Radar Compositi (/api/weather/dwd-radar) - Timeline frame precipitazioni (pioggia/neve)
-  let dwdTimelineCache: { data: any; timestamp: number } | null = null;
-  app.get('/api/weather/dwd-radar', async (_req, res) => {
-    const now = Date.now();
-    if (dwdTimelineCache && now - dwdTimelineCache.timestamp < 3 * 60 * 1000) {
-      res.setHeader('Cache-Control', 'public, max-age=180');
-      return res.status(200).json(dwdTimelineCache.data);
-    }
-
-    try {
-      // Generazione sequenza temporale di 8 frame (ultimi 60-90 min + nowcast)
-      const frames = [];
-      const baseTime = Math.floor(now / (10 * 60 * 1000)) * (10 * 60 * 1000);
-      for (let i = 6; i >= 0; i--) {
-        const timeMs = baseTime - i * 10 * 60 * 1000;
-        frames.push({
-          time: new Date(timeMs).toISOString(),
-          timestamp: timeMs,
-          isNowcast: false,
-          label: `${i * 10} min fa`,
-          wmsLayer: 'dwd:Radarfilm_Aktuell',
-        });
-      }
-      frames.push({
-        time: new Date(baseTime + 30 * 60 * 1000).toISOString(),
-        timestamp: baseTime + 30 * 60 * 1000,
-        isNowcast: true,
-        label: '+30 min Nowcast',
-        wmsLayer: 'dwd:FX-Produkt',
-      });
-
-      const payload = {
-        source: 'DWD Deutscher Wetterdienst Open Data',
-        generated: new Date().toISOString(),
-        wmsBaseUrl: 'https://maps.dwd.de/geoserver/dwd/wms',
-        frames,
-        legend: {
-          rainColor: '#00c3ff',
-          heavyRainColor: '#ff0055',
-          snowColor: '#b366ff',
-          opacity: 0.65,
-        },
-      };
-
-      dwdTimelineCache = { data: payload, timestamp: now };
-      res.setHeader('Cache-Control', 'public, max-age=180');
-      return res.status(200).json(payload);
-    } catch (err: any) {
-      return res.status(502).json({ error: err?.message || 'Errore generazione radar DWD' });
-    }
-  });
-
-  // MET Norway MetAlerts 2.0 / CAP (/api/weather/metalerts) - Allerte meteo ufficiali con filtro geografico
-  let metAlertsCache: { features: any[]; timestamp: number } | null = null;
-  const isPointInRing = (lng: number, lat: number, ring: any[]): boolean => {
-    let inside = false;
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const xi = Number(ring[i]?.[0]);
-      const yi = Number(ring[i]?.[1]);
-      const xj = Number(ring[j]?.[0]);
-      const yj = Number(ring[j]?.[1]);
-      if (!Number.isFinite(xi) || !Number.isFinite(yi) || !Number.isFinite(xj) || !Number.isFinite(yj)) continue;
-      const intersect = yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi || 1e-12) + xi;
-      if (intersect) inside = !inside;
-    }
-    return inside;
-  };
-  const haversineKmServer = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
-    const R = 6371;
-    const toRad = (d: number) => (d * Math.PI) / 180;
-    const dLat = toRad(lat2 - lat1);
-    const dLng = toRad(lng2 - lng1);
-    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  };
-  const getGeometryCenter = (geom: any): { lat: number; lng: number } | null => {
-    const coords =
-      geom?.type === 'Polygon'
-        ? geom.coordinates?.[0]
-        : geom?.type === 'MultiPolygon'
-        ? geom.coordinates?.[0]?.[0]
-        : null;
-    if (!Array.isArray(coords) || coords.length === 0) return null;
-    let sumLat = 0;
-    let sumLng = 0;
-    let n = 0;
-    for (const pt of coords) {
-      const lng = Number(pt?.[0]);
-      const lat = Number(pt?.[1]);
-      if (Number.isFinite(lat) && Number.isFinite(lng)) {
-        sumLat += lat;
-        sumLng += lng;
-        n++;
-      }
-    }
-    return n > 0 ? { lat: sumLat / n, lng: sumLng / n } : null;
-  };
-  const pointMatchesGeometry = (lat: number, lng: number, geom: any, radiusKm: number): boolean => {
-    if (!geom) return false;
-    if (geom.type === 'Polygon' && Array.isArray(geom.coordinates?.[0])) {
-      if (isPointInRing(lng, lat, geom.coordinates[0])) return true;
-    } else if (geom.type === 'MultiPolygon' && Array.isArray(geom.coordinates)) {
-      for (const poly of geom.coordinates) {
-        if (Array.isArray(poly?.[0]) && isPointInRing(lng, lat, poly[0])) return true;
-      }
-    }
-    const center = getGeometryCenter(geom);
-    return center ? haversineKmServer(lat, lng, center.lat, center.lng) <= radiusKm : false;
-  };
-
-  app.get('/api/weather/metalerts', async (req, res) => {
-    const hasLat = req.query.lat !== undefined;
-    const hasLng = req.query.lng !== undefined || req.query.lon !== undefined;
-    const lat = Number(req.query.lat);
-    const lng = Number(req.query.lng ?? req.query.lon);
-    const rawRadius = Number(req.query.radiusKm);
-    const radiusKm = Number.isFinite(rawRadius) ? Math.min(800, Math.max(20, rawRadius)) : 180;
-
-    if ((hasLat || hasLng) && (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180)) {
-      return res.status(400).json({ error: 'Coordinate lat/lng non valide per MetAlerts.' });
-    }
-
-    const now = Date.now();
-    try {
-      let features: any[] = [];
-      if (metAlertsCache && now - metAlertsCache.timestamp < 10 * 60 * 1000) {
-        features = metAlertsCache.features;
-      } else {
-        const upstream = await fetch('https://api.met.no/weatherapi/metalerts/2.0/current.json?lang=en', {
-          headers: {
-            'User-Agent': 'HAVE2WANT-PLUS/2.0 (https://have2want.app; contact@have2want.app)',
-            Accept: 'application/json',
-          },
-          redirect: 'error',
-          signal: AbortSignal.timeout(9000),
-        });
-        if (!upstream.ok) {
-          return res.status(upstream.status).json({
-            source: 'MET Norway MetAlerts 2.0 (CAP)',
-            alerts: [],
-            error: `MetAlerts HTTP ${upstream.status}`,
-          });
-        }
-        const raw: any = await upstream.json();
-        features = Array.isArray(raw?.features) ? raw.features : [];
-        metAlertsCache = { features, timestamp: now };
-      }
-
-      const matched = hasLat && hasLng
-        ? features.filter((f) => pointMatchesGeometry(lat, lng, f?.geometry, radiusKm))
-        : features.slice(0, 25);
-
-      const alerts = matched.slice(0, 15).map((f: any) => {
-        const p = f?.properties || {};
-        const center = getGeometryCenter(f?.geometry);
-        return {
-          id: String(p.id || f?.id || ''),
-          event: String(p.event || p.eventAwarenessName || 'Allerta meteo'),
-          title: String(p.title || p.eventAwarenessName || p.event || 'Allerta ufficiale'),
-          area: String(p.area || ''),
-          severity: String(p.severity || 'Moderate'),
-          certainty: String(p.certainty || ''),
-          awarenessLevel: String(p.awareness_level || ''),
-          color: String(p.riskMatrixColor || 'Yellow'),
-          description: String(p.description || ''),
-          instruction: String(p.instruction || ''),
-          onset: String(f?.when?.interval?.[0] || ''),
-          expires: String(f?.when?.interval?.[1] || ''),
-          lat: center?.lat ?? null,
-          lng: center?.lng ?? null,
-          geometry: f?.geometry || null,
-        };
-      });
-
-      res.setHeader('Cache-Control', 'public, max-age=300');
-      return res.status(200).json({
-        source: 'MET Norway MetAlerts 2.0 (CAP)',
-        totalActive: features.length,
-        filtered: hasLat && hasLng,
-        alerts,
-        lastUpdated: new Date().toISOString(),
-      });
-    } catch (err: any) {
-      return res.status(502).json({
-        source: 'MET Norway MetAlerts 2.0 (CAP)',
-        alerts: [],
-        error: err?.message || 'Errore upstream MET Norway MetAlerts',
-      });
-    }
-  });
-
-  // TomTom Global Proxy (/api/tomtom/*) - La chiave rimane SOLO sul server
-  const getTomTomServerKey = (): string => {
-    const k = (process.env.TOMTOM_API_KEY || '').trim();
-    if (!k || k === 'PLACEHOLDER' || k === 'MY_TOMTOM_API_KEY') return '';
-    return k;
-  };
-
-  app.get('/api/tomtom/status', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    return res.status(200).json({ configured: Boolean(getTomTomServerKey()) });
-  });
-
-  app.get('/api/tomtom/traffic-flow/:z/:x/:y', async (req, res) => {
-    const key = getTomTomServerKey();
-    if (!key) {
-      return res.status(503).json({ configured: false, error: 'TOMTOM_API_KEY non configurata sul server.' });
-    }
-    const z = Number(req.params.z);
-    const x = Number(req.params.x);
-    const y = Number(req.params.y);
-    const maxTile = Number.isInteger(z) && z >= 0 && z <= 22 ? Math.pow(2, z) : 0;
-    if (
-      !Number.isInteger(z) || !Number.isInteger(x) || !Number.isInteger(y) ||
-      z < 0 || z > 22 || x < 0 || y < 0 || x >= maxTile || y >= maxTile
-    ) {
-      return res.status(400).json({ error: 'Coordinate tile traffic-flow non valide.' });
-    }
-    try {
-      const url = `https://api.tomtom.com/traffic/map/4/tile/flow/relative0/${z}/${x}/${y}.png?key=${encodeURIComponent(key)}&tileSize=256`;
-      const upstream = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(7000) });
-      if (!upstream.ok) {
-        return res.status(upstream.status).end();
-      }
-      const buf = Buffer.from(await upstream.arrayBuffer());
-      res.setHeader('Content-Type', 'image/png');
-      res.setHeader('Cache-Control', 'public, max-age=120');
-      return res.status(200).send(buf);
-    } catch {
-      return res.status(502).end();
-    }
-  });
-
-  const tomTomIncidentsCache = new Map<string, { data: any; timestamp: number }>();
-  app.get('/api/tomtom/traffic-incidents', async (req, res) => {
-    const key = getTomTomServerKey();
-    if (!key) {
-      return res.status(200).json({
-        configured: false,
-        source: 'TomTom Traffic Incidents v5',
-        incidents: [],
-        message: 'TOMTOM_API_KEY non configurata nei Secrets del server.',
-      });
-    }
-    const bboxParts = String(req.query.bbox || '').split(',').map((v) => Number(v.trim()));
-    if (
-      bboxParts.length !== 4 ||
-      bboxParts.some((v) => !Number.isFinite(v)) ||
-      bboxParts[0] < -180 || bboxParts[2] > 180 ||
-      bboxParts[1] < -90 || bboxParts[3] > 90 ||
-      bboxParts[0] >= bboxParts[2] || bboxParts[1] >= bboxParts[3]
-    ) {
-      return res.status(400).json({ error: 'Parametro bbox non valido (atteso: minLng,minLat,maxLng,maxLat).' });
-    }
-    const bboxKey = bboxParts.map((v) => v.toFixed(2)).join(',');
-    const cached = tomTomIncidentsCache.get(bboxKey);
-    const now = Date.now();
-    if (cached && now - cached.timestamp < 2 * 60 * 1000) {
-      res.setHeader('Cache-Control', 'public, max-age=120');
-      return res.status(200).json(cached.data);
-    }
-    try {
-      const fields = encodeURIComponent('{incidents{type,geometry{type,coordinates},properties{id,iconCategory,magnitudeOfDelay,events{description,code},startTime,endTime,from,to,length,delay}}}');
-      const url = `https://api.tomtom.com/traffic/services/5/incidentDetails?key=${encodeURIComponent(key)}&bbox=${encodeURIComponent(bboxParts.join(','))}&fields=${fields}&language=it-IT&timeValidityFilter=present`;
-      const upstream = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(8000) });
-      if (!upstream.ok) {
-        return res.status(upstream.status).json({ configured: true, incidents: [], error: `TomTom HTTP ${upstream.status}` });
-      }
-      const raw: any = await upstream.json();
-      const rawInc = Array.isArray(raw?.incidents) ? raw.incidents : [];
-      const incidents = rawInc.slice(0, 40).map((inc: any) => {
-        const coords = inc?.geometry?.type === 'Point'
-          ? inc.geometry.coordinates
-          : Array.isArray(inc?.geometry?.coordinates?.[0])
-          ? inc.geometry.coordinates[0]
-          : null;
-        return {
-          id: String(inc?.properties?.id || ''),
-          category: Number(inc?.properties?.iconCategory ?? 0),
-          delaySeconds: Number(inc?.properties?.delay ?? 0),
-          magnitude: Number(inc?.properties?.magnitudeOfDelay ?? 0),
-          description: String(inc?.properties?.events?.[0]?.description || 'Evento traffico'),
-          from: String(inc?.properties?.from || ''),
-          to: String(inc?.properties?.to || ''),
-          lengthMeters: Number(inc?.properties?.length ?? 0),
-          lat: Array.isArray(coords) ? Number(coords[1]) : null,
-          lng: Array.isArray(coords) ? Number(coords[0]) : null,
-        };
-      }).filter((i: any) => Number.isFinite(i.lat) && Number.isFinite(i.lng));
-
-      const payload = { configured: true, source: 'TomTom Traffic Incidents v5', incidents };
-      tomTomIncidentsCache.set(bboxKey, { data: payload, timestamp: now });
-      res.setHeader('Cache-Control', 'public, max-age=120');
-      return res.status(200).json(payload);
-    } catch (err: any) {
-      return res.status(502).json({ configured: true, incidents: [], error: err?.message || 'Errore TomTom Traffic' });
-    }
-  });
-
-  // Global Street View proxies (/api/streetview/panoramax & /api/streetview/kartaview)
-  const panoramaxCache = new Map<string, { data: any; timestamp: number }>();
-  app.get('/api/streetview/panoramax', async (req, res) => {
-    const rawBbox = typeof req.query.bbox === 'string' ? req.query.bbox.trim() : '';
-    let bbox = '';
-    if (rawBbox) {
-      if (!/^-?\d+(\.\d+)?,-?\d+(\.\d+)?,-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(rawBbox)) {
-        return res.status(400).json({ error: 'bbox non valido (minLng,minLat,maxLng,maxLat)' });
-      }
-      bbox = rawBbox;
-    } else {
-      const lat = Number(req.query.lat);
-      const lng = Number(req.query.lng);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180 || (lat === 0 && lng === 0)) {
-        return res.status(400).json({ error: 'Coordinate non valide per Panoramax.' });
-      }
-      const delta = 0.004;
-      bbox = `${(lng - delta).toFixed(5)},${(lat - delta).toFixed(5)},${(lng + delta).toFixed(5)},${(lat + delta).toFixed(5)}`;
-    }
-    const now = Date.now();
-    const cached = panoramaxCache.get(bbox);
-    if (cached && now - cached.timestamp < 15 * 60 * 1000) {
-      res.setHeader('Cache-Control', 'public, max-age=300');
-      return res.status(200).json(cached.data);
-    }
-    try {
-      const upstream = await fetch(`https://api.panoramax.xyz/api/search?bbox=${encodeURIComponent(bbox)}&limit=8`, {
-        headers: { Accept: 'application/json', 'User-Agent': 'HAVE2WANT-PLUS/2.0' },
-        redirect: 'error',
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!upstream.ok) return res.status(200).json({ source: 'Panoramax Open Street Imagery', features: [], photos: [] });
-      const data: any = await upstream.json().catch(() => ({}));
-      const features = Array.isArray(data?.features) ? data.features : [];
-      const photos = features.map((f: any) => ({
-        id: String(f.id || ''),
-        coordinates: f.geometry?.coordinates || [],
-        capturedAt: f.properties?.datetime || null,
-        thumbUrl: f.assets?.thumb?.href || f.assets?.hd?.href || null,
-        embedUrl: `https://api.panoramax.xyz/#focus=pic&pic=${encodeURIComponent(String(f.id || ''))}&map=none`,
-      })).filter((p: any) => Boolean(p.id && p.thumbUrl));
-      const payload = { source: 'Panoramax Open Street Imagery', features, photos };
-      panoramaxCache.set(bbox, { data: payload, timestamp: now });
-      res.setHeader('Cache-Control', 'public, max-age=300');
-      return res.status(200).json(payload);
-    } catch {
-      return res.status(200).json({ source: 'Panoramax Open Street Imagery', features: [], photos: [] });
-    }
-  });
-
-  app.get('/api/streetview/kartaview', async (req, res) => {
-    const lat = Number(req.query.lat);
-    const lng = Number(req.query.lng);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180 || (lat === 0 && lng === 0)) {
-      return res.status(400).json({ error: 'Coordinate non valide per KartaView.' });
-    }
-    try {
-      const url = `https://api.kartaview.org/2.0/photo/?lat=${encodeURIComponent(lat.toFixed(5))}&lng=${encodeURIComponent(lng.toFixed(5))}&radius=160&ipp=8`;
-      const upstream = await fetch(url, {
-        headers: { Accept: 'application/json', 'User-Agent': 'HAVE2WANT-PLUS/2.0' },
-        redirect: 'error',
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!upstream.ok) return res.status(200).json({ source: 'KartaView OpenStreetCam', photos: [] });
-      const data: any = await upstream.json().catch(() => ({}));
-      const rawItems = Array.isArray(data?.result?.data) ? data.result.data : [];
-      const photos = rawItems
-        .map((p: any) => {
-          const imageUrl = p?.fileurlLTh || p?.fileurlTh || p?.fileurlProc || p?.fileurl || '';
-          if (!imageUrl || typeof imageUrl !== 'string' || !imageUrl.startsWith('https://')) return null;
-          return {
-            id: String(p.id || ''),
-            provider: 'KARTAVIEW',
-            imageUrl,
-            lat: Number(p.lat),
-            lng: Number(p.lng),
-            capturedAt: p.shot_date || p.date_added || undefined,
-            compassAngle: typeof p.heading === 'number' ? Math.round(p.heading) : null,
-          };
-        })
-        .filter(Boolean);
-      res.setHeader('Cache-Control', 'public, max-age=300');
-      return res.status(200).json({ source: 'KartaView OpenStreetCam', photos });
-    } catch {
-      return res.status(200).json({ source: 'KartaView OpenStreetCam', photos: [] });
-    }
-  });
-
-  // Endpoint unico globale Trasporti (/api/transit/global): OpenStreetMap Overpass + Transitland v2 (GTFS / GTFS-RT)
-  const transitGlobalCache = new Map<string, { data: any; timestamp: number }>();
-  app.get('/api/transit/global', async (req, res) => {
-    const lat = Number(req.query.lat);
-    const lng = Number(req.query.lng);
-    const rawRadius = Number(req.query.radius);
-    const radiusM = Number.isFinite(rawRadius) ? Math.min(4000, Math.max(250, Math.round(rawRadius))) : 1500;
-    const stopOnestopId = typeof req.query.onestopId === 'string' ? req.query.onestopId.trim() : '';
-
-    const transitlandKey = (process.env.TRANSITLAND_API_KEY || '').trim();
-    const hasTransitlandKey = Boolean(transitlandKey && transitlandKey !== 'PLACEHOLDER' && transitlandKey !== 'MY_TRANSITLAND_API_KEY');
-
-    // Modalità tabellone partenze/arrivi per specifica fermata Transitland v2
-    if (stopOnestopId) {
-      if (!/^[a-zA-Z0-9._\-~:+]{3,120}$/.test(stopOnestopId)) {
-        return res.status(400).json({ error: 'Identificativo fermata Transitland non valido.' });
-      }
-      if (!hasTransitlandKey) {
-        return res.status(200).json({
-          transitlandConfigured: false,
-          source: 'Transitland API v2 (GTFS/GTFS-RT)',
-          stopOnestopId,
-          departures: [],
-          message: 'Orari live GTFS-RT disponibili configurando TRANSITLAND_API_KEY nei Secrets del server.',
-        });
-      }
-      try {
-        const url = `https://transit.land/api/v2/rest/stops/${encodeURIComponent(stopOnestopId)}/departures?next=3600&limit=15&apikey=${encodeURIComponent(transitlandKey)}`;
-        const upstream = await fetch(url, {
-          headers: { Accept: 'application/json', 'User-Agent': 'HAVE2WANT-PLUS/2.0' },
-          redirect: 'error',
-          signal: AbortSignal.timeout(8000),
-        });
-        if (!upstream.ok) {
-          return res.status(200).json({
-            transitlandConfigured: true,
-            source: 'Transitland API v2',
-            stopOnestopId,
-            departures: [],
-            message: `Tabellone orari non disponibile (HTTP ${upstream.status}).`,
-          });
-        }
-        const raw: any = await upstream.json().catch(() => ({}));
-        const stopTimes = Array.isArray(raw?.stops?.[0]?.stop_times) ? raw.stops[0].stop_times : [];
-        const departures = stopTimes.map((st: any) => ({
-          routeShortName: String(st?.trip?.route?.route_short_name || ''),
-          routeLongName: String(st?.trip?.route?.route_long_name || ''),
-          headsign: String(st?.trip?.trip_headsign || ''),
-          departureTime: String(st?.departure?.estimated || st?.departure?.scheduled || st?.departure_time || ''),
-          arrivalTime: String(st?.arrival?.estimated || st?.arrival?.scheduled || st?.arrival_time || ''),
-          realtime: Boolean(st?.departure?.estimated || st?.arrival?.estimated),
-          delaySeconds: typeof st?.departure?.delay === 'number' ? st.departure.delay : null,
-        }));
-        res.setHeader('Cache-Control', 'public, max-age=60');
-        return res.status(200).json({
-          transitlandConfigured: true,
-          source: 'Transitland API v2 (GTFS/GTFS-RT)',
-          stopOnestopId,
-          departures,
-        });
-      } catch (err: any) {
-        return res.status(502).json({
-          transitlandConfigured: true,
-          stopOnestopId,
-          departures: [],
-          error: err?.message || 'Errore Transitland API',
-        });
-      }
-    }
-
-    if (
-      !Number.isFinite(lat) || !Number.isFinite(lng) ||
-      lat < -90 || lat > 90 || lng < -180 || lng > 180 ||
-      (lat === 0 && lng === 0)
-    ) {
-      return res.status(400).json({ error: 'Coordinate lat/lng non valide per ricerca trasporti.' });
-    }
-
-    const cacheKey = `${lat.toFixed(3)},${lng.toFixed(3)},${radiusM}`;
-    const cached = transitGlobalCache.get(cacheKey);
-    const now = Date.now();
-    if (cached && now - cached.timestamp < 8 * 60 * 1000) {
-      res.setHeader('Cache-Control', 'public, max-age=300');
-      return res.status(200).json(cached.data);
-    }
-
-    // 1. OpenStreetMap Overpass API per stazioni treni, metro, tram e fermate bus mondiali
-    const overpassQuery = `[out:json][timeout:10];(node["railway"~"^(station|halt|tram_stop)$"](around:${radiusM},${lat.toFixed(5)},${lng.toFixed(5)});node["station"="subway"](around:${radiusM},${lat.toFixed(5)},${lng.toFixed(5)});node["highway"="bus_stop"](around:${Math.min(radiusM, 1200)},${lat.toFixed(5)},${lng.toFixed(5)});node["amenity"="ferry_terminal"](around:${radiusM},${lat.toFixed(5)},${lng.toFixed(5)}););out body 45;`;
-    const mirrors = [
-      'https://overpass.openstreetmap.fr/api/interpreter',
-      'https://overpass-api.de/api/interpreter',
-      'https://overpass.private.coffee/api/interpreter',
-    ];
-
-    const stations: any[] = [];
-    const seenIds = new Set<string>();
-    let overpassOk = false;
-
-    for (const mirror of mirrors) {
-      try {
-        const upstream = await fetch(mirror, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-            Accept: 'application/json',
-            'User-Agent': 'HAVE2WANT-PLUS/2.0 (https://have2want.app)',
-          },
-          body: `data=${encodeURIComponent(overpassQuery)}`,
-          redirect: 'error',
-          signal: AbortSignal.timeout(8500),
-        });
-        if (!upstream.ok) continue;
-        const json: any = await upstream.json();
-        const elements = Array.isArray(json?.elements) ? json.elements : [];
-        for (const el of elements) {
-          const sLat = Number(el?.lat);
-          const sLng = Number(el?.lon);
-          if (!Number.isFinite(sLat) || !Number.isFinite(sLng) || sLng === 0) continue;
-          const tags = el?.tags || {};
-          const id = `osm_${el.type}_${el.id}`;
-          if (seenIds.has(id)) continue;
-          seenIds.add(id);
-          const transitType =
-            tags.station === 'subway' || tags.subway === 'yes'
-              ? 'subway'
-              : tags.railway === 'station' || tags.railway === 'halt'
-              ? 'train'
-              : tags.railway === 'tram_stop'
-              ? 'tram'
-              : tags.amenity === 'ferry_terminal'
-              ? 'ferry'
-              : 'bus';
-          stations.push({
-            id,
-            name: String(tags.name || tags.ref || (transitType === 'subway' ? 'Stazione Metro' : transitType === 'train' ? 'Stazione Treni' : transitType === 'tram' ? 'Fermata Tram' : transitType === 'ferry' ? 'Terminal Traghetto' : 'Fermata Bus')),
-            transitType,
-            lat: sLat,
-            lng: sLng,
-            operator: String(tags.operator || ''),
-            network: String(tags.network || ''),
-            lines: String(tags.route_ref || tags.ref || '').split(';').map((s: string) => s.trim()).filter(Boolean),
-            wheelchair: tags.wheelchair || null,
-            source: 'OpenStreetMap Overpass',
-            onestopId: null,
-          });
-        }
-        overpassOk = true;
-        break;
-      } catch {
-        continue;
-      }
-    }
-
-    // 2. Arricchimento Transitland API v2 (se TRANSITLAND_API_KEY presente nei Secrets)
-    let transitlandStops: any[] = [];
-    if (hasTransitlandKey) {
-      try {
-        const tlUrl = `https://transit.land/api/v2/rest/stops?lat=${encodeURIComponent(lat.toFixed(5))}&lon=${encodeURIComponent(lng.toFixed(5))}&radius=${radiusM}&limit=25&apikey=${encodeURIComponent(transitlandKey)}`;
-        const tlRes = await fetch(tlUrl, {
-          headers: { Accept: 'application/json', 'User-Agent': 'HAVE2WANT-PLUS/2.0' },
-          redirect: 'error',
-          signal: AbortSignal.timeout(7000),
-        });
-        if (tlRes.ok) {
-          const tlJson: any = await tlRes.json().catch(() => ({}));
-          const rawStops = Array.isArray(tlJson?.stops) ? tlJson.stops : [];
-          transitlandStops = rawStops
-            .map((s: any) => {
-              const sLng = Number(s?.geometry?.coordinates?.[0]);
-              const sLat = Number(s?.geometry?.coordinates?.[1]);
-              if (!Number.isFinite(sLat) || !Number.isFinite(sLng) || sLng === 0) return null;
-              return {
-                id: `tl_${s.onestop_id || s.id}`,
-                onestopId: s.onestop_id || null,
-                name: String(s.stop_name || 'Fermata GTFS'),
-                transitType: 'bus',
-                lat: sLat,
-                lng: sLng,
-                operator: '',
-                network: '',
-                lines: Array.isArray(s.route_stops)
-                  ? s.route_stops.map((rs: any) => rs?.route?.route_short_name).filter(Boolean)
-                  : [],
-                wheelchair: s.wheelchair_boarding === 1 ? 'yes' : null,
-                source: 'Transitland GTFS',
-              };
-            })
-            .filter(Boolean);
-        }
-      } catch {
-        // Fallback silenzioso sui dati Overpass
-      }
-    }
-
-    const mergedStations = [...transitlandStops, ...stations].slice(0, 60);
-    const payload = {
-      source: hasTransitlandKey ? 'OpenStreetMap Overpass + Transitland v2' : 'OpenStreetMap Overpass',
-      overpassAvailable: overpassOk,
-      transitlandConfigured: hasTransitlandKey,
-      coordinates: { lat, lng, radiusM },
-      stations: mergedStations,
-      message: hasTransitlandKey
-        ? undefined
-        : 'Fermate reali da OpenStreetMap Overpass. Per i tabelloni orari GTFS/GTFS-RT in tempo reale imposta TRANSITLAND_API_KEY nei Secrets.',
-    };
-
-    if (overpassOk || transitlandStops.length > 0) {
-      transitGlobalCache.set(cacheKey, { data: payload, timestamp: now });
-    }
-    res.setHeader('Cache-Control', 'public, max-age=300');
-    return res.status(200).json(payload);
-  });
-
-  // 7. OpenWeather One Call (Opzionale, solo tap esplicito con chiave) - Quota 900/giorno, Cache 30 min
-  const openWeatherCache = new Map<string, { data: any; timestamp: number }>();
-  app.get('/api/weather/onecall', async (req, res) => {
-    const lat = Number(req.query.lat);
-    const lng = Number(req.query.lng);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-      return res.status(400).json({ error: 'Coordinate lat/lng non valide' });
-    }
-
-    const apiKey = (process.env.OPENWEATHER_API_KEY || '').trim();
-    if (!apiKey) {
-      return res.status(200).json({
-        configured: false,
-        source: 'OpenWeather One Call',
-        message: 'OPENWEATHER_API_KEY non configurata nei Secrets: fallback su MET Norway attivo.',
-      });
-    }
-
-    const cacheKey = `${lat.toFixed(3)},${lng.toFixed(3)}`;
-    const now = Date.now();
-    const cached = openWeatherCache.get(cacheKey);
-    if (cached && now - cached.timestamp < 30 * 60 * 1000) {
-      res.setHeader('Cache-Control', 'public, max-age=1800');
-      return res.status(200).json(cached.data);
-    }
-
-    if (!checkAndIncrementQuota(dailyQuotas.openweather, getDayKey())) {
-      if (cached) {
-        res.setHeader('Cache-Control', 'public, max-age=1800');
-        return res.status(200).json({ ...cached.data, cached: true, quotaExceeded: true });
-      }
-      return res.status(429).json({ error: 'Quota giornaliera OpenWeather (900 chiamate/giorno - 90%) raggiunta per protezione.' });
-    }
-
-    try {
-      const url = `https://api.openweathermap.org/data/2.5/weather?lat=${lat.toFixed(4)}&lon=${lng.toFixed(4)}&appid=${encodeURIComponent(apiKey)}&units=metric&lang=it`;
-      const upstream = await fetch(url, { redirect: 'error' });
-      if (!upstream.ok) {
-        return res.status(upstream.status).json({ error: `OpenWeather HTTP ${upstream.status}` });
-      }
-      const data: any = await upstream.json();
-      const payload = {
-        configured: true,
-        source: 'OpenWeather One Call (ODbL)',
-        locationName: data.name || '',
-        temperature: data.main?.temp,
-        feelsLike: data.main?.feels_like,
-        humidity: data.main?.humidity,
-        weatherDescription: data.weather?.[0]?.description,
-        windSpeed: data.wind?.speed,
-        lastUpdated: new Date().toISOString(),
-      };
-      openWeatherCache.set(cacheKey, { data: payload, timestamp: now });
-      res.setHeader('Cache-Control', 'public, max-age=1800');
-      return res.status(200).json(payload);
-    } catch (err: any) {
-      return res.status(502).json({ error: err?.message || 'Errore upstream OpenWeather' });
-    }
-  });
-
   // Pi Network SDK Backend Config
   app.get('/api/pi/config', (_req, res) => {
     const apiKey = getConfiguredPiApiKey();
@@ -2655,7 +2218,7 @@ async function startServer() {
     }
 
     try {
-      const upstream = await fetch(`${getPiApiBase()}/payments/${encodeURIComponent(paymentId)}/approve`, {
+      const upstream = await fetch(`${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}/approve`, {
         method: 'POST',
         headers: {
           Authorization: `Key ${apiKey}`,
@@ -2691,6 +2254,51 @@ async function startServer() {
       const paymentUid = data?.payment?.uid ?? data?.uid ?? '';
       const paymentWalletAddress = data?.payment?.to_address ?? data?.to_address ?? '';
       const paymentMetadata = data?.payment?.metadata ?? data?.metadata ?? {};
+      // Il client puo' dichiarare qualsiasi importo: l'unica fonte di verita' e' il PRICE_LOCKED salvato.
+      const rawPriceLockId =
+        typeof (paymentMetadata as any)?.priceLockId === 'string'
+          ? String((paymentMetadata as any).priceLockId).trim()
+          : '';
+      if (rawPriceLockId) {
+        try {
+          await consumePriceLock(rawPriceLockId, paymentAmount, `pi_payment:${paymentId}`, {
+            store: priceLockStore,
+            secret: getPriceLockSecret(),
+          });
+          console.info('[PRICING] blocco prezzo consumato', {
+            priceLockId: rawPriceLockId,
+            paymentId,
+            amountPi: paymentAmount,
+          });
+        } catch (lockErr: any) {
+          const status = lockErr instanceof PriceLockError ? lockErr.status : 409;
+          console.error('[PRICING] pagamento rifiutato: blocco prezzo non valido', {
+            priceLockId: rawPriceLockId,
+            paymentId,
+            amountPi: paymentAmount,
+            code: lockErr?.code,
+            error: lockErr?.message,
+          });
+          try {
+            await fetch(`${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}/cancel`, {
+              method: 'POST',
+              headers: { Authorization: `Key ${apiKey}`, 'Content-Type': 'application/json' },
+              redirect: 'error',
+            });
+          } catch {
+            // annullamento best effort: il pagamento resta approvato ma non completato
+          }
+          return res.status(status).json({
+            success: false,
+            approved: false,
+            paymentId,
+            mode: 'live_pi_api',
+            code: lockErr?.code || 'price-lock-invalid',
+            error: lockErr?.message || 'Blocco prezzo non valido: pagamento rifiutato',
+            details: lockErr?.details ?? null,
+          });
+        }
+      }
 
       await recordPiPayment({
         paymentId,
@@ -2705,8 +2313,7 @@ async function startServer() {
         approved: true,
         paymentId,
         mode: 'live_pi_api',
-        amountPi: paymentAmount,
-        status: data?.status ?? data?.payment?.status ?? { developer_approved: true },
+        payment: data,
         timestamp: new Date().toISOString(),
       });
     } catch (err: any) {
@@ -2782,7 +2389,7 @@ async function startServer() {
     }
 
     try {
-      const upstream = await fetch(`${getPiApiBase()}/payments/${encodeURIComponent(paymentId)}/complete`, {
+      const upstream = await fetch(`${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}/complete`, {
         method: 'POST',
         headers: {
           Authorization: `Key ${apiKey}`,
@@ -2821,11 +2428,10 @@ async function startServer() {
       }
       console.info(`[AUDIT] /api/pi/complete SUCCESS`, { paymentId, txid, data });
 
-      const settledAmountPi = Number(data?.payment?.amount ?? data?.amount ?? 0);
       await recordPiPayment({
         paymentId,
         txid,
-        amountPi: Number.isFinite(settledAmountPi) ? settledAmountPi : 0,
+        amountPi: Number(data?.payment?.amount ?? data?.amount ?? 0),
         status: 'completed',
         uid: data?.payment?.uid ?? data?.uid ?? '',
         walletAddress: data?.payment?.to_address ?? data?.to_address ?? '',
@@ -2836,10 +2442,9 @@ async function startServer() {
         completed: true,
         paymentId,
         txid,
-        amountPi: Number.isFinite(settledAmountPi) ? settledAmountPi : 0,
         mode: 'live_pi_api',
         idempotencyScope: payClaim.scope,
-        status: data?.status ?? data?.payment?.status ?? { developer_completed: true },
+        payment: data,
         timestamp: new Date().toISOString(),
       });
     } catch (err: any) {
@@ -2857,37 +2462,229 @@ async function startServer() {
     }
   });
 
-  // Pi Network App-to-User (A2U) Withdrawal Endpoint disattivato nel Modello v2.0
-  app.post('/api/pi/withdraw', (_req, res) => {
-    return res.status(410).json({
+  // Pi Network App-to-User (A2U) Withdrawal Endpoint (/api/pi/withdraw)
+  app.post('/api/pi/withdraw', async (req, res) => {
+    const { requestedPi, walletAddress, pioneerUsername, uid } = req.body || {};
+    const amountNum = Number(requestedPi);
+    if (!Number.isFinite(amountNum) || amountNum < 0.5 || amountNum > 100) {
+      return res.status(400).json({
+        success: false,
+        error: 'Importo non valido: consentito tra 0.50 π e 100.00 π per operazione.',
+      });
+    }
+    if (!walletAddress || typeof walletAddress !== 'string' || walletAddress.trim().length < 6 || walletAddress.trim().length > 128) {
+      return res.status(400).json({
+        success: false,
+        error: 'Indirizzo Pi Wallet o Username Pioneer non valido (minimo 6 caratteri).',
+      });
+    }
+
+    const rawIdempotencyKey =
+      (typeof req.headers['idempotency-key'] === 'string' && req.headers['idempotency-key']) ||
+      (typeof req.body?.idempotencyKey === 'string' && req.body.idempotencyKey) ||
+      '';
+    const idempotencyKey = rawIdempotencyKey.trim();
+    const env = getServerEnv();
+    const feeDeducted = 0.01;
+    const netPiSent = Number((amountNum - feeDeducted).toFixed(4));
+    const apiKey = getConfiguredPiApiKey();
+
+    if (apiKey) {
+      if (!isValidPiIdentifier(uid)) {
+        return res.status(401).json({
+          success: false,
+          mode: 'live_pi_api',
+          error: 'uid e accessToken Pi Pioneer obbligatori quando PI_API_KEY è configurata.',
+        });
+      }
+      const accessToken = extractBearerToken(req);
+      if (!accessToken) {
+        return res.status(401).json({
+          success: false,
+          mode: 'live_pi_api',
+          error: 'accessToken Pi Pioneer obbligatorio per autorizzare prelievi A2U.',
+        });
+      }
+
+      try {
+        const meRes = await fetch(`${PI_API_BASE}/me`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${accessToken}` },
+          redirect: 'error',
+        });
+        if (!meRes.ok) {
+          return res.status(401).json({
+            success: false,
+            mode: 'live_pi_api',
+            error: 'Sessione Pi Pioneer non valida o scaduta (/v2/me).',
+          });
+        }
+        const meData: any = await meRes.json().catch(() => ({}));
+        if (!meData?.uid || meData.uid !== uid) {
+          return res.status(403).json({
+            success: false,
+            mode: 'live_pi_api',
+            error: 'Corrispondenza uid Pi Pioneer non valida.',
+          });
+        }
+
+        if (!idempotencyKey) {
+          return res.status(400).json({
+            success: false,
+            mode: 'live_pi_api',
+            error: 'Header Idempotency-Key obbligatorio per autorizzare prelievi A2U.',
+          });
+        }
+
+        const lockKey = `withdraw:${idempotencyKey}`;
+        const claim = await acquireIdempotencyLock(lockKey, walletAddress.trim(), env, localFileHooks);
+        const acquiredScope = claim.scope;
+        if (!claim.acquired) {
+          return res.status(409).json({
+            success: false,
+            duplicate: true,
+            idempotencyScope: claim.scope,
+            error: 'Richiesta di prelievo duplicata (Idempotency-Key già processata).',
+          });
+        }
+
+        const releaseLock = async () => {
+          await releaseIdempotencyLock(lockKey, env, localFileHooks);
+        };
+
+        let debitedPoints = 0;
+        if (hasFirebaseServiceAccount(env)) {
+          const reserve = await reserveAndDebitWithdrawalPoints(
+            {
+              walletId: uid,
+              requestedPi: amountNum,
+              targetWalletAddress: walletAddress.trim(),
+              pioneerUsername,
+              txId: `wth_${idempotencyKey}`,
+            },
+            env
+          );
+          if (!reserve.ok) {
+            await releaseLock();
+            return res.status(reserve.status || 400).json({
+              success: false,
+              mode: 'live_pi_api',
+              error: reserve.reason || 'Saldo punti Firestore insufficiente per il prelievo.',
+            });
+          }
+          debitedPoints = reserve.pointsDebited || 0;
+        }
+
+        const payoutResult = await executeServerA2uPayout({
+          apiKey,
+          uid,
+          walletAddress: walletAddress.trim(),
+          netPiSent,
+          requestedPi: amountNum,
+          feeDeducted,
+          pioneerUsername,
+          sandbox: process.env.VITE_PI_SANDBOX === 'true',
+          env,
+        });
+
+        if (!payoutResult.createdRemotePayment && payoutResult.status >= 400) {
+          if (debitedPoints > 0) {
+            await refundWithdrawalPoints(
+              {
+                walletId: uid,
+                pointsToRefund: debitedPoints,
+                refundTxId: `refund_wth_${idempotencyKey}`,
+                reason: String(payoutResult.body?.error || 'Errore prelievo A2U'),
+              },
+              env
+            );
+          }
+          await releaseLock();
+        }
+
+        if (payoutResult.body?.completed && typeof payoutResult.body?.txHash === 'string') {
+          await recordPiPayment({
+            paymentId: `a2u_${idempotencyKey}`,
+            txid: payoutResult.body.txHash,
+            amountPi: netPiSent,
+            status: 'completed',
+            uid,
+            walletAddress: walletAddress.trim(),
+            metadata: {
+              type: 'a2u_withdrawal',
+              requestedPi: amountNum,
+              feeDeducted,
+              pioneerUsername,
+              idempotencyKey,
+            },
+          }, env).catch(() => {});
+        }
+
+        return res.status(payoutResult.status).json({
+          ...payoutResult.body,
+          idempotencyScope: acquiredScope,
+        });
+      } catch (err: any) {
+        if (idempotencyKey) {
+          await releaseIdempotencyLock(`withdraw:${idempotencyKey}`, env, localFileHooks);
+        }
+        return res.status(502).json({
+          success: false,
+          mode: 'live_pi_api',
+          error: err?.message || 'Errore rete Pi Platform API durante prelievo A2U',
+        });
+      }
+    }
+
+    if (process.env.NODE_ENV === 'production') {
+      console.error(`[AUDIT] /api/pi/withdraw FAIL-CLOSED production: PI_API_KEY not configured`);
+      return res.status(503).json({
+        success: false,
+        mode: 'unconfigured',
+        error: 'PI_API_KEY non configurata in produzione: prelievi A2U sospesi.',
+      });
+    }
+
+    console.warn(`[AUDIT] /api/pi/withdraw REJECTED: PI_API_KEY not configured (dev mode)`);
+    return res.status(501).json({
       success: false,
-      disabled: true,
-      error: 'Prelievi A2U e custodia fondi disattivati nel Modello v2.0: i ricavi interni restano al wallet Pi della piattaforma.',
+      mode: 'unconfigured',
+      error: 'PI_API_KEY non configurata: prelievi A2U reali non disponibili. Configurare PI_API_KEY, PI_WALLET_SEED e PI_WALLET_PUBLIC_KEY per operazioni reali.',
     });
   });
 
-  // Sincronizzazione punti wallet disattivata nel Modello v2.0
-  app.post('/api/wallet/points', (_req, res) => {
-    return res.status(410).json({
-      success: false,
-      synced: false,
-      disabled: true,
-      error: 'Sistema punti e premi utente disattivato nel Modello v2.0.',
-    });
+  // Sincronizzazione server-side autenticata punti wallet su Cloud Firestore (/api/wallet/points)
+  app.post('/api/wallet/points', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const firebaseIdToken =
+        (typeof req.headers['x-firebase-token'] === 'string' && req.headers['x-firebase-token']) ||
+        (typeof body.firebaseIdToken === 'string' ? body.firebaseIdToken : '');
+      const piAccessToken = extractBearerToken(req) || (typeof body.piAccessToken === 'string' ? body.piAccessToken : '');
+
+      const result = await executeServerWalletPointsSync({
+        payload: {
+          ...body,
+          firebaseIdToken,
+          piAccessToken,
+        },
+        env: getServerEnv(),
+      });
+      return res.status(result.status).json(result.body);
+    } catch (err: any) {
+      return res.status(502).json({
+        success: false,
+        synced: false,
+        error: err?.message || 'Errore sincronizzazione punti wallet Firestore',
+      });
+    }
   });
 
   // 3b. Endpoint Testnet Flat DB & Upload anche in produzione (/api/testnet/query, /api/testnet/publish, /uploads)
   if (!fs.existsSync(TESTNET_UPLOADS_DIR)) {
     fs.mkdirSync(TESTNET_UPLOADS_DIR, { recursive: true });
   }
-  app.use('/uploads', express.static(TESTNET_UPLOADS_DIR, {
-    dotfiles: 'deny',
-    fallthrough: false,
-    index: false,
-    setHeaders: (res) => {
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-    },
-  }));
+  app.use('/uploads', express.static(TESTNET_UPLOADS_DIR));
 
   app.get('/api/testnet/query', (req, res) => {
     try {
@@ -2926,13 +2723,11 @@ async function startServer() {
     '/api/testnet/publish',
     express.raw({ type: 'multipart/form-data', limit: '6mb' }),
     async (req, res) => {
+      const authUser = await resolveAuthenticatedUser(req, getServerEnv());
+      if (!authUser.ok) {
+        return res.status(authUser.status).json({ success: false, error: authUser.error });
+      }
       try {
-        if (process.env.NODE_ENV === 'production' && process.env.VITE_PI_SANDBOX !== 'true') {
-          const authUser = await resolveAuthenticatedUser(req, getServerEnv());
-          if (!authUser.ok) {
-            return res.status(authUser.status).json({ success: false, error: authUser.error });
-          }
-        }
         const contentType = String(req.headers['content-type'] || '');
         const input =
           contentType.includes('multipart/form-data') && Buffer.isBuffer(req.body)
@@ -2942,7 +2737,7 @@ async function startServer() {
         return res.status(200).json(result);
       } catch (err: any) {
         const msg = err?.message || 'Errore publish testnet';
-        const statusCode = /estensione|mime|dimensione|payload|coordinate|url/i.test(msg) ? 400 : 500;
+        const statusCode = /estensione|mime|dimensione|payload|boundary|campo/i.test(msg) ? 400 : 500;
         return res.status(statusCode).json({ success: false, error: msg });
       }
     }
@@ -3142,7 +2937,7 @@ async function startServer() {
         return res.status(403).json({ success: false, error: 'Accesso negato' });
       }
 
-      const messageId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const messageId = `msg_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
       const now = new Date().toISOString();
 
       const msgFields: Record<string, any> = {
@@ -3213,7 +3008,7 @@ async function startServer() {
       const accessToken = await getGoogleDatastoreAccessToken(sa);
       const baseUrl = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
 
-      const callId = `call_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const callId = `call_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
       const now = new Date().toISOString();
 
       const fieldsPayload = {
@@ -3282,7 +3077,7 @@ async function startServer() {
         return res.status(403).json({ success: false, error: 'Accesso negato' });
       }
 
-      const signalId = `sig_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const signalId = `sig_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
       const now = new Date().toISOString();
 
       const signalFields = {
@@ -3452,7 +3247,7 @@ async function startServer() {
       const guideId =
         typeof requestedId === 'string' && /^[A-Za-z0-9_-]{4,80}$/.test(requestedId)
           ? requestedId
-          : `salv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          : `salv-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
       const now = new Date().toISOString();
       const authorLabel = author || authorName || authUser.username || 'Autore Locale';
 
@@ -3838,15 +3633,27 @@ async function startServer() {
             ).catch(() => {});
           }
         }
+
+        walletSync = await syncWalletPointsAtomically(
+          {
+            walletId: callerWalletUid,
+            pioneerUsername: authUser.username,
+            pointsDelta: 250,
+            actionType: 'REAL_EXCHANGE_CONCLUDED',
+            description: `Stretta di mano bilaterale confermata (${listingId})`,
+            txId: `handshake_${listingId}_${callerWalletUid}`,
+          },
+          env
+        ).catch(() => null);
       }
 
       return res.status(200).json({
         success: true,
         listingId,
         status: 'completed',
-        pointsAwarded: 0,
+        pointsAwarded: 250,
         serverVerified: Boolean(sa),
-        walletSync: null,
+        walletSync,
       });
     } catch (err: any) {
       return res.status(502).json({
@@ -3866,20 +3673,8 @@ async function startServer() {
       try {
         const auth = (req as any).adAuth;
         const body = req.body as CreateCampaignInput;
-        if (
-          !body ||
-          !body.title ||
-          typeof body.budgetTotal !== 'number' ||
-          !Number.isFinite(body.budgetTotal) ||
-          body.budgetTotal <= 0 ||
-          typeof body.costPerImpression !== 'number' ||
-          !Number.isFinite(body.costPerImpression) ||
-          body.costPerImpression <= 0
-        ) {
-          return res.status(400).json({
-            success: false,
-            error: 'Campi obbligatori mancanti o non validi: title, budgetTotal (>0), costPerImpression (>0)',
-          });
+        if (!body || !body.title || !body.budgetTotal || !body.costPerImpression) {
+          return res.status(400).json({ success: false, error: 'Campi obbligatori mancanti: title, budgetTotal, costPerImpression' });
         }
         const advertiserId = auth.role === 'platform' ? (body.advertiserId || auth.userId) : auth.userId;
         const { campaign, duplicate, pricing } = await adCreateCampaign({ ...body, advertiserId });
@@ -3895,14 +3690,9 @@ async function startServer() {
     }
   );
 
-  app.get('/api/ads/campaigns', async (req, res) => {
+  app.get('/api/ads/campaigns', async (_req, res) => {
     try {
-      const auth = await authenticateRequest(req);
-      const campaigns = adListAllCampaigns().map((c) =>
-        auth.authenticated && (auth.role === 'platform' || c.advertiserId === auth.userId)
-          ? c
-          : adToPublicCampaignDto(c)
-      );
+      const campaigns = adListAllCampaigns();
       return res.json({ success: true, campaigns, count: campaigns.length });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'Errore lista campagne' });
@@ -3940,10 +3730,84 @@ async function startServer() {
     }
   );
 
+  // Modifica campi non economici di una campagna entro la finestra pagata
+  app.patch(
+    '/api/ads/campaigns/:id/adjust',
+    adsAuthMiddleware,
+    adsRateLimitMiddleware,
+    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
+    async (req, res) => {
+      try {
+        const { id } = req.params;
+        const auth = (req as any).adAuth;
+        const existingCampaign = adGetCampaign(id);
+        if (!existingCampaign) {
+          return res.status(404).json({ success: false, error: 'Campagna non trovata' });
+        }
+        if (auth.role !== 'platform' && existingCampaign.advertiserId !== auth.userId) {
+          return res.status(403).json({ success: false, error: 'Accesso negato a questa campagna' });
+        }
+        const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, any>;
+        const immutableFields = ['countryCode', 'durationDays', 'amountPi', 'pricing', 'budgetTotal', 'costPerImpression'];
+        const blockedField = immutableFields.find(
+          (field) =>
+            Object.prototype.hasOwnProperty.call(body, field) ||
+            (field === 'countryCode' &&
+              body.targeting &&
+              typeof body.targeting === 'object' &&
+              Object.prototype.hasOwnProperty.call(body.targeting, 'countryCode') &&
+              body.targeting.countryCode !== existingCampaign.targeting?.countryCode)
+        );
+        if (blockedField) {
+          return res.status(400).json({
+            success: false,
+            code: 'immutable-field',
+            error: `Il campo "${blockedField}" non è modificabile dopo la creazione/pagamento della campagna.`,
+          });
+        }
+        const now = Date.now();
+        if (
+          existingCampaign.status === 'completed' ||
+          existingCampaign.status === 'cancelled' ||
+          (existingCampaign.endDate && now > existingCampaign.endDate)
+        ) {
+          return res.status(409).json({
+            success: false,
+            code: 'outside-paid-window',
+            error: 'La campagna è fuori dalla finestra temporale pagata e non può essere modificata.',
+          });
+        }
+        const updated = { ...existingCampaign, updatedAt: now };
+        if (typeof body.title === 'string' && body.title.trim()) {
+          updated.title = body.title.trim().slice(0, 140);
+        }
+        if (typeof body.description === 'string') {
+          updated.description = body.description.trim().slice(0, 1000);
+        }
+        if (body.targeting && typeof body.targeting === 'object') {
+          updated.targeting = {
+            ...existingCampaign.targeting,
+            ...body.targeting,
+            countryCode: existingCampaign.targeting?.countryCode,
+          };
+        }
+        if (body.status === 'active' || body.status === 'paused') {
+          updated.status = body.status;
+        }
+        if (Array.isArray(body.creativeIds)) {
+          updated.creativeIds = body.creativeIds.filter((cid: unknown) => typeof cid === 'string');
+        }
+        adSaveCampaign(updated);
+        return res.status(200).json({ success: true, campaign: updated });
+      } catch (err: any) {
+        return res.status(500).json({ success: false, error: err?.message || 'Errore aggiornamento campagna' });
+      }
+    }
+  );
+
   app.get('/api/feed/ads', async (req, res) => {
     try {
-      const auth = await authenticateRequest(req);
-      const userId = auth.authenticated && auth.userId ? auth.userId : 'anonymous';
+      const userId = (req.query.userId as string) || undefined;
       const result = await adGetAdFeed(userId);
       return res.json({
         success: true,
@@ -3965,26 +3829,16 @@ async function startServer() {
     async (req, res) => {
       try {
         const auth = (req as any).adAuth;
-        const { userId, campaignId, creativeId, ttlMs } = req.body as {
+        const { userId, campaignId, ttlMs } = req.body as {
           userId?: string;
           campaignId?: string;
-          creativeId?: string;
           ttlMs?: number;
         };
         const targetUserId = auth.role === 'platform' ? (userId || auth.userId) : auth.userId;
-        if (!targetUserId || !campaignId || !creativeId) {
-          return res.status(400).json({ success: false, error: 'Campi obbligatori: campaignId, creativeId' });
+        if (!targetUserId || !campaignId) {
+          return res.status(400).json({ success: false, error: 'Campi obbligatori: campaignId' });
         }
-        const campaign = adGetCampaign(campaignId);
-        if (!campaign || campaign.status !== 'active') {
-          return res.status(404).json({ success: false, error: 'Campagna non trovata o non attiva' });
-        }
-        const stats = adGetCampaignStats(campaignId);
-        const creative = stats.creatives.find((cr) => cr.id === creativeId && cr.status === 'approved');
-        if (!creative) {
-          return res.status(400).json({ success: false, error: 'Creatività non trovata o non approvata per questa campagna' });
-        }
-        const token = adCreateSessionToken({ userId: targetUserId, campaignId, creativeId, ttlMs });
+        const token = adCreateSessionToken({ userId: targetUserId, campaignId, ttlMs });
         return res.json({ success: true, token });
       } catch (err: any) {
         return res.status(500).json({ success: false, error: err?.message || 'Errore creazione token sessione' });
@@ -4005,54 +3859,34 @@ async function startServer() {
     }
   });
 
-  app.post(
-    '/api/impressions/certify',
-    adsAuthMiddleware,
-    adsRateLimitMiddleware,
-    adsRoleMiddleware(['advertiser', 'creator', 'platform', 'user']),
-    async (req, res) => {
-      try {
-        const auth = (req as any).adAuth;
-        const body = req.body as CertifyImpressionInput;
-        const effectiveUserId = auth.role === 'platform' ? (body?.userId || auth.userId) : auth.userId;
-        if (
-          !body ||
-          !body.campaignId ||
-          !body.creativeId ||
-          !effectiveUserId ||
-          !body.sessionToken ||
-          !body.sessionSignature ||
-          !body.idempotencyKey ||
-          !body.nonce ||
-          typeof body.visibilityDurationMs !== 'number' ||
-          !Number.isFinite(body.visibilityDurationMs)
-        ) {
-          return res.status(400).json({
-            success: false,
-            error:
-              'Campi obbligatori mancanti o non validi: campaignId, creativeId, sessionToken, sessionSignature, nonce, idempotencyKey, visibilityDurationMs',
-          });
-        }
-        const result = await adCertifyImpression({
-          ...body,
-          userId: effectiveUserId,
-          ipHash: body.ipHash || req.ip || 'unknown',
-          userAgentHash: body.userAgentHash || (req.get('user-agent') || 'unknown'),
-        });
-        if (result.error) {
-          return res.status(400).json({ success: false, error: result.error, duplicate: result.duplicate, rateLimited: result.rateLimited });
-        }
-        return res.status(result.duplicate ? 200 : 201).json({
-          success: true,
-          duplicate: result.duplicate,
-          impression: result.impression,
-          reward: result.reward,
-        });
-      } catch (err: any) {
-        return res.status(500).json({ success: false, error: err?.message || 'Errore certificazione impressione' });
+  app.post('/api/impressions/certify', async (req, res) => {
+    try {
+      const body = req.body as CertifyImpressionInput;
+      if (!body || !body.campaignId || !body.userId || !body.sessionToken || !body.idempotencyKey || !body.nonce) {
+        return res.status(400).json({ success: false, error: 'Campi obbligatori mancanti: campaignId, userId, sessionToken, nonce, idempotencyKey' });
       }
+      const result = await adCertifyImpression(body);
+      if (result.error) {
+        const isSessionAuthError =
+          result.error.includes('sessionToken') ||
+          result.error.includes('firma token') ||
+          result.error.includes('token scaduto') ||
+          result.error.includes('token mancante') ||
+          result.error.includes('payload token') ||
+          result.error.includes('signature mancante');
+        const status = result.rateLimited ? 429 : isSessionAuthError ? 401 : 400;
+        return res.status(status).json({ success: false, error: result.error, duplicate: result.duplicate, rateLimited: result.rateLimited });
+      }
+      return res.status(result.duplicate ? 200 : 201).json({
+        success: true,
+        duplicate: result.duplicate,
+        impression: result.impression,
+        reward: result.reward,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Errore certificazione impressione' });
     }
-  );
+  });
 
   app.post(
     '/api/uploads/presign',
@@ -4087,29 +3921,13 @@ async function startServer() {
           title: string;
           cta: string;
           fileUrl?: string;
-          logoUrl?: string;
           mimeType?: string;
         };
         if (!body || !body.campaignId || !body.title) {
           return res.status(400).json({ success: false, error: 'Campi obbligatori: campaignId, title' });
         }
-        if (body.fileUrl) {
-          const check = isSafeInternalOrExternalMediaUrl(body.fileUrl);
-          if (!check.safe) {
-            return res.status(400).json({ success: false, error: check.error, code: 'SSRF_BLOCKED' });
-          }
-        }
-        if (body.logoUrl) {
-          const check = isSafeInternalOrExternalMediaUrl(body.logoUrl);
-          if (!check.safe) {
-            return res.status(400).json({ success: false, error: check.error, code: 'SSRF_BLOCKED' });
-          }
-        }
         const campaign = adGetCampaign(body.campaignId);
-        if (!campaign) {
-          return res.status(404).json({ success: false, error: 'Campagna non trovata' });
-        }
-        if (auth.role !== 'platform' && campaign.advertiserId !== auth.userId) {
+        if (campaign && auth.role !== 'platform' && campaign.advertiserId !== auth.userId) {
           return res.status(403).json({ success: false, error: 'Accesso negato a questa campagna' });
         }
         const creative = await adAddCreative(body.campaignId, body as any);
@@ -4199,10 +4017,7 @@ async function startServer() {
         const { campaignId } = req.params;
         const auth = (req as any).adAuth;
         const campaign = adGetCampaign(campaignId);
-        if (!campaign) {
-          return res.status(404).json({ success: false, error: 'Campagna non trovata' });
-        }
-        if (auth.role !== 'platform' && campaign.advertiserId !== auth.userId) {
+        if (campaign && auth.role !== 'platform' && campaign.advertiserId !== auth.userId) {
           return res.status(403).json({ success: false, error: 'Accesso negato alle statistiche della campagna' });
         }
         const stats = adGetCampaignStats(campaignId);
@@ -4264,10 +4079,7 @@ async function startServer() {
           case 'campaign_stats': {
             const campaignId = String(payload?.campaignId || '');
             const campaign = adGetCampaign(campaignId);
-            if (!campaign) {
-              return res.status(404).json({ success: false, error: 'Campagna non trovata' });
-            }
-            if (auth.role !== 'platform' && campaign.advertiserId !== auth.userId) {
+            if (campaign && auth.role !== 'platform' && campaign.advertiserId !== auth.userId) {
               return res.status(403).json({ success: false, error: 'Accesso negato alle statistiche della campagna' });
             }
             const stats = adGetCampaignStats(campaignId);
@@ -4463,21 +4275,14 @@ async function startServer() {
         if (!fileValidation.valid) {
           return res.status(400).json({ success: false, error: fileValidation.error, code: 'VALIDATION_ERROR' });
         }
-        const urlCheck = isSafeInternalOrExternalMediaUrl(body.fileUrl);
+        const urlCheck = validateUrlNoSsrf(body.fileUrl);
         if (!urlCheck.safe) {
           return res.status(400).json({ success: false, error: urlCheck.error, code: 'SSRF_BLOCKED' });
         }
 
-        const actorRole: 'advertiser' | 'creator' | 'platform' =
-          auth.role === 'platform'
-            ? 'platform'
-            : existingOrder.creatorId === auth.userId
-              ? 'creator'
-              : 'advertiser';
         const result = adSubmitDraft(id, {
           ...body,
           uploadedBy: auth.userId,
-          uploaderRole: actorRole,
         });
         if (!result.order) {
           return res.status(404).json({ success: false, error: result.error || 'Ordine non trovato' });
@@ -4535,16 +4340,10 @@ async function startServer() {
             code: 'VALIDATION_ERROR',
           });
         }
-        const reviewerRole: 'advertiser' | 'creator' | 'platform' =
-          auth.role === 'platform'
-            ? 'platform'
-            : existingOrder.creatorId === auth.userId
-              ? 'creator'
-              : 'advertiser';
         const result = adReviewOrder(id, {
           ...body,
           reviewerId: auth.userId,
-          reviewerRole,
+          reviewerRole: auth.role,
         });
         if (!result.order) {
           return res.status(404).json({ success: false, error: result.error || 'Ordine non trovato' });
@@ -4606,13 +4405,7 @@ async function startServer() {
             code: 'VALIDATION_ERROR',
           });
         }
-        const changedByRole: 'advertiser' | 'creator' | 'platform' =
-          auth.role === 'platform'
-            ? 'platform'
-            : existingOrder.creatorId === auth.userId
-              ? 'creator'
-              : 'advertiser';
-        const order = adUpdateOrderStatus(id, body.status, auth.userId, body.reason, changedByRole);
+        const order = adUpdateOrderStatus(id, body.status, auth.userId, body.reason);
         if (!order) {
           return res.status(404).json({ success: false, error: 'Ordine non trovato' });
         }
@@ -4686,13 +4479,7 @@ async function startServer() {
             code: 'VALIDATION_ERROR',
           });
         }
-        const actorRole: 'advertiser' | 'creator' | 'platform' =
-          auth.role === 'platform'
-            ? 'platform'
-            : existingOrder.creatorId === auth.userId
-              ? 'creator'
-              : 'advertiser';
-        const message = adAddOrderMessage(id, auth.userId, actorRole, content, fileId);
+        const message = adAddOrderMessage(id, auth.userId, auth.role, content, fileId);
         if (!message) {
           return res.status(404).json({ success: false, error: 'Ordine non trovato' });
         }
@@ -4742,16 +4529,9 @@ async function startServer() {
             code: 'VALIDATION_ERROR',
           });
         }
-        const actorRole: 'advertiser' | 'creator' | 'platform' =
-          auth.role === 'platform'
-            ? 'platform'
-            : existingOrder.creatorId === auth.userId
-              ? 'creator'
-              : 'advertiser';
-        const result = adLinkOrderToCreative(id, creativeId, auth.userId, actorRole);
-        if (!result.order || !result.creative) {
-          const status = /negato|appartiene/i.test(result.error || '') ? 403 : 400;
-          return res.status(status).json({ success: false, error: result.error || 'Ordine o creatività non validi' });
+        const result = adLinkOrderToCreative(id, creativeId);
+        if (!result.order) {
+          return res.status(400).json({ success: false, error: result.error || 'Ordine non trovato' });
         }
         writeAuditLog({
           action: 'ads_order_link_creative',
@@ -5108,12 +4888,6 @@ async function startServer() {
           campaignId: string;
           orderId: string;
         }>;
-        if (body?.exportedUrl) {
-          const urlCheck = isSafeInternalOrExternalMediaUrl(body.exportedUrl);
-          if (!urlCheck.safe) {
-            return res.status(400).json({ success: false, error: urlCheck.error, code: 'SSRF_BLOCKED' });
-          }
-        }
         const updated = adUpdateProject(id, body);
         if (!updated) {
           return res.status(404).json({ success: false, error: 'Progetto non trovato' });
@@ -5131,7 +4905,9 @@ async function startServer() {
         });
         return res.json({ success: true, project: updated });
       } catch (err: any) {
-        return res.status(500).json({ success: false, error: err?.message || 'Errore aggiornamento progetto' });
+        const msg = err?.message || 'Errore aggiornamento progetto';
+        const status = msg.startsWith('Campo ') || msg.startsWith('Patch ') || msg.startsWith('canvasState ') ? 400 : 500;
+        return res.status(status).json({ success: false, error: msg });
       }
     }
   );
@@ -5187,10 +4963,6 @@ async function startServer() {
         if (!exportedUrl || !mimeType) {
           return res.status(400).json({ success: false, error: 'Campi obbligatori: exportedUrl, mimeType', code: 'VALIDATION_ERROR' });
         }
-        const exportUrlCheck = isSafeInternalOrExternalMediaUrl(exportedUrl);
-        if (!exportUrlCheck.safe) {
-          return res.status(400).json({ success: false, error: exportUrlCheck.error, code: 'SSRF_BLOCKED' });
-        }
         const project = adGetProject(id);
         if (!project) {
           return res.status(404).json({ success: false, error: 'Progetto non trovato' });
@@ -5204,7 +4976,9 @@ async function startServer() {
         }
         return res.json({ success: true, project: updated });
       } catch (err: any) {
-        return res.status(500).json({ success: false, error: err?.message || 'Errore esportazione progetto' });
+        const msg = err?.message || 'Errore esportazione progetto';
+        const status = msg.startsWith('Campo ') || msg.startsWith('Patch ') || msg.startsWith('canvasState ') ? 400 : 500;
+        return res.status(status).json({ success: false, error: msg });
       }
     }
   );
@@ -5331,11 +5105,25 @@ async function startServer() {
 
   // Commerciante AI (/api/merchant/ai): testo commerciale verificato e anti-allucinazione
   app.post('/api/merchant/ai', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req, getServerEnv());
+    if (!authUser.ok) {
+      return res.status(authUser.status).json({ success: false, error: authUser.error });
+    }
     const body = req.body;
     if (!body || typeof body.draft !== 'object' || body.draft === null) {
       return res.status(400).json({
         success: false,
         error: 'Campo obbligatorio: draft (oggetto con i dati del venditore).',
+      });
+    }
+    const draftLen =
+      String(body.draft.title || '').length +
+      String(body.draft.description || '').length +
+      String(body.draft.origin || '').length;
+    if (draftLen > 4000) {
+      return res.status(413).json({
+        success: false,
+        error: 'Testo bozza commerciante troppo lungo (max 4000 caratteri).',
       });
     }
     try {
@@ -5345,7 +5133,7 @@ async function startServer() {
       );
       return res.status(200).json(result);
     } catch (err: any) {
-      return res.status(502).json({
+      return res.status(err?.status === 413 ? 413 : 502).json({
         success: false,
         error: err?.message || 'Errore Commerciante AI',
       });
@@ -5354,6 +5142,10 @@ async function startServer() {
 
   // Unified 3-AI Assist Route (/api/ai/assist): Gemini (gemini-2.5-flash) -> Groq -> Cloudflare -> local
   app.post('/api/ai/assist', async (req, res) => {
+    const authUser = await resolveAuthenticatedUser(req, getServerEnv());
+    if (!authUser.ok) {
+      return res.status(authUser.status).json({ success: false, error: authUser.error });
+    }
     const {
       targetSection = 'LISTING',
       textPrompt = '',
@@ -5366,6 +5158,13 @@ async function startServer() {
     const trimmedPrompt = String(textPrompt || '').trim();
     const trimmedUrl = String(mediaUrl || '').trim();
     const trimmedImg = String(imageBase64 || '').trim();
+
+    if (trimmedPrompt.length > 4000) {
+      return res.status(413).json({
+        success: false,
+        error: 'Prompt AI troppo lungo (max 4000 caratteri).',
+      });
+    }
 
     if (!trimmedPrompt && !trimmedImg && !trimmedUrl) {
       return res.status(400).json({
@@ -5385,11 +5184,16 @@ async function startServer() {
       });
       return res.status(200).json(result);
     } catch (err: any) {
-      return res.status(502).json({
+      return res.status(err?.status === 413 ? 413 : 502).json({
         success: false,
         error: err?.message || 'Errore generazione AI',
       });
     }
+  });
+
+  // Catch-all JSON 404 per rotte /api/* inesistenti (impedisce fallback HTML SPA)
+  app.use('/api', (_req, res) => {
+    return res.status(404).json({ error: 'Not found' });
   });
 
   // 4. Integrazione Vite (dev) o Dist (produzione)
@@ -5408,10 +5212,77 @@ async function startServer() {
       },
       appType: 'spa',
     });
+
+    // Con watch: null (HMR disabilitato), invalida i moduli modificati su disco al refresh della preview
+    const seenDevFileMtimes = new Map<string, number>();
+    const syncDevFileMtime = (filePath: string): boolean => {
+      if (!filePath || filePath.includes('node_modules')) return false;
+      const cleanFile = filePath.split('?')[0];
+      try {
+        if (!fs.existsSync(cleanFile)) return false;
+        const mtime = fs.statSync(cleanFile).mtimeMs;
+        const prev = seenDevFileMtimes.get(cleanFile);
+        seenDevFileMtimes.set(cleanFile, mtime);
+        return prev !== undefined && mtime > prev;
+      } catch {
+        return false;
+      }
+    };
+
+    app.use((req, res, next) => {
+      if (req.method !== 'GET') return next();
+      const reqPath = req.path || '/';
+      const isHtmlNav =
+        reqPath === '/' ||
+        reqPath === '/index.html' ||
+        (typeof req.headers.accept === 'string' &&
+          req.headers.accept.includes('text/html') &&
+          !reqPath.startsWith('/src/') &&
+          !reqPath.startsWith('/@') &&
+          !reqPath.startsWith('/node_modules/'));
+
+      if (isHtmlNav) {
+        delete req.headers['if-none-match'];
+        delete req.headers['if-modified-since'];
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+        for (const mod of vite.moduleGraph.idToModuleMap.values()) {
+          if (mod.file && syncDevFileMtime(mod.file)) {
+            vite.moduleGraph.invalidateModule(mod);
+          }
+        }
+        return next();
+      }
+
+      if (reqPath.startsWith('/src/') || reqPath.startsWith('/@fs/')) {
+        const cleanReqPath = reqPath.startsWith('/@fs/')
+          ? reqPath.slice(4).split('?')[0]
+          : path.resolve(process.cwd(), reqPath.slice(1).split('?')[0]);
+        const changed = syncDevFileMtime(cleanReqPath);
+        const mods = vite.moduleGraph.getModulesByFile(cleanReqPath);
+        let needsFreshResponse = changed;
+        if (mods && mods.size > 0) {
+          for (const mod of mods) {
+            if (changed) {
+              vite.moduleGraph.invalidateModule(mod);
+            }
+            if (!mod.transformResult) {
+              needsFreshResponse = true;
+            }
+          }
+        }
+        if (needsFreshResponse) {
+          delete req.headers['if-none-match'];
+          delete req.headers['if-modified-since'];
+          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+        }
+      }
+
+      next();
+    });
+
     app.use(vite.middlewares);
   } else {
     app.use(express.static(distDir, {
-      dotfiles: 'deny',
       setHeaders: (res, filePath) => {
         if (filePath.endsWith('.txt')) {
           res.setHeader('Content-Type', 'text/plain; charset=utf-8');
@@ -5423,6 +5294,9 @@ async function startServer() {
       const cleanPath = req.path.replace(/\/$/, '');
       if (cleanPath === '/validation-key.txt' || req.url.includes('validation-key.txt')) {
         return sendValidationKey(req, res);
+      }
+      if (isApiPath(cleanPath)) {
+        return res.status(404).json({ error: 'Not found' });
       }
       res.sendFile(path.join(distDir, 'index.html'));
     });

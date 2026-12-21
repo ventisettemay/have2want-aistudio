@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ExternalLink, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { fetchExternal, ExternalListing } from '@/lib/externalMarketplaces';
+import { toSafeExternalUrl } from '@/lib/urlSafety';
 
 const EXTERNAL_LISTING_PHOTOS = [
   'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?w=600&auto=format&fit=crop&q=80',
@@ -71,16 +72,19 @@ export function ExternalListings({
         data-no-swipe="true"
         className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 no-scrollbar"
       >
-        {list.map((l, idx) => (
+        {list.map((l, idx) => {
+          const safeListingUrl = toSafeExternalUrl(l.url);
+          return (
           <a
             key={l.id}
-            href={l.url}
+            href={safeListingUrl ?? undefined}
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => {
               e.preventDefault();
+              if (!safeListingUrl) return;
               setPendingExternalTarget({
-                url: l.url,
+                url: safeListingUrl,
                 storeName: l.marketplace || 'Marketplace esterno',
               });
             }}
@@ -108,7 +112,8 @@ export function ExternalListings({
               </p>
             </div>
           </a>
-        ))}
+          );
+        })}
       </div>
 
       {pendingExternalTarget && (
@@ -158,7 +163,7 @@ export function ExternalListings({
                 Annulla
               </button>
               <a
-                href={pendingExternalTarget.url}
+                href={toSafeExternalUrl(pendingExternalTarget.url) ?? undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setPendingExternalTarget(null)}

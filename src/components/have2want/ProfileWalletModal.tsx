@@ -1,14 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import {
   User,
-  Wallet,
   Coins,
   MapPin,
   ShieldCheck,
   X,
-  ArrowDownToLine,
   PlayCircle,
-  CheckCircle2,
   Zap,
   Award,
   Wrench,
@@ -26,14 +23,8 @@ import {
 import { toast } from 'sonner';
 import { useAuth } from '@/lib/AuthContext';
 import { auth } from '@/lib/firebase';
-import {
-  getPioneerRewardsState,
-  subscribeRewardsState,
-  REWARDS_CONFIG,
-  PioneerRewardsState,
-} from '@/lib/communityRewardsService';
 import AdRewardHub from './AdRewardHub';
-import { PioneerRewardsHubModal } from './PioneerRewardsHubModal';
+import PiWalletPanel from './PiWalletPanel';
 import TrackTrickPage from './TrackTrickPage';
 import PageHeader from './PageHeader';
 import CommercialPlansModal from './CommercialPlansModal';
@@ -120,8 +111,6 @@ export default function ProfileWalletModal({
     resolveInitialSection(initialTab)
   );
   const [cityInput, setCityInput] = useState(savedCity || '');
-  const [rewardsState, setRewardsState] = useState<PioneerRewardsState>(() => getPioneerRewardsState());
-  const [showFullRewardsHub, setShowFullRewardsHub] = useState(false);
   const [showTrackTrick, setShowTrackTrick] = useState(false);
   const [showPlansModal, setShowPlansModal] = useState(false);
   const [showReviewsModal, setShowReviewsModal] = useState(false);
@@ -139,16 +128,13 @@ export default function ProfileWalletModal({
     if (!isOpen && !embedded) return;
     setActiveSection(resolveInitialSection(initialTab));
     setCityInput(savedCity || user?.city || '');
-    setRewardsState(getPioneerRewardsState());
     setVerifiedReviews(listVerifiedReviews());
     setEntitlement(getStoredUserEntitlement(user?.id));
     setPiIdentity(getStoredPiIdentitySnapshot());
-    const unsubRewards = subscribeRewardsState((next) => setRewardsState(next));
     const unsubReviews = subscribeToVerifiedReviews((items) => setVerifiedReviews(items));
     const unsubEntitlement = subscribeToUserEntitlement(user?.id, (next) => setEntitlement(next));
     const unsubIdentity = subscribePiIdentitySnapshot((next) => setPiIdentity(next));
     return () => {
-      unsubRewards();
       unsubReviews();
       unsubEntitlement();
       unsubIdentity();
@@ -157,8 +143,6 @@ export default function ProfileWalletModal({
 
   if (!isOpen && !embedded) return null;
 
-  const currentPiBalance = Number(rewardsState.piBalance || 0);
-  const merchantPiBalance = Number(rewardsState.merchantPiBalance || 0);
   const displayName = user?.name || 'Utente Have2Want';
   const displayHandle = user?.username || '@utente_locale';
   const cleanHandle = displayHandle.replace(/^@/, '');
@@ -187,6 +171,14 @@ export default function ProfileWalletModal({
       onCycleProximity
   );
 
+  const handleOpenTrackTrick = () => {
+    if (onOpenTrackTrickPage) {
+      onOpenTrackTrickPage();
+    } else {
+      setShowTrackTrick(true);
+    }
+  };
+
   return (
     <>
       <div
@@ -200,7 +192,7 @@ export default function ProfileWalletModal({
         <div className="relative w-full max-w-3xl bg-black rounded-2xl overflow-hidden flex flex-col text-white border-0">
           {!embedded && (
             <div className="flex items-center justify-between pr-4 border-b border-zinc-900">
-              <PageHeader icon={<User className="w-4 h-4" />} title="Profilo & Wallet" />
+              <PageHeader icon={<User className="w-4 h-4" />} title="Profilo & Account Pi" />
               {onClose && (
                 <button
                   type="button"
@@ -372,7 +364,7 @@ export default function ProfileWalletModal({
             )}
 
             {/* =====================================================
-                2. SEZIONE PRIVATA & PROTETTA (Portafoglio, Credenziali,
+                2. SEZIONE PRIVATA & PROTETTA (Credenziali, Piani, Pi SDK,
                    TrackTrick privato — solo SDK ufficiali Pi / Firebase Auth)
                ===================================================== */}
             {activeSection === 'PRIVATA' && (
@@ -461,45 +453,13 @@ export default function ProfileWalletModal({
                   </button>
                 </div>
 
-                {/* Wallet Pi Non-Custodial privato */}
-                <div className="p-4 rounded-xl bg-zinc-950 border-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-                      <Wallet className="w-4 h-4" />
-                      <span>Portafoglio Pi Privato</span>
-                    </div>
-                    <div className="text-2xl font-black font-mono text-white mt-1">
-                      {currentPiBalance.toFixed(4)} π
-                    </div>
-                    <div className="text-[11px] text-zinc-400">
-                      Vetrina commerciante: {merchantPiBalance.toFixed(2)} π · Soglia {REWARDS_CONFIG.MIN_WITHDRAWAL_PI} π
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowFullRewardsHub(true)}
-                    className="px-4 py-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-black font-black text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
-                  >
-                    <ArrowDownToLine className="w-4 h-4" />
-                    <span>Preleva / Gestisci</span>
-                  </button>
-                </div>
-
-                {/* Indirizzo Pi privato */}
-                <div className="p-3.5 rounded-xl bg-zinc-950 border-0 text-xs">
-                  <div className="text-[10px] font-bold uppercase text-zinc-400">Indirizzo Wallet Pi Non-Custodial</div>
-                  <div className="font-mono text-amber-200 break-all mt-1">
-                    {rewardsState.pioneerWalletAddress || 'Non configurato'}
-                  </div>
-                </div>
+                {/* Pagamenti diretti Pi Platform (Modello v2.0 senza saldi o prelievi utente) */}
+                <PiWalletPanel onManagePlans={() => setShowPlansModal(true)} />
 
                 {/* TrackTrick AI privato utente */}
                 <button
                   type="button"
-                  onClick={() =>
-                    onOpenTrackTrickPage ? onOpenTrackTrickPage() : setShowTrackTrick(true)
-                  }
+                  onClick={handleOpenTrackTrick}
                   className="w-full p-3.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border-0 flex items-center justify-between cursor-pointer"
                 >
                   <div className="flex items-center gap-2.5 text-left">
@@ -533,12 +493,10 @@ export default function ProfileWalletModal({
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() =>
-                    onOpenTrackTrickPage ? onOpenTrackTrickPage() : setShowTrackTrick(true)
-                  }
+                  onClick={handleOpenTrackTrick}
                   className="min-h-[48px] p-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 text-left flex items-center gap-2.5 cursor-pointer"
                 >
-                  <Radar className="w-4 h-4 text-[#fbbf24] shrink-0" />
+                  <Radar className="w-4 h-4 text-[#00ff66] shrink-0" />
                   <span className="text-xs font-bold text-white">TrackTrick AI</span>
                 </button>
                 {onOpenSearch && (
@@ -638,11 +596,6 @@ export default function ProfileWalletModal({
           </div>
         </div>
       </div>
-
-      <PioneerRewardsHubModal
-        isOpen={showFullRewardsHub}
-        onClose={() => setShowFullRewardsHub(false)}
-      />
 
       {showTrackTrick && (
         <TrackTrickPage isOpen={true} onClose={() => setShowTrackTrick(false)} />

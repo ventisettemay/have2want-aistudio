@@ -7,6 +7,7 @@ import {
 } from '../src/lib/routingService';
 import {
   getRealtimeWeather,
+  getDwdRadarData,
   getRainViewerRadarData,
   getWindDirectionLabel,
   getRouteWeatherForecast,
@@ -143,7 +144,7 @@ describe('Servizio Routing Reale OSRM & Meteorologia Avanzata', () => {
     });
   });
 
-  describe('Dati Radar RainViewer & Open-Meteo', () => {
+  describe('Dati Radar DWD Open Data & MET Norway', () => {
     it('getWindDirectionLabel calcola la corretta rosa dei venti in italiano', () => {
       expect(getWindDirectionLabel(0)).toBe('Nord (N)');
       expect(getWindDirectionLabel(90)).toBe('Est (E)');
@@ -151,82 +152,77 @@ describe('Servizio Routing Reale OSRM & Meteorologia Avanzata', () => {
       expect(getWindDirectionLabel(270)).toBe('Ovest (O)');
     });
 
-    it('getRainViewerRadarData recupera i frame radar Doppler globali', async () => {
-      const mockRainViewer = {
-        version: 'v2',
+    it('getDwdRadarData / getRainViewerRadarData recupera i frame radar DWD Open Data', async () => {
+      const mockDwd = {
+        source: 'DWD Open Data Radar (Deutscher Wetterdienst)',
+        wmsBaseUrl: 'https://maps.dwd.de/geoserver/dwd/wms',
+        generated: 1700000000000,
+        frames: [
+          { label: '-20 min', timestamp: 1699998800000, wmsLayer: 'dwd:Radarfilm_Aktuell', isNowcast: false },
+          { label: 'Adesso', timestamp: 1700000000000, wmsLayer: 'dwd:Radarfilm_Aktuell', isNowcast: false },
+          { label: '+30 min (Nowcast)', timestamp: 1700001800000, wmsLayer: 'dwd:FX-Produkt', isNowcast: true },
+        ],
         radar: {
-          past: [
-            { time: 1700000000, path: '/v2/radar/1700000000' },
-            { time: 1700000600, path: '/v2/radar/1700000600' },
-          ],
-          nowcast: [
-            { time: 1700001200, path: '/v2/radar/1700001200' },
-          ],
+          past: [{ time: 1700000000, wmsLayer: 'dwd:Radarfilm_Aktuell' }],
+          nowcast: [{ time: 1700001800, wmsLayer: 'dwd:FX-Produkt' }],
         },
-        host: 'https://tilecache.rainviewer.com',
       };
 
       vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
         ok: true,
-        json: async () => mockRainViewer,
+        json: async () => mockDwd,
       } as unknown as Response);
 
-      const radar = await getRainViewerRadarData();
+      const radar = await getDwdRadarData();
       expect(radar).not.toBeNull();
-      expect(radar?.pastFrames).toHaveLength(2);
+      expect(radar?.wmsBaseUrl).toBe('https://maps.dwd.de/geoserver/dwd/wms');
+      expect(radar?.frames).toHaveLength(3);
+      expect(radar?.pastFrames).toHaveLength(1);
       expect(radar?.nowcastFrames).toHaveLength(1);
-      expect(radar?.host).toBe('https://tilecache.rainviewer.com');
+
+      const aliasRadar = await getRainViewerRadarData();
+      expect(aliasRadar?.wmsBaseUrl).toBe('https://maps.dwd.de/geoserver/dwd/wms');
     });
 
-    it('getRealtimeWeather restituisce null se Open-Meteo non risponde (zero dati meteo inventati)', async () => {
-      vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('Open-Meteo unreachable'));
+    it('getRealtimeWeather restituisce null se MET Norway non risponde (zero dati meteo inventati)', async () => {
+      vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('MET Norway unreachable'));
 
       const weather = await getRealtimeWeather(41.9028, 12.4964);
       expect(weather).toBeNull();
     });
 
-    it('getRouteWeatherForecast interroga Open-Meteo lungo partenza, punto intermedio e arrivo', async () => {
-      const mockWeatherPayload = (temp: number) => ({
-        timezone: 'Europe/Rome',
-        current: {
-          temperature_2m: temp,
-          relative_humidity_2m: 60,
-          apparent_temperature: temp,
-          is_day: 1,
-          precipitation: 0,
-          weather_code: 1,
-          cloud_cover: 20,
-          surface_pressure: 1015,
-          wind_speed_10m: 8,
-          wind_direction_10m: 180,
-          wind_gusts_10m: 12,
-        },
-        hourly: {
-          time: ['2026-01-01T10:00'],
-          temperature_2m: [temp],
-          precipitation_probability: [10],
-          precipitation: [0],
-          weather_code: [1],
-          wind_speed_10m: [8],
-          visibility: [10000],
-        },
-        daily: {
-          time: ['2026-01-01'],
-          weather_code: [1],
-          temperature_2m_max: [temp + 2],
-          temperature_2m_min: [temp - 4],
-          precipitation_sum: [0],
-        },
+    it('getRouteWeatherForecast interroga MET Norway lungo partenza, punto intermedio e arrivo', async () => {
+      const mockMetNoPayload = (temp: number) => ({
+        source: 'MET Norway Locationforecast 2.0 (CC BY 4.0)',
+        temperature: temp,
+        humidity: 60,
+        pressure: 1015,
+        cloudCover: 20,
+        windSpeedKmh: 8,
+        windDirectionDeg: 180,
+        precipitationMm: 0,
+        precipitationProbability: 10,
+        precipitationType: 'none',
+        symbolCode: 'fair_day',
+        isDay: true,
+        timeseries: [
+          {
+            time: '2026-01-01T10:00:00Z',
+            temperature: temp,
+            windSpeed: 2.2,
+            windDirectionDeg: 180,
+            cloudCover: 20,
+            precipitation: 0,
+            probabilityOfPrecipitation: 10,
+            symbolCode: 'fair_day',
+          },
+        ],
       });
 
-      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
-        ok: true,
-        json: async () => [
-          mockWeatherPayload(14),
-          mockWeatherPayload(16),
-          mockWeatherPayload(18),
-        ],
-      } as unknown as Response);
+      vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce({ ok: true, json: async () => mockMetNoPayload(14) } as unknown as Response)
+        .mockResolvedValueOnce({ ok: true, json: async () => mockMetNoPayload(16) } as unknown as Response)
+        .mockResolvedValueOnce({ ok: true, json: async () => mockMetNoPayload(18) } as unknown as Response);
 
       const routeForecast = await getRouteWeatherForecast([
         [7.68, 45.07],

@@ -38,6 +38,15 @@ const DEFAULT_AD_PAIR: [AdPairSlot, AdPairSlot] = [
   },
 ];
 
+function sanitizeBannerSubtitle(text: string | undefined, fallback: string): string {
+  const cleaned = String(text || '')
+    .replace(/\s+(?:a|da|per)\s+\d+(?:[.,]\d+)?\s*(?:π|Pi)\b/gi, '')
+    .replace(/\b\d+(?:[.,]\d+)?\s*(?:π|Pi)\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return cleaned || fallback;
+}
+
 function collectDynamicH2wSlots(): AdPairSlot[] {
   const results: AdPairSlot[] = [];
 
@@ -75,7 +84,7 @@ function collectDynamicH2wSlots(): AdPairSlot[] {
         source: 'H2W_ADS',
         badge: bizAny.videoAdUrl ? 'H2W ADS · VIDEO SPOT' : 'H2W ADS · LOCALE',
         title: bizAny.name,
-        subtitle: bizAny.adHeadline || bizAny.promo || `${bizAny.city} · Vetrina Pi`,
+        subtitle: sanitizeBannerSubtitle(bizAny.adHeadline || bizAny.promo, `${bizAny.city} · Vetrina Pi`),
         rewardPi: 0,
         videoUrl: bizAny.videoAdUrl || undefined,
         posterUrl: bizAny.flyerUrl || undefined,
@@ -314,7 +323,6 @@ export const DisappearingAdBanner: React.FC<DisappearingAdBannerProps> = ({
     isLeaving ? 'opacity-0 translate-y-2 scale-[0.98]' : 'opacity-100 translate-y-0 scale-100'
   }`;
 
-  // FORMATO MINI / COMPATTO PER SPAZI STRETTI O SOVRAIMPRESSIONE VIDEO
   if (effectiveSize === 'mini' || effectiveSize === 'compact' || effectiveSize === 'video_tile') {
     const isVideoAd = Boolean(activeMiniSlot.videoUrl);
     return (
@@ -412,7 +420,6 @@ export const DisappearingAdBanner: React.FC<DisappearingAdBannerProps> = ({
     );
   }
 
-  // FORMATO AMPIO (CARD 1+1: H2W ADS VIDEO/BANNER + PI ADS NETWORK)
   return (
     <div ref={hostRef} className={`w-full ${className}`}>
       <div

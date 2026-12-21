@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Camera, X, RefreshCw, ExternalLink, AlertCircle, MapPin } from 'lucide-react';
 import { fetchNearbyLiveWebcams, type LiveWebcamItem } from '@/lib/webcamService';
+import { toSafeExternalUrl } from '@/lib/urlSafety';
 
 interface LiveWebcamsModalProps {
   isOpen: boolean;
@@ -133,15 +134,17 @@ export default function LiveWebcamsModal({
                             })
                           : 'Windy'}
                       </span>
-                      <a
-                        href={cam.windyPageUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-sky-300 hover:text-sky-200 font-bold inline-flex items-center gap-1"
-                      >
-                        <span>Apri su Windy</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
+                      {toSafeExternalUrl(cam.windyPageUrl) && (
+                        <a
+                          href={toSafeExternalUrl(cam.windyPageUrl) ?? undefined}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-sky-300 hover:text-sky-200 font-bold inline-flex items-center gap-1"
+                        >
+                          <span>Apri su Windy</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
                     </div>
                   </div>
                 </div>

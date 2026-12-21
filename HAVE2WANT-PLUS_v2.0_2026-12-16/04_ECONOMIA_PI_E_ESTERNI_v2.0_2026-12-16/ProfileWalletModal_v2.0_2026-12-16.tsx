@@ -70,6 +70,7 @@ export interface ProfileWalletModalProps {
   proximityLabel?: string;
   initialTab?: 'PROFILO' | 'WALLET' | 'PI_ADS' | 'STRUMENTI';
   embedded?: boolean;
+  onOpenTrackTrickPage?: () => void;
 }
 
 type ProfileSectionKey = 'PUBBLICA' | 'PRIVATA' | 'AD_STREAM' | 'STRUMENTI';
@@ -103,6 +104,7 @@ export default function ProfileWalletModal({
   proximityLabel = 'Tutto il Mondo',
   initialTab = 'PROFILO',
   embedded = false,
+  onOpenTrackTrickPage,
 }: ProfileWalletModalProps) {
   const { user } = useAuth();
   const [activeSection, setActiveSection] = useState<ProfileSectionKey>(() =>
@@ -169,6 +171,14 @@ export default function ProfileWalletModal({
       onCycleProximity
   );
 
+  const handleOpenTrackTrick = () => {
+    if (onOpenTrackTrickPage) {
+      onOpenTrackTrickPage();
+    } else {
+      setShowTrackTrick(true);
+    }
+  };
+
   return (
     <>
       <div
@@ -182,7 +192,7 @@ export default function ProfileWalletModal({
         <div className="relative w-full max-w-3xl bg-black rounded-2xl overflow-hidden flex flex-col text-white border-0">
           {!embedded && (
             <div className="flex items-center justify-between pr-4 border-b border-zinc-900">
-              <PageHeader icon={<User className="w-4 h-4" />} title="Profilo & Wallet" />
+              <PageHeader icon={<User className="w-4 h-4" />} title="Profilo & Account Pi" />
               {onClose && (
                 <button
                   type="button"
@@ -354,7 +364,7 @@ export default function ProfileWalletModal({
             )}
 
             {/* =====================================================
-                2. SEZIONE PRIVATA & PROTETTA (Portafoglio, Credenziali,
+                2. SEZIONE PRIVATA & PROTETTA (Credenziali, Piani, Pi SDK,
                    TrackTrick privato — solo SDK ufficiali Pi / Firebase Auth)
                ===================================================== */}
             {activeSection === 'PRIVATA' && (
@@ -449,7 +459,7 @@ export default function ProfileWalletModal({
                 {/* TrackTrick AI privato utente */}
                 <button
                   type="button"
-                  onClick={() => setShowTrackTrick(true)}
+                  onClick={handleOpenTrackTrick}
                   className="w-full p-3.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border-0 flex items-center justify-between cursor-pointer"
                 >
                   <div className="flex items-center gap-2.5 text-left">
@@ -483,7 +493,7 @@ export default function ProfileWalletModal({
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setShowTrackTrick(true)}
+                  onClick={handleOpenTrackTrick}
                   className="min-h-[48px] p-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 text-left flex items-center gap-2.5 cursor-pointer"
                 >
                   <Radar className="w-4 h-4 text-[#00ff66] shrink-0" />

@@ -60,6 +60,7 @@ import {
 } from './server/pricing/core';
 import {
   PriceLockError,
+  computePricingQuote,
   consumePriceLock,
   createPriceLock,
   getPriceLock,
@@ -292,6 +293,47 @@ function isAllowedRainViewerUrl(rawUrl: string): boolean {
   } catch {
     return false;
   }
+}
+
+const TRANSPARENT_1X1_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+  'base64'
+);
+
+function isValidRasterImageBuffer(buf: Buffer): boolean {
+  if (!buf || buf.length < 8) return false;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return true;
+  }
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+  // GIF: GIF87a / GIF89a
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) return true;
+  // WebP: RIFF....WEBP
+  if (
+    buf.length >= 12 &&
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function resolvePiCorsOrigin(reqOrigin: string | undefined): string | null {
@@ -658,6 +700,23 @@ async function startServer() {
         success: false,
         error: err?.message || 'Catalogo valute temporaneamente non disponibile',
       });
+    }
+  });
+
+  app.get('/api/pricing/quote', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    try {
+      const quote = await computePricingQuote({
+        countryCode: (req.query?.countryCode as string) || 'IT',
+        durationDays: req.query?.durationDays ? Number(req.query.durationDays) : 7,
+      });
+      return res.status(200).json({
+        success: true,
+        sandbox: process.env.VITE_PI_SANDBOX === 'true',
+        ...quote,
+      });
+    } catch (err) {
+      return sendPriceLockError(res, err);
     }
   });
 
@@ -1126,7 +1185,7 @@ async function startServer() {
         timestamp: timeMs,
         isNowcast: false,
         label: i === 0 ? 'Adesso' : `${i * 10} min fa`,
-        wmsLayer: 'dwd:Radarfilm_Aktuell',
+        wmsLayer: 'dwd:Niederschlagsradar',
       });
     }
     frames.push({
@@ -1134,7 +1193,7 @@ async function startServer() {
       timestamp: baseTime + 30 * 60 * 1000,
       isNowcast: true,
       label: '+30 min Nowcast',
-      wmsLayer: 'dwd:FX-Produkt',
+      wmsLayer: 'dwd:RADOLAN-RY',
     });
 
     const payload = {
@@ -1153,6 +1212,54 @@ async function startServer() {
     dwdTimelineCache = { data: payload, timestamp: now };
     res.setHeader('Cache-Control', 'public, max-age=180');
     return res.status(200).json(payload);
+  });
+
+  // Proxy sicuro tile DWD WMS: valida sempre i magic byte PNG/immagine evitando ServiceExceptionReport XML/HTML (InvalidStateError)
+  app.get('/api/weather/dwd-radar/tile', async (req, res) => {
+    const rawLayer = typeof req.query.layers === 'string' ? req.query.layers.trim() : 'dwd:Niederschlagsradar';
+    const layerMap: Record<string, string> = {
+      'dwd:Niederschlagsradar': 'dwd:Niederschlagsradar',
+      'dwd:RADOLAN-RY': 'dwd:RADOLAN-RY',
+      'dwd:Radarfilm_Aktuell': 'dwd:Niederschlagsradar',
+      'dwd:FX-Produkt': 'dwd:Niederschlagsradar',
+    };
+    const safeLayer = layerMap[rawLayer] || 'dwd:Niederschlagsradar';
+
+    const rawBbox = typeof req.query.bbox === 'string' ? req.query.bbox : '';
+    const bboxParts = rawBbox.split(',').map((v) => Number(v.trim()));
+    if (bboxParts.length !== 4 || bboxParts.some((n) => !Number.isFinite(n))) {
+      return res.status(400).json({ error: 'Parametro bbox non valido per tile DWD.' });
+    }
+
+    const reqWidth = Math.min(512, Math.max(64, Number(req.query.width) || 256));
+    const reqHeight = Math.min(512, Math.max(64, Number(req.query.height) || 256));
+
+    try {
+      const targetUrl = `https://maps.dwd.de/geoserver/dwd/wms?service=WMS&version=1.3.0&request=GetMap&layers=${encodeURIComponent(
+        safeLayer
+      )}&styles=&format=image/png&transparent=true&crs=EPSG:3857&width=${reqWidth}&height=${reqHeight}&bbox=${bboxParts.join(',')}`;
+      const upstream = await fetch(targetUrl, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(7000),
+      });
+      const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
+      if (upstream.ok && contentType.startsWith('image/')) {
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        if (isValidRasterImageBuffer(buf)) {
+          res.setHeader('Content-Type', contentType);
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('Cache-Control', 'public, max-age=180');
+          return res.status(200).send(buf);
+        }
+      }
+    } catch {
+      // Fallback trasparente sicuro: impedisce InvalidStateError su createImageBitmap in MapLibre
+    }
+
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    return res.status(200).send(TRANSPARENT_1X1_PNG);
   });
 
   // MET Norway MetAlerts 2.0 / CAP (/api/weather/metalerts) - Allerte meteo ufficiali con filtro geografico
@@ -1306,6 +1413,22 @@ async function startServer() {
     return res.status(200).json({ configured: Boolean(getTomTomServerKey()) });
   });
 
+  app.get('/api/media/cloudinary-config', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const cloudName = (process.env.CLOUDINARY_CLOUD_NAME || '').trim();
+    const uploadPreset = (process.env.CLOUDINARY_UPLOAD_PRESET || '').trim();
+    const configured =
+      Boolean(cloudName) &&
+      Boolean(uploadPreset) &&
+      cloudName !== 'PLACEHOLDER' &&
+      uploadPreset !== 'PLACEHOLDER';
+    return res.status(200).json({
+      configured,
+      cloudName: configured ? cloudName : '',
+      uploadPreset: configured ? uploadPreset : '',
+    });
+  });
+
   app.get('/api/tomtom/traffic-flow/:z/:x/:y', async (req, res) => {
     const key = getTomTomServerKey();
     if (!key) {
@@ -1327,8 +1450,12 @@ async function startServer() {
       if (!upstream.ok) {
         return res.status(upstream.status).end();
       }
+      const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
       const buf = Buffer.from(await upstream.arrayBuffer());
-      res.setHeader('Content-Type', 'image/png');
+      if (!contentType.startsWith('image/') || !isValidRasterImageBuffer(buf)) {
+        return res.status(502).end();
+      }
+      res.setHeader('Content-Type', contentType);
       res.setHeader('Cache-Control', 'public, max-age=120');
       return res.status(200).send(buf);
     } catch {
@@ -1704,12 +1831,15 @@ async function startServer() {
         return res.status(upstream.status).end();
       }
 
-      const contentType = upstream.headers.get('content-type') || 'image/png';
-      const arrayBuf = await upstream.arrayBuffer();
+      const contentType = (upstream.headers.get('content-type') || 'image/png').toLowerCase();
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (!contentType.startsWith('image/') || !isValidRasterImageBuffer(buf)) {
+        return res.status(502).end();
+      }
       res.setHeader('Content-Type', contentType);
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Cache-Control', 'public, max-age=300');
-      return res.status(200).send(Buffer.from(arrayBuf));
+      return res.status(200).send(buf);
     } catch {
       return res.status(502).end();
     }

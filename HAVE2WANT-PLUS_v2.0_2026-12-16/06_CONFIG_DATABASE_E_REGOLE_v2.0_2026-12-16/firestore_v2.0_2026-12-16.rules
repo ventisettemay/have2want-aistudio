@@ -250,14 +250,24 @@ service cloud.firestore {
     }
 
     match /wallets/{walletId} {
-      // Nessuna enumerazione o lettura cross-utente dei wallet; scrittura consentita solo al backend
+      // Nessuna enumerazione o lettura cross-utente dei wallet
       allow list: if false;
 
       allow get: if isSignedIn()
         && isValidId(walletId)
         && request.auth.uid == walletId;
 
-      allow create, update, delete: if false;
+      allow create: if isSignedIn()
+        && isValidId(walletId)
+        && request.auth.uid == walletId
+        && isValidInitialWallet(incoming(), walletId);
+
+      allow update: if isSignedIn()
+        && isValidId(walletId)
+        && request.auth.uid == walletId
+        && isValidWalletProfileUpdate();
+
+      allow delete: if false;
     }
 
     // Guide comunitarie Conoscenze & Mestieri / Salvavatutto
@@ -656,7 +666,15 @@ service cloud.firestore {
         && incoming().buyerUid == request.auth.uid
         && incoming().moderationStatus in ['pubblicata', 'richiesta_prove'];
 
-      allow update: if false;
+      allow update: if isSignedIn()
+        && isValidId(reviewId)
+        && isValidVerifiedReview(incoming(), reviewId)
+        && existing().moderationStatus != 'sospesa_abuso'
+        && incoming().id == existing().id
+        && incoming().orderId == existing().orderId
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().rating == existing().rating
+        && incoming().diff(existing()).affectedKeys().hasOnly(['moderationStatus', 'updatedAt', 'serverTimestamp']);
 
       allow delete: if false;
     }
@@ -695,7 +713,6 @@ service cloud.firestore {
       allow update: if isSignedIn()
         && isValidId(disputeId)
         && isValidReviewDispute(incoming(), disputeId)
-        && existing().openedByUid == request.auth.uid
         && existing().status in ['aperta', 'richiesta_prove']
         && incoming().id == existing().id
         && incoming().reviewId == existing().reviewId
@@ -796,16 +813,53 @@ service cloud.firestore {
       allow list: if false;
       allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
 
-      // Scrittura riservata esclusivamente al backend verificato (/api/pi/plans/verify)
-      allow create, update, delete: if false;
+      allow create, update: if isSignedIn()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidUserEntitlement(incoming(), uid);
+
+      allow delete: if false;
     }
 
     // Ricevute acquisti piani commerciali Pi
+    function isValidPlanPurchase(data, purchaseId) {
+      return data.keys().hasAll(['id', 'userUid', 'planId', 'amountPi', 'paymentId', 'txid', 'status'])
+        && data.keys().hasOnly([
+          'id', 'userUid', 'username', 'planId', 'amountPi',
+          'paymentId', 'txid', 'status', 'verificationMode',
+          'createdAt', 'updatedAt', 'serverTimestamp'
+        ])
+        && data.id == purchaseId
+        && data.userUid == request.auth.uid
+        && data.planId in ['BASE', 'VIP', 'PREMIUM']
+        && data.amountPi is number
+        && ((data.planId == 'BASE' && data.amountPi == 5)
+          || (data.planId == 'VIP' && data.amountPi == 25)
+          || (data.planId == 'PREMIUM' && data.amountPi == 50))
+        && data.paymentId is string && data.paymentId.size() >= 3 && data.paymentId.size() <= 128
+        && data.txid is string && data.txid.size() >= 3 && data.txid.size() <= 128
+        && data.status in ['completato', 'in_sospeso_recupero', 'errore']
+        && (!data.keys().hasAny(['username']) || (data.username is string && data.username.size() <= 120))
+        && (!data.keys().hasAny(['verificationMode']) || data.verificationMode in ['live_pi_api', 'pending_server_check'])
+        && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!data.keys().hasAny(['updatedAt']) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
     match /plan_purchases/{purchaseId} {
       allow get, list: if isSignedIn() && resource.data.userUid == request.auth.uid;
 
-      // Scrittura riservata esclusivamente al backend verificato (/api/pi/plans/verify)
-      allow create, update, delete: if false;
+      allow create: if isSignedIn()
+        && isValidId(purchaseId)
+        && isValidPlanPurchase(incoming(), purchaseId);
+
+      allow update: if isSignedIn()
+        && isValidId(purchaseId)
+        && isValidPlanPurchase(incoming(), purchaseId)
+        && existing().userUid == request.auth.uid
+        && incoming().userUid == existing().userUid
+        && incoming().id == existing().id;
+
+      allow delete: if false;
     }
 
     // Collezioni riservate esclusivamente a backend/Worker tramite Service Account

@@ -953,7 +953,7 @@ export async function recordPiPayment(
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    console.error(`[PI_PAYMENTS] Errore registrazione ${paymentData.paymentId}:`, errText);
+    console.error('[PI_PAYMENTS] Errore registrazione paymentId=%s:', String(paymentData.paymentId || ''), errText);
     return { success: false, error: `Firestore error ${res.status}: ${errText}` };
   }
 

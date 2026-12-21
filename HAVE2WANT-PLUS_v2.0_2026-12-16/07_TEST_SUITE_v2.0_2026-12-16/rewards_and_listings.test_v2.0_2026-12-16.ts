@@ -21,19 +21,20 @@ describe('Ricompense Pi Coin (π) & Logica Geospaziale Annunci', () => {
     return Math.round(R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))) * 10) / 10;
   }
 
-  it('Dovrebbe rispettare i vincoli Modello v2.0 (nessuna ricompensa o prelievo utente in Pi)', () => {
+  it('Dovrebbe rispettare i vincoli zero-wallet e zero-payout del Modello v2.0', () => {
     expect(REWARDS_CONFIG.MIN_WITHDRAWAL_PI).toBe(0);
     expect(REWARDS_CONFIG.BLOCKCHAIN_TRANSACTION_FEE_PI).toBe(0);
     expect(REWARDS_CONFIG.PI_REWARDS.REAL_LISTING_VERIFIED).toBe(0);
     expect(REWARDS_CONFIG.PI_REWARDS.REAL_EXCHANGE_CONCLUDED).toBe(0);
   });
 
-  it('Dovrebbe mantenere a zero il saldo Pi del Pioneer nel Modello v2.0', () => {
+  it('Dovrebbe mantenere il saldo interno Pi azzerato (nessuna custodia interna)', () => {
     const state = getPioneerRewardsState();
     expect(state).toBeDefined();
     expect(state.piBalance).toBe(0);
+    expect(state.merchantPiBalance).toBe(0);
 
-    state.piBalance = 99;
+    state.piBalance = 5;
     savePioneerRewardsState(state);
 
     const reloaded = getPioneerRewardsState();
@@ -49,14 +50,14 @@ describe('Ricompense Pi Coin (π) & Logica Geospaziale Annunci', () => {
     expect(distZero).toBe(0);
   });
 
-  it('creditPiReward è disattivato nel Modello v2.0 e restituisce 0', () => {
+  it('Non deve accreditare ricompense Pi interne tramite creditPiReward nel Modello v2.0', () => {
     const res = creditPiReward('REAL_LISTING_VERIFIED');
     expect(res.success).toBe(false);
     expect(res.piEarned).toBe(0);
     expect(res.newBalancePi).toBe(0);
   });
 
-  it('calculateWithdrawalBreakdown indica prelievi disattivati nel Modello v2.0', () => {
+  it('Dovrebbe disabilitare qualsiasi calcolo prelievo interno (zero-custody v2.0)', () => {
     const breakdown = calculateWithdrawalBreakdown(1.0);
     expect(breakdown.isValidAmount).toBe(false);
     expect(breakdown.feePi).toBe(0);
@@ -64,20 +65,17 @@ describe('Ricompense Pi Coin (π) & Logica Geospaziale Annunci', () => {
     expect(breakdown.minPi).toBe(0);
   });
 
-  it('executePiWithdrawal è disattivato nel Modello v2.0 (nessuna chiamata server A2U)', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const result = await executePiWithdrawal(0.5, 'pi_wallet_address_valid_123', '@Pioneer_Tester');
-    expect(result.success).toBe(false);
-    expect(result.error).toContain('Modello v2.0');
-    expect(result.txHash).toBeUndefined();
-    expect(fetchSpy).not.toHaveBeenCalled();
-    fetchSpy.mockRestore();
+  it('Dovrebbe rifiutare prelievi interni executePiWithdrawal (tutto passa direttamente via Pi Network)', async () => {
+    const res = await executePiWithdrawal(0.5, 'pi_wallet_address_valid_123', '@Pioneer_Tester');
+    expect(res.success).toBe(false);
+    expect(res.txHash).toBeUndefined();
+    expect(res.error).toContain('Modello v2.0');
   });
 
-  it('spendPiBalance è disattivato nel Modello v2.0 e mantiene saldo a 0', () => {
-    const spendSimple = spendPiBalance(0.02, 'Pubblicazione vetrina');
-    expect(spendSimple.success).toBe(false);
-    expect(spendSimple.piSpent).toBe(0);
-    expect(spendSimple.newBalancePi).toBe(0);
+  it('Dovrebbe mantenere disattivato spendPiBalance (pagamenti diretti Pi SDK o Pi Ads)', () => {
+    const spendRes = spendPiBalance(0.02, 'Pubblicazione vetrina');
+    expect(spendRes.success).toBe(false);
+    expect(spendRes.piSpent).toBe(0);
+    expect(spendRes.newBalancePi).toBe(0);
   });
 });

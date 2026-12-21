@@ -173,6 +173,22 @@ export const TRACKABLE_SATELLITES_METADATA: Record<SatelliteId, SatelliteCatalog
     orbitRegime: 'LEO',
     isPhysicalSpacecraft: true,
   },
+  WORLD_PRODUCTS_SAT: {
+    satelliteId: 'WORLD_PRODUCTS_SAT',
+    noradId: 40697,
+    officialName: 'SENTINEL-2A',
+    operator: 'ESA Copernicus (Open Telemetry)',
+    orbitRegime: 'LEO-SSO',
+    isPhysicalSpacecraft: true,
+  },
+  TRACKTRICK_SAT: {
+    satelliteId: 'TRACKTRICK_SAT',
+    noradId: 42063,
+    officialName: 'SENTINEL-2B',
+    operator: 'ESA Copernicus (Open Telemetry)',
+    orbitRegime: 'LEO-SSO',
+    isPhysicalSpacecraft: true,
+  },
 };
 
 const DEG_TO_RAD = Math.PI / 180;

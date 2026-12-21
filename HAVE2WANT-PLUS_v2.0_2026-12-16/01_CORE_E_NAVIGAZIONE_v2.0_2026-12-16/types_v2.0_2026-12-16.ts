@@ -101,7 +101,7 @@ export interface UserTrustRating {
     2: number;
     1: number;
   };
-  financialLockValidated: boolean; // True solo se Quota X ufficiale di interazione (0.25 π) è stata convalidata
+  financialLockValidated: boolean; // True se interazione verificata tramite ordine o sessione autenticata Pi SDK
   antiSelfSponsorshipShieldActive: boolean; // Blocco IP/Fingerprint hardware per impedire recensioni duplicate
 }
 
@@ -113,7 +113,7 @@ export interface DiscreetAIReviewFeedback {
   targetId: string;
   targetName: string;
   stars: number; // 1 to 5
-  interactionQuotaPiPaid: number; // Quota X ufficiale: 0.25 π
+  interactionQuotaPiPaid: number; // Eventuale importo Pi registrato sulla transazione P2P (0 nel flusso gratuito v2.0)
   isAIGeneratedCivilText: boolean; // True per valutazioni 1-3 stelle
   selectedIssues: string[]; // Micro-questionario deterministico
   civilReviewText: string; // Testo oggettivo, formale e civile generato dall'IA Discreta
@@ -221,7 +221,7 @@ export interface AdRewardTokenomicsState {
   adStreamEnabled?: boolean;
   userAdCreditBalancePi: number; // Accumulated Pi Coin credits from ad rewards or community sponsorships
   appCreditsPi?: number;
-  fixedInteractionFeePi: number; // Quota X ufficiale: 0.25 π per chat / P2P connection
+  fixedInteractionFeePi: number; // Nel modello v2.0 = 0 (chat P2P gratuita supportata da Pi Ads SDK)
   totalInteractionsExecuted: number;
   savedPiViaAds: number;
   totalAdsWatched?: number;
