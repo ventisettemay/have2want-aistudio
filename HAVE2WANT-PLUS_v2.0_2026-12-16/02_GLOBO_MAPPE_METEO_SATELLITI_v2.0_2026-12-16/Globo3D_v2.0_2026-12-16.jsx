@@ -325,24 +325,9 @@ export default function Globo3D({
     // Nome paese (Bianco puro su Nero)
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
-    const maxLen = listingsCount > 0 ? 8 : 11;
+    const maxLen = 11;
     const displayName = country.name.length > maxLen ? country.name.slice(0, maxLen - 1) + '…' : country.name;
     ctx.fillText(displayName, 46, 28);
-
-    // Badge con conteggio annunci presenti nel territorio (Nero su Verde Neon)
-    if (listingsCount > 0) {
-      const bx = 180, by = 28, br = 13;
-      ctx.fillStyle = '#00ff66';
-      ctx.beginPath();
-      ctx.arc(bx, by, br, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#000000';
-      ctx.font = '900 12px system-ui, -apple-system, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(listingsCount), bx, by);
-    }
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.minFilter = THREE.LinearFilter;
