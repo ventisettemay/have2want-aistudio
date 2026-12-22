@@ -201,14 +201,14 @@ export default function VetrinaKmZero({
     <div
       className={
         embedded
-          ? 'w-full h-full flex flex-col p-2 sm:p-5 bg-black overflow-y-auto items-center'
+          ? 'w-full h-full flex flex-col p-2 sm:p-5 bg-black overflow-hidden items-center'
           : 'fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200'
       }
     >
       <div
         className={
           embedded
-            ? 'relative w-full max-w-5xl bg-black border-0 flex flex-col text-white overflow-hidden'
+            ? 'relative w-full max-w-5xl flex-1 min-h-0 bg-black border-0 flex flex-col text-white overflow-hidden'
             : 'relative w-full max-w-4xl max-h-[92vh] bg-zinc-950 border-0 shadow-2xl flex flex-col text-white overflow-hidden'
         }
       >
@@ -245,7 +245,7 @@ export default function VetrinaKmZero({
         </div>
 
         {/* Corpo scorrevole */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-3 sm:p-5 space-y-4">
           <DisappearingAdBanner placement="vetrina_km0" />
 
           {showUploadForm && (

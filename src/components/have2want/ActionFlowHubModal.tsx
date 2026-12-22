@@ -74,19 +74,19 @@ export default function ActionFlowHubModal({
       <div
         className={
           embedded
-            ? 'w-full h-full flex items-start justify-center p-2 sm:p-5 bg-black overflow-y-auto'
+            ? 'w-full h-full flex flex-col items-center p-2 sm:p-5 bg-black overflow-hidden'
             : 'fixed inset-0 z-50 pt-14 flex items-center justify-center p-3 sm:p-6 bg-black/90 backdrop-blur-md'
         }
       >
         <div
           className={
             embedded
-              ? 'relative w-full max-w-4xl bg-black border-0 overflow-hidden flex flex-col text-white'
+              ? 'relative w-full max-w-4xl flex-1 min-h-0 bg-black border-0 overflow-hidden flex flex-col text-white'
               : 'relative w-full max-w-3xl max-h-[90vh] bg-zinc-950 border-0 overflow-hidden flex flex-col text-white'
           }
         >
           {/* Testata dedicata ActionFlow Hub senza cornici né bottoni */}
-          <div className="flex items-center justify-between px-4 py-2 border-0">
+          <div className="flex items-center justify-between px-4 py-2 border-0 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <svg
                 viewBox="0 0 24 24"
@@ -149,7 +149,7 @@ export default function ActionFlowHubModal({
             </div>
           </div>
 
-          <div className="px-4 pb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+          <div className="px-4 pb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 shrink-0">
             <span>
               Zona attiva: <strong className="text-lime-300">{geoLabel || 'Mondo'}</strong> ({countryCode}) · {slots.filter((s) => s.isConfigured).length}/{slots.length} slot attivi
             </span>
@@ -175,7 +175,7 @@ export default function ActionFlowHubModal({
             </div>
           </div>
 
-          <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+          <div className="flex-1 min-h-0 p-4 sm:p-5 overflow-y-auto overscroll-y-contain touch-pan-y space-y-4">
             <DisappearingAdBanner placement="actionflow_hub" />
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">

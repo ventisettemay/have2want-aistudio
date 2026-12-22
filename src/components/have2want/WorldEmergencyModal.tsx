@@ -59,14 +59,14 @@ export default function WorldEmergencyModal({
     <div
       className={
         embedded
-          ? 'w-full h-full flex items-start sm:items-center justify-center p-3 sm:p-6 bg-black overflow-y-auto font-sans'
+          ? 'w-full h-full flex flex-col items-center p-2 sm:p-5 bg-black overflow-hidden font-sans'
           : 'fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fade-in font-sans'
       }
     >
       <div
         className={
           embedded
-            ? 'w-full max-w-2xl bg-black border-0 overflow-hidden flex flex-col'
+            ? 'w-full max-w-2xl flex-1 min-h-0 bg-black border-0 overflow-hidden flex flex-col'
             : 'w-full max-w-lg bg-zinc-950 border-0 overflow-hidden flex flex-col max-h-[90vh]'
         }
       >
@@ -86,7 +86,7 @@ export default function WorldEmergencyModal({
         )}
 
         {/* Selettore Nazione (36+ Paesi + Standard Internazionale 112) */}
-        <div className="px-5 py-2.5 bg-zinc-950 border-0 flex items-center justify-between gap-3">
+        <div className="px-5 py-2.5 bg-zinc-950 border-0 flex items-center justify-between gap-3 shrink-0">
           <span className="text-xs text-slate-400 flex items-center gap-1.5 whitespace-nowrap font-medium">
             <Globe2 className="w-3.5 h-3.5 text-sky-400" /> Nazione:
           </span>
@@ -104,7 +104,7 @@ export default function WorldEmergencyModal({
         </div>
 
         {/* Elenco Numeri a Chiamata Diretta tel: */}
-        <div className="p-5 space-y-3 overflow-y-auto flex-1">
+        <div className="p-5 space-y-3 overflow-y-auto overscroll-y-contain touch-pan-y flex-1 min-h-0">
           <DisappearingAdBanner placement="soccorso" />
           {/* Numero Unico Europeo / 911 */}
           <a

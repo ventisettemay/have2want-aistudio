@@ -76,7 +76,7 @@ export default function ProdottiMondoPage({
   }, [searchQuery, selectedCategory]);
 
   return (
-    <div className="w-full h-full overflow-y-auto bg-zinc-950 text-white p-4 sm:p-6">
+    <div className="w-full h-full min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y bg-zinc-950 text-white p-4 sm:p-6">
       <div className="max-w-5xl mx-auto space-y-4 pb-20">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">

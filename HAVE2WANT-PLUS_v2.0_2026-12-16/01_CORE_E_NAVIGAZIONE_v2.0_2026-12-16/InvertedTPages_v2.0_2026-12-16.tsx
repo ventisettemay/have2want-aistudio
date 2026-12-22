@@ -73,43 +73,45 @@ export function PubblicitaPage({
 
       <div className="flex-1 min-h-0 overflow-hidden relative">
         {selectedFlow === 'HOME' && (
-          <div className="w-full h-full overflow-y-auto flex flex-col items-center justify-center p-5 bg-zinc-950 space-y-5">
-            <div className="w-full max-w-2xl">
-              <TerritorialAdBanner />
-            </div>
-            <div className="w-full max-w-2xl">
-              <DisappearingAdBanner placement="pubblicita_page" />
-            </div>
-            <div className="w-full max-w-md grid grid-cols-1 gap-4">
-              <button
-                type="button"
-                id="btn-pubblicita-tab-studio"
-                onClick={() => setSelectedFlow('STUDIO')}
-                className="p-4 bg-zinc-900/70 hover:bg-zinc-900 border-0 text-left flex items-center gap-4 cursor-pointer transition-all"
-              >
-                <div className="w-11 h-11 rounded-full bg-[#00ff66]/15 text-[#00ff66] flex items-center justify-center shrink-0">
-                  <Palette className="w-5 h-5" />
-                </div>
-                <div>
-                  <span className="text-sm font-black text-white block">Crea creatività</span>
-                  <span className="text-xs text-zinc-400">Prepara locandine e grafiche per campagne</span>
-                </div>
-              </button>
+          <div className="w-full h-full overflow-y-auto overscroll-y-contain touch-pan-y flex flex-col items-center p-5 bg-zinc-950">
+            <div className="w-full my-auto flex flex-col items-center space-y-5">
+              <div className="w-full max-w-2xl">
+                <TerritorialAdBanner />
+              </div>
+              <div className="w-full max-w-2xl">
+                <DisappearingAdBanner placement="pubblicita_page" />
+              </div>
+              <div className="w-full max-w-md grid grid-cols-1 gap-4">
+                <button
+                  type="button"
+                  id="btn-pubblicita-tab-studio"
+                  onClick={() => setSelectedFlow('STUDIO')}
+                  className="p-4 bg-zinc-900/70 hover:bg-zinc-900 border-0 text-left flex items-center gap-4 cursor-pointer transition-all"
+                >
+                  <div className="w-11 h-11 rounded-full bg-[#00ff66]/15 text-[#00ff66] flex items-center justify-center shrink-0">
+                    <Palette className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <span className="text-sm font-black text-white block">Crea creatività</span>
+                    <span className="text-xs text-zinc-400">Prepara locandine e grafiche per campagne</span>
+                  </div>
+                </button>
 
-              <button
-                type="button"
-                id="btn-pubblicita-tab-sponsor"
-                onClick={() => setSelectedFlow('SPONSOR')}
-                className="p-4 bg-zinc-900/70 hover:bg-zinc-900 border-0 text-left flex items-center gap-4 cursor-pointer transition-all"
-              >
-                <div className="w-11 h-11 rounded-full bg-amber-400/15 text-amber-300 flex items-center justify-center shrink-0">
-                  <Megaphone className="w-5 h-5" />
-                </div>
-                <div>
-                  <span className="text-sm font-black text-white block">Promuovi attività</span>
-                  <span className="text-xs text-zinc-400">Banner a comparsa, scomparsa e spazi fissi</span>
-                </div>
-              </button>
+                <button
+                  type="button"
+                  id="btn-pubblicita-tab-sponsor"
+                  onClick={() => setSelectedFlow('SPONSOR')}
+                  className="p-4 bg-zinc-900/70 hover:bg-zinc-900 border-0 text-left flex items-center gap-4 cursor-pointer transition-all"
+                >
+                  <div className="w-11 h-11 rounded-full bg-amber-400/15 text-amber-300 flex items-center justify-center shrink-0">
+                    <Megaphone className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <span className="text-sm font-black text-white block">Promuovi attività</span>
+                    <span className="text-xs text-zinc-400">Banner a comparsa, scomparsa e spazi fissi</span>
+                  </div>
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -313,7 +315,7 @@ export function MarketEsterniPage({
   const quickMarketplaces = getMarketplaces(activeCountryKey);
 
   return (
-    <div className="w-full h-full overflow-y-auto bg-zinc-950 text-white p-4 sm:p-6">
+    <div className="w-full h-full overflow-y-auto overscroll-y-contain touch-pan-y bg-zinc-950 text-white p-4 sm:p-6">
       <div className="max-w-4xl mx-auto space-y-5 pb-16">
         <DisappearingAdBanner placement="market_esterni" />
 
@@ -546,13 +548,11 @@ export function InvertedTNavigatorOverlay({
   };
 
   const handleVerticalBandTouchStart = (e: React.TouchEvent) => {
-    e.stopPropagation();
     const t = e.touches?.[0];
     if (t) vStartRef.current = { x: t.clientX, y: t.clientY };
   };
 
   const handleVerticalBandTouchEnd = (e: React.TouchEvent) => {
-    e.stopPropagation();
     const start = vStartRef.current;
     vStartRef.current = null;
     const t = e.changedTouches?.[0];
@@ -560,14 +560,20 @@ export function InvertedTNavigatorOverlay({
     const dy = t.clientY - start.y;
     const dx = t.clientX - start.x;
     if (isHome && Math.abs(dy) >= SWIPE_THRESHOLD_PX && Math.abs(dy) >= Math.abs(dx)) {
+      e.stopPropagation();
       onVerticalChange(wrapVerticalLevel(verticalLevel + (dy < 0 ? 1 : -1)));
     } else if (
       isInBottom20Percent(start.y) &&
       Math.abs(dx) >= SWIPE_THRESHOLD_PX &&
       Math.abs(dx) > Math.abs(dy)
     ) {
+      e.stopPropagation();
       onHorizontalChange(wrapHorizontalIndex(horizontalIndex + (dx < 0 ? 1 : -1)));
     }
+  };
+
+  const handleVerticalBandTouchCancel = () => {
+    vStartRef.current = null;
   };
 
   const handleVerticalBandPointerDown = (e: React.PointerEvent) => {
@@ -583,40 +589,91 @@ export function InvertedTNavigatorOverlay({
     const dy = e.clientY - start.y;
     const dx = e.clientX - start.x;
     if (isHome && Math.abs(dy) >= SWIPE_THRESHOLD_PX && Math.abs(dy) >= Math.abs(dx)) {
+      e.stopPropagation();
       onVerticalChange(wrapVerticalLevel(verticalLevel + (dy < 0 ? 1 : -1)));
     } else if (
       isInBottom20Percent(start.y) &&
       Math.abs(dx) >= SWIPE_THRESHOLD_PX &&
       Math.abs(dx) > Math.abs(dy)
     ) {
+      e.stopPropagation();
       onHorizontalChange(wrapHorizontalIndex(horizontalIndex + (dx < 0 ? 1 : -1)));
     }
   };
 
+  const handleVerticalBandPointerCancel = () => {
+    vPointerStartRef.current = null;
+  };
+
   return (
     <>
-      {/* Fascia invisibile bordo superiore in HOME: swipe verticale senza alcun elemento visivo */}
+      {/* Binario verticale sinistro 4 livelli cliccabili (3: Meteo, 2: Mappa 3D, 1: Geo, 0: Globo 3D) */}
+      {isHome && !hideVerticalRail && (
+        <nav
+          id="inverted-t-vertical-rail"
+          aria-label="Livelli verticali Globo 3D"
+          data-no-swipe="true"
+          className="fixed left-2 sm:left-3 top-1/2 -translate-y-1/2 z-30 flex flex-col gap-1.5 font-mono pointer-events-auto"
+        >
+          {[...VERTICAL_GLOBE_LEVELS].reverse().map((lvl) => {
+            const isActive = verticalLevel === lvl.level;
+            return (
+              <button
+                key={lvl.level}
+                type="button"
+                id={`btn-vertical-level-${lvl.level}`}
+                onClick={() => onVerticalChange(lvl.level)}
+                className={`flex items-center gap-2 px-2 py-1 rounded-md border text-[11px] font-mono text-left cursor-pointer transition-colors whitespace-nowrap ${
+                  isActive
+                    ? 'bg-black/90 border-[#22c55e] text-white font-bold'
+                    : 'bg-black/70 border-white/15 text-zinc-300 hover:text-white hover:border-white/35'
+                }`}
+                title={lvl.label}
+              >
+                <span
+                  className={`w-1 h-3.5 rounded-full shrink-0 ${
+                    isActive ? 'bg-[#22c55e] animate-pulse' : 'bg-transparent'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: lvl.accentColor }}
+                  aria-hidden="true"
+                />
+                <span>{lvl.shortLabel}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
+
+      {/* Fascia bordo superiore in HOME: swipe verticale senza alcun elemento opaco */}
       {isHome && (
         <div
           id="inverted-t-band-top"
           data-swipe-zone="top-vertical"
           onTouchStart={handleVerticalBandTouchStart}
           onTouchEnd={handleVerticalBandTouchEnd}
+          onTouchCancel={handleVerticalBandTouchCancel}
           onPointerDown={handleVerticalBandPointerDown}
           onPointerUp={handleVerticalBandPointerUp}
+          onPointerCancel={handleVerticalBandPointerCancel}
           className="absolute top-0 left-0 right-0 h-5 z-15 pointer-events-auto touch-none bg-transparent"
         />
       )}
 
-      {/* Fascia invisibile bordo inferiore in HOME: swipe verticale/orizzontale senza alcun elemento visivo */}
+      {/* Fascia bordo inferiore in HOME: swipe verticale/orizzontale senza alcun elemento opaco */}
       {isHome && (
         <div
           id="inverted-t-band-bottom"
           data-swipe-zone="bottom-20-swipe"
           onTouchStart={handleVerticalBandTouchStart}
           onTouchEnd={handleVerticalBandTouchEnd}
+          onTouchCancel={handleVerticalBandTouchCancel}
           onPointerDown={handleVerticalBandPointerDown}
           onPointerUp={handleVerticalBandPointerUp}
+          onPointerCancel={handleVerticalBandPointerCancel}
           className="absolute bottom-0 left-0 right-0 h-6 z-15 pointer-events-auto touch-none bg-transparent"
         />
       )}

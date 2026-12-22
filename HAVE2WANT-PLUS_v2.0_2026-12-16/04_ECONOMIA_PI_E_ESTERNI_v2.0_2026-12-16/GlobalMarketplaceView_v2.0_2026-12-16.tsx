@@ -229,7 +229,7 @@ export function GlobalMarketplaceView({
 
   return (
     <div
-      className={`w-full ${embedded ? 'h-full overflow-y-auto' : 'min-h-screen'} bg-black text-white flex flex-col`}
+      className={`w-full ${embedded ? 'h-full min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y' : 'min-h-screen'} bg-black text-white flex flex-col`}
     >
       {/* Azioni inline essenziali senza barra o testata duplicata */}
       <div className="flex items-center justify-end gap-4 px-4 pt-3 pb-1">

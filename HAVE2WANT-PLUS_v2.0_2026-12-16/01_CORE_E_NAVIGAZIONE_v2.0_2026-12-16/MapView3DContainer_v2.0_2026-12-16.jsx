@@ -939,10 +939,9 @@ export default function MapView3DContainer({
     [safeGeoContext.coords, setHorizontal, setVertical]
   );
 
-  // Regola Touch a 1 dito agganciata direttamente su window (soglia 48px):
-  // - Centro sopra Globo 3D / Mappa: 1 dito ruota ed esplora il 3D
-  // - Fascia in alto e fascia in basso: swipe verticale (UP/DOWN) cambia livello (0 <-> 3)
-  // - Bordi laterali e pagine fuori dal 3D: swipe orizzontale (LEFT/RIGHT) cambia pagina (0 <-> 10)
+  // Regola Swipe & Drag a 1 dito / pointer agganciata direttamente su window (soglia 48px):
+  // - In HOME (3D): centro libero per ruotare Globo/Mappa; bande alta/bassa per livello verticale; 20% inferiore per swipe orizzontale
+  // - Fuori HOME (12 pagine): swipe orizzontale attivo su tutta la pagina (esclusi input, canvas, scroller orizzontali e header)
   const viewportTouchStartRef = useRef(null);
   const swipeStateRef = useRef({
     horizontalIndex,
@@ -964,11 +963,11 @@ export default function MapView3DContainer({
 
   useEffect(() => {
     const HARD_NO_SWIPE_SELECTOR =
-      'input[type="range"], textarea, [contenteditable="true"], [data-no-swipe="true"]';
+      'input[type="range"], textarea, select, [contenteditable="true"], [data-no-swipe="true"], #have2want-main-header';
 
     const isActivelyFocusedInput = (target) => {
       if (!target || typeof target.closest !== 'function') return false;
-      const input = target.closest('input, textarea, [contenteditable="true"]');
+      const input = target.closest('input, textarea, select, [contenteditable="true"]');
       return Boolean(input && document.activeElement === input);
     };
 
@@ -984,6 +983,9 @@ export default function MapView3DContainer({
       return false;
     };
 
+    const isCanvasTarget = (target) =>
+      Boolean(target && typeof target.closest === 'function' && target.closest('canvas'));
+
     const shouldIgnoreGestureTarget = (target) => {
       if (!target || typeof target.closest !== 'function') return false;
       if (target.closest(`${HARD_NO_SWIPE_SELECTOR}, canvas`) || isActivelyFocusedInput(target)) {
@@ -992,60 +994,68 @@ export default function MapView3DContainer({
       return isHorizontalScrollableAncestor(target);
     };
 
-    const onWindowTouchStart = (e) => {
+    const beginGesture = (x, y, target, isTouch) => {
       if (swipeStateRef.current.hasModalOpen) {
         viewportTouchStartRef.current = null;
         return;
       }
-      if (e.touches?.length !== 1) {
-        viewportTouchStartRef.current = null;
-        return;
-      }
-      const t = e.touches[0];
-      const target = e.target;
       if (target?.closest?.(HARD_NO_SWIPE_SELECTOR) || isActivelyFocusedInput(target)) {
         viewportTouchStartRef.current = null;
         return;
       }
 
       const vh = window.innerHeight || 844;
-      const inTopBand = t.clientY <= 76;
-      const inBottomBand = vh - t.clientY <= 84;
-      const inBottom20 = t.clientY > vh * 0.80;
-      const inSwipeBand = inTopBand || inBottomBand || inBottom20;
+      const inTopBand = y <= 76 && !target?.closest?.('#have2want-main-header');
+      const inBottomBand = vh - y <= 84;
+      const inBottom20 = y > vh * 0.80;
+      const isHome = swipeStateRef.current.horizontalIndex === HOME_HORIZONTAL_INDEX;
+      const isCanvas = isCanvasTarget(target);
+      const isHorizontalScroller = isHorizontalScrollableAncestor(target);
 
-      if (!inSwipeBand && shouldIgnoreGestureTarget(target)) {
+      if (isHome) {
+        const inSwipeBand = inTopBand || inBottomBand || inBottom20;
+        if (!inSwipeBand && shouldIgnoreGestureTarget(target)) {
+          viewportTouchStartRef.current = null;
+          return;
+        }
+      } else if (isCanvas || isHorizontalScroller) {
         viewportTouchStartRef.current = null;
         return;
       }
 
       viewportTouchStartRef.current = {
-        x: t.clientX,
-        y: t.clientY,
+        x,
+        y,
         target,
+        isTouch,
         inTopBand,
         inBottomBand,
         inBottom20,
-        isHorizontalScroller: isHorizontalScrollableAncestor(target),
+        isCanvas,
+        isHorizontalScroller,
       };
     };
 
-    const onWindowTouchEnd = (e) => {
+    const finishGesture = (x, y, isTouch) => {
       const start = viewportTouchStartRef.current;
       viewportTouchStartRef.current = null;
-      if (!start) return;
-      const t = e.changedTouches?.[0];
-      if (!t) return;
-      const dx = t.clientX - start.x;
-      const dy = t.clientY - start.y;
+      if (!start || start.isTouch !== isTouch) return;
+
+      const dx = x - start.x;
+      const dy = y - start.y;
       const dir = classifySwipeDirection(dx, dy, SWIPE_THRESHOLD_PX);
       if (!dir) return;
 
+      if (!isTouch) {
+        const selectedText = window.getSelection?.()?.toString?.() || '';
+        if (selectedText.trim().length > 0) return;
+      }
+
       const { horizontalIndex: hIdx, verticalLevel: vLvl } = swipeStateRef.current;
 
-      // Swipe orizzontale (48px) confinato esclusivamente all'ultimo 20% inferiore dello schermo
       if (dir === 'LEFT' || dir === 'RIGHT') {
-        if (start.isHorizontalScroller || !start.inBottom20) return;
+        if (start.isHorizontalScroller || start.isCanvas) return;
+        if (hIdx === HOME_HORIZONTAL_INDEX && !start.inBottom20) return;
         setHorizontal(wrapHorizontalIndex(hIdx + (dir === 'LEFT' ? 1 : -1)));
         return;
       }
@@ -1063,11 +1073,51 @@ export default function MapView3DContainer({
       }
     };
 
+    const clearGesture = () => {
+      viewportTouchStartRef.current = null;
+    };
+
+    const onWindowTouchStart = (e) => {
+      if (e.touches?.length !== 1) {
+        clearGesture();
+        return;
+      }
+      const t = e.touches[0];
+      beginGesture(t.clientX, t.clientY, e.target, true);
+    };
+
+    const onWindowTouchEnd = (e) => {
+      const t = e.changedTouches?.[0];
+      if (!t) {
+        clearGesture();
+        return;
+      }
+      finishGesture(t.clientX, t.clientY, true);
+    };
+
+    const onWindowPointerDown = (e) => {
+      if (e.pointerType === 'touch' || e.button !== 0) return;
+      beginGesture(e.clientX, e.clientY, e.target, false);
+    };
+
+    const onWindowPointerUp = (e) => {
+      if (e.pointerType === 'touch') return;
+      finishGesture(e.clientX, e.clientY, false);
+    };
+
     window.addEventListener('touchstart', onWindowTouchStart, { passive: true });
     window.addEventListener('touchend', onWindowTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', clearGesture, { passive: true });
+    window.addEventListener('pointerdown', onWindowPointerDown, { passive: true });
+    window.addEventListener('pointerup', onWindowPointerUp, { passive: true });
+    window.addEventListener('pointercancel', clearGesture, { passive: true });
     return () => {
       window.removeEventListener('touchstart', onWindowTouchStart);
       window.removeEventListener('touchend', onWindowTouchEnd);
+      window.removeEventListener('touchcancel', clearGesture);
+      window.removeEventListener('pointerdown', onWindowPointerDown);
+      window.removeEventListener('pointerup', onWindowPointerUp);
+      window.removeEventListener('pointercancel', clearGesture);
     };
   }, [setHorizontal, setVertical]);
 
@@ -1161,8 +1211,8 @@ export default function MapView3DContainer({
             id="inverted-t-globo-persistent-layer"
             className={
               isGloboVisible
-                ? 'absolute inset-0 z-10 visible opacity-100 pointer-events-auto'
-                : 'absolute inset-0 z-0 invisible opacity-0 pointer-events-none'
+                ? 'absolute inset-0 z-10 visible pointer-events-auto'
+                : 'absolute inset-0 z-0 invisible pointer-events-none'
             }
           >
             <Globo3D
@@ -1224,8 +1274,8 @@ export default function MapView3DContainer({
               id="inverted-t-level-mappa"
               className={
                 isUrbanoVisible
-                  ? 'absolute inset-0 z-20 visible opacity-100 pointer-events-auto flex flex-col'
-                  : 'absolute inset-0 z-0 invisible opacity-0 pointer-events-none flex flex-col'
+                  ? 'absolute inset-0 z-20 visible pointer-events-auto flex flex-col'
+                  : 'absolute inset-0 z-0 invisible pointer-events-none flex flex-col'
               }
             >
               <Urbano3D
@@ -1329,7 +1379,7 @@ export default function MapView3DContainer({
         {visitedPages.has(0) && (
           <div
             id="inverted-t-page-soccorso"
-            className={horizontalIndex === 0 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 0 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <WorldEmergencyModal
               isOpen={true}
@@ -1346,7 +1396,7 @@ export default function MapView3DContainer({
         {visitedPages.has(1) && (
           <div
             id="inverted-t-page-vetrina-pin"
-            className={horizontalIndex === 1 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 1 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <MerchantDetailModal
               isOpen={true}
@@ -1380,7 +1430,7 @@ export default function MapView3DContainer({
         {visitedPages.has(2) && (
           <div
             id="inverted-t-page-pubblicita"
-            className={horizontalIndex === 2 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 2 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <PubblicitaPage
               initialSubTab={pubblicitaSubTab}
@@ -1405,7 +1455,7 @@ export default function MapView3DContainer({
         {visitedPages.has(3) && (
           <div
             id="inverted-t-page-defiance"
-            className={horizontalIndex === 3 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-black' : 'hidden'}
+            className={horizontalIndex === 3 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-black' : 'hidden'}
           >
             <DefiancePage
               initialSubTab={defianceSubTab}
@@ -1444,7 +1494,7 @@ export default function MapView3DContainer({
         {visitedPages.has(4) && (
           <div
             id="inverted-t-page-chat"
-            className={horizontalIndex === 4 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 4 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <PiChatUnifiedHub
               isOpen={true}
@@ -1466,7 +1516,7 @@ export default function MapView3DContainer({
         {visitedPages.has(6) && (
           <div
             id="inverted-t-page-marketplace"
-            className={horizontalIndex === 6 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-black' : 'hidden'}
+            className={horizontalIndex === 6 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-black' : 'hidden'}
           >
             <GlobalMarketplaceView
               embedded={true}
@@ -1512,7 +1562,7 @@ export default function MapView3DContainer({
         {visitedPages.has(7) && (
           <div
             id="inverted-t-page-prodotti-mondo"
-            className={horizontalIndex === 7 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 7 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <ProdottiMondoPage
               externalSearchQuery={searchQuery}
@@ -1535,7 +1585,7 @@ export default function MapView3DContainer({
         {visitedPages.has(8) && (
           <div
             id="inverted-t-page-tracktrick"
-            className={horizontalIndex === 8 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-[#0a0800]' : 'hidden'}
+            className={horizontalIndex === 8 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-[#0a0800]' : 'hidden'}
           >
             <TrackTrickPage
               embedded={true}
@@ -1544,6 +1594,7 @@ export default function MapView3DContainer({
               initialQuery={trackTrickQueryState.query}
               initialQueryTrigger={trackTrickQueryState.trigger}
               geoLabel={safeGeoContext.label}
+              countryCode={selectedCountry?.code || safeGeoContext.countryCode}
               onLocateOfferOnMap={(q) => {
                 setHasMountedUrbano(true);
                 setHorizontal(HOME_HORIZONTAL_INDEX);
@@ -1562,7 +1613,7 @@ export default function MapView3DContainer({
         {visitedPages.has(9) && (
           <div
             id="inverted-t-page-market-esterni"
-            className={horizontalIndex === 9 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 9 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <MarketEsterniPage
               externalSearchQuery={externalSearchQuery}
@@ -1579,7 +1630,7 @@ export default function MapView3DContainer({
         {visitedPages.has(10) && (
           <div
             id="inverted-t-page-km0"
-            className={horizontalIndex === 10 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 10 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <VetrinaKmZero
               isOpen={true}
@@ -1605,7 +1656,7 @@ export default function MapView3DContainer({
         {visitedPages.has(11) && (
           <div
             id="inverted-t-page-actionflow"
-            className={horizontalIndex === 11 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 11 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <ActionFlowHubModal
               isOpen={true}
@@ -1630,7 +1681,7 @@ export default function MapView3DContainer({
         {visitedPages.has(12) && (
           <div
             id="inverted-t-page-profilo"
-            className={horizontalIndex === 12 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 12 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <ProfileWalletModal
               isOpen={true}

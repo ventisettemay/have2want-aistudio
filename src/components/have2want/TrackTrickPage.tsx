@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  Radar,
   Search,
   Sparkles,
   AlertTriangle,
@@ -20,7 +19,6 @@ import {
   Mic,
   MicOff,
   Camera,
-  QrCode,
   Barcode,
   MapPin,
   Scale,
@@ -65,8 +63,14 @@ import {
   type SourceFamilyId,
   type VerificationStatus,
 } from '@/lib/globalIntelligenceNetwork';
-import PageHeader from './PageHeader';
+import {
+  resolvePricingCountryCode,
+  fetchPricingQuote,
+  type PricingQuote,
+} from '@/lib/priceLockClient';
+import { toSafeExternalUrl } from '@/lib/urlSafety';
 import DisappearingAdBanner from './DisappearingAdBanner';
+import TrackTrickCollageBackdrop from './TrackTrickCollageBackdrop';
 
 interface TrackTrickSectionBlock {
   headline: string;
@@ -93,6 +97,16 @@ export interface TrackTrickAnalysisData {
   };
 }
 
+interface WebComparisonItem {
+  id: string;
+  title: string;
+  keyInfo: string;
+  sourceName: string;
+  imageUrl: string | null;
+  externalUrl: string | null;
+  pricePi: number | null;
+}
+
 interface TrackTrickPageProps {
   isOpen?: boolean;
   onClose?: () => void;
@@ -102,8 +116,111 @@ interface TrackTrickPageProps {
   initialQuery?: string;
   initialQueryTrigger?: number;
   geoLabel?: string;
+  countryCode?: string | null;
   listings?: any[];
   onLocateOfferOnMap?: (query: string) => void;
+}
+
+function formatOfferPrice(
+  pricePi: number | null,
+  quote: PricingQuote | null
+): { piText: string; localText: string | null } {
+  if (typeof pricePi !== 'number' || !Number.isFinite(pricePi) || pricePi <= 0) {
+    return { piText: 'Prezzo non dichiarato', localText: null };
+  }
+  const piText = `${pricePi.toFixed(2)} π`;
+  if (
+    quote &&
+    quote.localEquivalent &&
+    quote.localEquivalent.currency &&
+    typeof quote.localEquivalent.amount === 'number' &&
+    typeof quote.amountPi === 'number' &&
+    quote.amountPi > 0
+  ) {
+    const localPerPi = quote.localEquivalent.amount / quote.amountPi;
+    const localVal = pricePi * localPerPi;
+    if (Number.isFinite(localVal) && localVal > 0) {
+      return {
+        piText,
+        localText: `≈ ${localVal.toFixed(2)} ${quote.localEquivalent.currency}`,
+      };
+    }
+  }
+  return { piText, localText: null };
+}
+
+async function fetchDynamicWebComparisons(
+  query: string
+): Promise<WebComparisonItem[]> {
+  const results: WebComparisonItem[] = [];
+  const cleanQuery = query.trim();
+  if (!cleanQuery) return results;
+
+  const offPromise = fetch(
+    `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(
+      cleanQuery
+    )}&search_simple=1&action=process&json=1&page_size=4`,
+    { headers: { Accept: 'application/json' } }
+  )
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+
+  const wikiPromise = fetch(
+    `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
+      cleanQuery
+    )}&gsrlimit=4&prop=pageimages|extracts|info&inprop=url&exintro=1&explaintext=1&exsentences=2&pithumbsize=420&format=json&origin=*`,
+    { headers: { Accept: 'application/json' } }
+  )
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+
+  const [offData, wikiData] = await Promise.all([offPromise, wikiPromise]);
+
+  const offProducts = Array.isArray(offData?.products) ? offData.products : [];
+  for (const prod of offProducts) {
+    const safeImg = toSafeExternalUrl(
+      prod?.image_front_small_url || prod?.image_url || prod?.image_small_url
+    );
+    const title = String(prod?.product_name || prod?.generic_name || '').trim();
+    if (!title || !safeImg) continue;
+    const brand = prod?.brands ? String(prod.brands).trim() : '';
+    const origins = prod?.origins ? String(prod.origins).trim() : '';
+    const nutri = prod?.nutriscore_grade
+      ? `Nutri-Score ${String(prod.nutriscore_grade).toUpperCase()}`
+      : '';
+    const keyInfo = [brand, origins, nutri].filter(Boolean).join(' · ') || 'Scheda aperta prodotto web';
+    results.push({
+      id: `off-${prod?.code || results.length}`,
+      title,
+      keyInfo,
+      sourceName: 'Open Food Facts (Web)',
+      imageUrl: safeImg,
+      externalUrl: prod?.url ? toSafeExternalUrl(prod.url) : null,
+      pricePi: null,
+    });
+  }
+
+  const wikiPages = Object.values(wikiData?.query?.pages || {}) as Array<any>;
+  for (const page of wikiPages) {
+    const safeImg = toSafeExternalUrl(page?.thumbnail?.source);
+    const title = String(page?.title || '').trim();
+    if (!title || !safeImg) continue;
+    const extract = String(page?.extract || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 120);
+    results.push({
+      id: `wiki-${page?.pageid || results.length}`,
+      title,
+      keyInfo: extract || 'Riferimento documentale web',
+      sourceName: 'Wikipedia Commons (Web)',
+      imageUrl: safeImg,
+      externalUrl: toSafeExternalUrl(page?.fullurl),
+      pricePi: null,
+    });
+  }
+
+  return results.slice(0, 6);
 }
 
 export default function TrackTrickPage({
@@ -115,6 +232,7 @@ export default function TrackTrickPage({
   initialQuery = '',
   initialQueryTrigger = 0,
   geoLabel = '',
+  countryCode = null,
   listings = [],
   onLocateOfferOnMap,
 }: TrackTrickPageProps) {
@@ -125,6 +243,7 @@ export default function TrackTrickPage({
       setQueryText(initialQuery.trim());
     }
   }, [initialQuery, initialQueryTrigger]);
+
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysis, setAnalysis] = useState<TrackTrickAnalysisData | null>(null);
   const [savedReports, setSavedReports] = useState<any[]>([]);
@@ -141,6 +260,10 @@ export default function TrackTrickPage({
     verifiedReviewAverage: number | null;
     topMatches: { title: string; channelLabel: string; sourceName: string; totalPi: number | null }[];
   } | null>(null);
+
+  const [webComparisons, setWebComparisons] = useState<WebComparisonItem[]>([]);
+  const [pricingQuote, setPricingQuote] = useState<PricingQuote | null>(null);
+
   const [intelligencePlan, setIntelligencePlan] = useState<ResolvedIntelligencePlan | null>(null);
   const [isIntelPanelOpen, setIsIntelPanelOpen] = useState(false);
   const [intelTab, setIntelTab] = useState<'rilevate' | 'categorie' | 'fonti' | 'agenti' | 'copertura'>('rilevate');
@@ -150,7 +273,21 @@ export default function TrackTrickPage({
   const [sourceFamilyFilter, setSourceFamilyFilter] = useState<'ALL' | SourceFamilyId>('ALL');
   const [sourceSearch, setSourceSearch] = useState('');
 
-  // === INGRESSI MULTIMODALI DIRETTI SUL DISPOSITIVO UTENTE (100% client-side, zero carico server) ===
+  // Risoluzione reale del Paese/Valuta (selectedCountry -> browser locale -> solo π)
+  useEffect(() => {
+    const resolvedIso2 = resolvePricingCountryCode(countryCode);
+    if (!resolvedIso2) {
+      setPricingQuote(null);
+      return;
+    }
+    const controller = new AbortController();
+    fetchPricingQuote(resolvedIso2, 7, controller.signal)
+      .then((quote) => setPricingQuote(quote))
+      .catch(() => setPricingQuote(null));
+    return () => controller.abort();
+  }, [countryCode]);
+
+  // === INGRESSI MULTIMODALI DIRETTI SUL DISPOSITIVO UTENTE ===
   const [isListening, setIsListening] = useState(false);
   const speechRecognitionRef = useRef<any>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -172,7 +309,7 @@ export default function TrackTrickPage({
       const res = await lookupBarcodeProduct(cleanCode);
       if (res && res.productName) {
         setBarcodeProduct(res);
-        toast.success(`🏷️ Riscontro Open Facts: ${res.productName} (${res.brands || 'Marchio'})`);
+        toast.success(`Riscontro Open Facts: ${res.productName} (${res.brands || 'Marchio'})`);
         if (!queryText.trim()) {
           setQueryText(`${res.productName} ${res.brands || ''}`.trim());
         }
@@ -187,7 +324,6 @@ export default function TrackTrickPage({
     }
   };
 
-  // 1. Voce (Microfono / Web Speech API)
   const toggleSpeechRecognition = () => {
     const SpeechRecognitionClass =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -205,16 +341,16 @@ export default function TrackTrickPage({
       speechRecognitionRef.current = rec;
       rec.continuous = false;
       rec.interimResults = false;
-      rec.lang = navigator.language || 'it-IT';
+      rec.lang = navigator.language || 'en-US';
       rec.onstart = () => {
         setIsListening(true);
-        toast.info('🎤 In ascolto... parla pure');
+        toast.info('In ascolto...');
       };
       rec.onresult = (evt: any) => {
         const text = evt.results?.[0]?.[0]?.transcript || '';
         if (text.trim()) {
           setQueryText((prev) => (prev ? `${prev} ${text.trim()}` : text.trim()));
-          toast.success(`🎤 Trascritto: "${text.trim()}"`);
+          toast.success(`Trascritto: "${text.trim()}"`);
         }
       };
       rec.onerror = (err: any) => {
@@ -233,7 +369,6 @@ export default function TrackTrickPage({
     }
   };
 
-  // 2. Foto / Etichetta / Documento (elaborato in locale nel browser)
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -241,7 +376,7 @@ export default function TrackTrickPage({
     reader.onload = (evt) => {
       const dataUrl = evt.target?.result as string;
       setAttachedImage({ name: file.name, dataUrl });
-      toast.success(`📷 Foto acquisita: ${file.name}`);
+      toast.success(`Foto acquisita: ${file.name}`);
       if (!queryText.trim()) {
         const cleanedName = file.name
           .replace(/\.[^/.]+$/, '')
@@ -254,7 +389,6 @@ export default function TrackTrickPage({
     e.target.value = '';
   };
 
-  // Segnale audio leggero quando rileva un codice a barre / QR
   const playBeep = () => {
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -271,11 +405,10 @@ export default function TrackTrickPage({
       osc.start();
       osc.stop(ctx.currentTime + 0.12);
     } catch {
-      // audio feedback opzionale
+      // feedback opzionale
     }
   };
 
-  // 3. Scanner Fotocamera Reale (Codice a barre EAN-13 / UPC / QR Code)
   const closeScanner = () => {
     if (scannerAnimFrameRef.current) {
       cancelAnimationFrame(scannerAnimFrameRef.current);
@@ -304,7 +437,6 @@ export default function TrackTrickPage({
         await scannerVideoRef.current.play().catch(() => null);
       }
 
-      // Rilevamento continuo con BarcodeDetector standard nativo
       const BarcodeDetectorClass = (window as any).BarcodeDetector;
       if (BarcodeDetectorClass) {
         const detector = new BarcodeDetectorClass({
@@ -324,7 +456,7 @@ export default function TrackTrickPage({
                 navigator.vibrate?.(100);
                 const codeVal = detected.trim();
                 setQueryText(codeVal);
-                toast.success(`🏷️ Codice rilevato (${barcodes[0].format}): ${codeVal}`);
+                toast.success(`Codice rilevato (${barcodes[0].format}): ${codeVal}`);
                 closeScanner();
                 triggerBarcodeLookup(codeVal);
                 return;
@@ -337,7 +469,7 @@ export default function TrackTrickPage({
         };
         scannerAnimFrameRef.current = requestAnimationFrame(scanLoop);
       } else {
-        toast.info('Fotocamera attiva: inquadra il codice o inseriscilo se il browser non supporta la decodifica automatica.');
+        toast.info('Fotocamera attiva: inquadra il codice.');
       }
     } catch {
       toast.error('Accesso fotocamera negato o non disponibile.');
@@ -345,7 +477,6 @@ export default function TrackTrickPage({
     }
   };
 
-  // 4. GPS Reale con controllo anti-zero e reverse geocoding libero
   const handleAcquireGps = () => {
     if (!navigator.geolocation) {
       toast.error('Sensore GPS non supportato dal browser.');
@@ -358,13 +489,13 @@ export default function TrackTrickPage({
         const lat = Number(pos.coords.latitude.toFixed(4));
         const lng = Number(pos.coords.longitude.toFixed(4));
         if (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001) {
-          toast.error('Coordinate GPS nulle o non valide (0,0): posizione non acquisita.');
+          toast.error('Coordinate GPS nulle o non valide (0,0).');
           return;
         }
         let city = `${lat}, ${lng}`;
         try {
           const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`, {
-            headers: { 'Accept': 'application/json' },
+            headers: { Accept: 'application/json' },
           });
           const geo = await res.json().catch(() => null);
           city =
@@ -378,14 +509,14 @@ export default function TrackTrickPage({
           // fallback coordinate
         }
         setGpsLocation({ lat, lng, label: city });
-        toast.success(`📍 Posizione GPS reale: ${city}`);
+        toast.success(`Posizione GPS reale: ${city}`);
       },
       (err) => {
         setIsLocatingGps(false);
         if (err.code === 1) {
-          toast.error('Permesso GPS negato dal browser. Consenti la posizione per localizzarti.');
+          toast.error('Permesso GPS negato dal browser.');
         } else if (err.code === 3) {
-          toast.error('Timeout rilevamento GPS (segnale debole). Riprova.');
+          toast.error('Timeout rilevamento GPS.');
         } else {
           toast.error('Posizione GPS non rilevabile.');
         }
@@ -537,39 +668,68 @@ export default function TrackTrickPage({
       };
       setRealPlatformEvidence(evidenceSummary);
 
+      // Raccoglie offerte interne con immagine reale + ricerche web live in parallelo
+      const internalVisuals: WebComparisonItem[] = matchedResults
+        .filter((r) => Boolean(toSafeExternalUrl(r.offer.imageUrl)))
+        .slice(0, 4)
+        .map((r) => ({
+          id: `offer-${r.offer.id}`,
+          title: r.offer.title,
+          keyInfo: `${r.offer.channelLabel} · ${r.offer.sourceName}${
+            r.offer.condition ? ` · ${r.offer.condition}` : ''
+          }`,
+          sourceName: r.offer.sourceName,
+          imageUrl: toSafeExternalUrl(r.offer.imageUrl),
+          externalUrl: toSafeExternalUrl(r.offer.sourceUrl),
+          pricePi:
+            typeof r.offer.totalEstimatedPi === 'number' && Number.isFinite(r.offer.totalEstimatedPi)
+              ? r.offer.totalEstimatedPi
+              : null,
+        }));
+
       const intelPlan = resolveIntelligenceForQuery(cleaned, geoLabel);
       setIntelligencePlan(intelPlan);
 
       const authHeaders = await getClientAuthHeaders();
-      const res = await fetch(resolveApiUrl('/api/ai/assist'), {
-        method: 'POST',
-        headers: authHeaders,
-        body: JSON.stringify({
-          targetSection: 'TRACKTRICK',
-          textPrompt: cleaned,
-          context: {
-            ...evidenceSummary,
-            gpsLocation: gpsLocation ? { lat: gpsLocation.lat, lng: gpsLocation.lng, city: gpsLocation.label } : null,
-            attachedImageName: attachedImage?.name || null,
-            barcodeEvidence: barcodeProduct ? {
-              barcode: barcodeProduct.barcode,
-              productName: barcodeProduct.productName,
-              brands: barcodeProduct.brands,
-              manufacturer: barcodeProduct.manufacturer,
-              origins: barcodeProduct.origins,
-              nutriscoreGrade: barcodeProduct.nutriscoreGrade,
-              ingredientsSnippet: barcodeProduct.ingredientsText ? barcodeProduct.ingredientsText.slice(0, 300) : null,
-            } : null,
-            intelligenceNetwork: intelPlan.toPromptContext(),
-          },
+      const [webVisuals, aiRes] = await Promise.all([
+        fetchDynamicWebComparisons(cleaned),
+        fetch(resolveApiUrl('/api/ai/assist'), {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            targetSection: 'TRACKTRICK',
+            textPrompt: cleaned,
+            context: {
+              ...evidenceSummary,
+              gpsLocation: gpsLocation ? { lat: gpsLocation.lat, lng: gpsLocation.lng, city: gpsLocation.label } : null,
+              attachedImageName: attachedImage?.name || null,
+              barcodeEvidence: barcodeProduct
+                ? {
+                    barcode: barcodeProduct.barcode,
+                    productName: barcodeProduct.productName,
+                    brands: barcodeProduct.brands,
+                    manufacturer: barcodeProduct.manufacturer,
+                    origins: barcodeProduct.origins,
+                    nutriscoreGrade: barcodeProduct.nutriscoreGrade,
+                    ingredientsSnippet: barcodeProduct.ingredientsText
+                      ? barcodeProduct.ingredientsText.slice(0, 300)
+                      : null,
+                  }
+                : null,
+              intelligenceNetwork: intelPlan.toPromptContext(),
+            },
+          }),
         }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.analysis) {
+      ]);
+
+      setWebComparisons([...internalVisuals, ...webVisuals].slice(0, 6));
+
+      const data = await aiRes.json().catch(() => null);
+      if (!aiRes.ok || !data?.analysis) {
         toast.error(
-          res.status === 401
-            ? 'Accedi con il tuo account per avviare l’analisi Track&Trick AI.'
-            : data?.error || 'Analisi TrackTrick non disponibile.'
+          aiRes.status === 401
+            ? 'Accedi con il tuo account per avviare l’analisi Track & Trick AI.'
+            : data?.error || 'Analisi Track & Trick non disponibile.'
         );
         return;
       }
@@ -595,1150 +755,761 @@ export default function TrackTrickPage({
         provider: enriched.provider,
       });
     } catch {
-      toast.error('Errore connessione TrackTrick AI');
+      toast.error('Errore connessione Track & Trick AI');
     } finally {
       setIsAnalyzing(false);
     }
   };
 
+  const isBackdropDimmed = Boolean(
+    analysis || isAnalyzing || isIntelPanelOpen || barcodeProduct || isScannerOpen
+  );
+  const hasSearchedVisualResults = Boolean(
+    analysis || barcodeProduct || webComparisons.length > 0
+  );
+
   return (
     <div
       className={
         embedded
-          ? 'w-full h-full bg-[#0a0800] text-white flex flex-col overflow-y-auto'
-          : 'fixed inset-0 z-50 pt-3 bg-zinc-950/95 backdrop-blur-md text-white flex flex-col overflow-y-auto'
+          ? 'relative w-full h-full bg-[#060606] text-white overflow-hidden'
+          : 'fixed inset-0 z-50 bg-[#060606] text-white overflow-hidden'
       }
     >
-      <div className="max-w-3xl w-full mx-auto px-4 pt-3 pb-10 space-y-4">
-        {embedded && (onLocateOfferOnMap || onOpenLocalMarket || onOpenExternalMarket) && (
-          <div className="flex items-center justify-end gap-4 text-[11px] font-semibold">
-            {onLocateOfferOnMap && (
-              <button
-                type="button"
-                onClick={() => onLocateOfferOnMap(queryText || geoLabel || '')}
-                className="bg-transparent border-0 p-0 text-[#00ff66] hover:text-white cursor-pointer"
-              >
-                Mappa
-              </button>
-            )}
-            {onOpenLocalMarket && (
-              <button
-                type="button"
-                onClick={onOpenLocalMarket}
-                className="bg-transparent border-0 p-0 text-emerald-300 hover:text-white cursor-pointer"
-              >
-                ← Market interno
-              </button>
-            )}
-            {onOpenExternalMarket && (
-              <button
-                type="button"
-                onClick={onOpenExternalMarket}
-                className="bg-transparent border-0 p-0 text-orange-300 hover:text-white cursor-pointer"
-              >
-                Market esterni →
-              </button>
-            )}
-          </div>
-        )}
-        {!embedded && (
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <svg
-                viewBox="0 0 24 24"
-                className="w-6 h-6 shrink-0 text-[#fbbf24]"
-                fill="none"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2" opacity="0.65" />
-                <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="2" />
-                <path d="M12 12l6-5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-              </svg>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-base sm:text-lg font-black tracking-wider text-white">
-                    Track<span className="text-[#fbbf24]">Trick</span>
-                  </h1>
-                  <span className="text-[10px] font-mono font-bold text-[#fbbf24]">
-                    RADAR ANTIFRODE
-                  </span>
+      {/* SFONDO CONDIVISO COLLAGE REALE + 11 BADGE VETTORIALI (attenuato automaticamente in ricerca / sottosezioni) */}
+      <TrackTrickCollageBackdrop dimmed={isBackdropDimmed} />
+
+      {/* CONTENUTO A 3 FASCE (Alto: Logo · Centro: IA Testuale · Basso: Confronto Foto Web) */}
+      <div className="relative z-10 w-full h-full overflow-y-auto overscroll-y-contain touch-pan-y">
+        <div className="max-w-4xl w-full min-h-full mx-auto px-4 pt-4 pb-10 flex flex-col justify-between gap-6">
+          {/* ================================================================
+              FASCIA 1 (IN ALTO): LOGO TRACK & TRICK + NAVIGAZIONE ESSENZIALE
+             ================================================================ */}
+          <header className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-2xl bg-black/75 border border-white/15 backdrop-blur-md">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="w-6 h-6 shrink-0 text-[#fbbf24]"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2" />
+                  <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="2" />
+                  <path d="M12 12l6-5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+                </svg>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h1 className="text-base sm:text-lg font-black tracking-tight text-white">
+                      Track <span className="text-[#fbbf24]">&amp;</span> Trick
+                    </h1>
+                    <span className="text-[10px] font-mono font-bold text-[#fbbf24] uppercase tracking-wider">
+                      AI VERIFY
+                    </span>
+                  </div>
                 </div>
-                <p className="text-[11px] font-mono tracking-widest text-zinc-400">
-                  TRACK. TRICK. ACT. · Trasparenza e svelamento costi nascosti
-                </p>
+              </div>
+
+              <div className="flex items-center gap-3 text-[11px] font-semibold shrink-0">
+                {embedded && onLocateOfferOnMap && (
+                  <button
+                    type="button"
+                    onClick={() => onLocateOfferOnMap(queryText || geoLabel || '')}
+                    className="bg-transparent border-0 p-0 text-[#00ff66] hover:text-white cursor-pointer"
+                  >
+                    Mappa
+                  </button>
+                )}
+                {onOpenLocalMarket && (
+                  <button
+                    type="button"
+                    onClick={onOpenLocalMarket}
+                    className="bg-transparent border-0 p-0 text-emerald-300 hover:text-white cursor-pointer"
+                  >
+                    ← Market
+                  </button>
+                )}
+                {onOpenExternalMarket && (
+                  <button
+                    type="button"
+                    onClick={onOpenExternalMarket}
+                    className="bg-transparent border-0 p-0 text-orange-300 hover:text-white cursor-pointer"
+                  >
+                    Esterni →
+                  </button>
+                )}
+                {!embedded && onClose && (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Chiudi Track & Trick"
+                    className="p-1.5 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             </div>
 
-            {onClose && (
+            {analysis && <DisappearingAdBanner placement="tracktrick" />}
+          </header>
+
+          {/* ================================================================
+              FASCIA 2 (AL CENTRO): INTERFACCIA IA + OUTPUT SOLO TESTUALE ESSENZIALE
+             ================================================================ */}
+          <section className="my-auto w-full max-w-2xl mx-auto space-y-3">
+            <div className="p-4 sm:p-5 rounded-3xl bg-black/85 border border-white/15 backdrop-blur-md shadow-2xl space-y-3">
+              <div className="text-center space-y-1">
+                <p className="text-xs sm:text-sm font-bold text-white">
+                  Verifica prezzi, clausole e fonti reali senza muri di testo
+                </p>
+                <p className="text-[11px] text-zinc-400">
+                  Scrivi, parla, fotografa l&apos;etichetta o scansiona il barcode
+                </p>
+              </div>
+
+              <form onSubmit={handleAnalyze} className="space-y-2">
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  accept="image/*"
+                  capture="environment"
+                  onChange={handlePhotoUpload}
+                  className="hidden"
+                />
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1 flex items-center">
+                    <Search className="w-4 h-4 text-[#fbbf24] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={queryText}
+                      onChange={(e) => setQueryText(e.target.value)}
+                      placeholder="Prodotto, targa, polizza, bolletta, barcode..."
+                      className="w-full pl-9 pr-36 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-xs sm:text-sm text-white placeholder-zinc-500 focus:border-[#fbbf24] focus:outline-none"
+                      required={!attachedImage}
+                    />
+
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={toggleSpeechRecognition}
+                        title={isListening ? 'Ferma microfono' : 'Detta a voce'}
+                        className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
+                          isListening
+                            ? 'bg-red-500/25 border-red-500 text-red-300 animate-pulse'
+                            : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-[#fbbf24]'
+                        }`}
+                      >
+                        {isListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        title="Carica foto o etichetta"
+                        className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
+                          attachedImage
+                            ? 'bg-emerald-500/25 border-emerald-500 text-emerald-300'
+                            : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-[#fbbf24]'
+                        }`}
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={openBarcodeQrScanner}
+                        title="Scanner Barcode & QR"
+                        className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-[#fbbf24] transition-all cursor-pointer"
+                      >
+                        <Barcode className="w-3.5 h-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleAcquireGps}
+                        disabled={isLocatingGps}
+                        title="Posizione GPS reale"
+                        className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
+                          gpsLocation
+                            ? 'bg-sky-500/25 border-sky-500 text-sky-300'
+                            : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-[#fbbf24]'
+                        }`}
+                      >
+                        {isLocatingGps ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MapPin className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isAnalyzing || (!queryText.trim() && !attachedImage)}
+                    className="px-5 py-2.5 rounded-xl bg-[#fbbf24] hover:bg-[#00e65c] text-black text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0"
+                  >
+                    {isAnalyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                    <span>{isAnalyzing ? 'Verifica...' : 'Verifica Ora'}</span>
+                  </button>
+                </div>
+
+                {(attachedImage || gpsLocation || isListening) && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                    {isListening && (
+                      <span className="px-2 py-0.5 rounded-md bg-red-950/60 border border-red-500/40 text-red-300 font-mono flex items-center gap-1 animate-pulse">
+                        <Mic className="w-3 h-3" /> In ascolto...
+                      </span>
+                    )}
+                    {attachedImage && (
+                      <div className="px-2 py-0.5 rounded-md bg-emerald-950/50 border border-emerald-500/40 text-emerald-300 flex items-center gap-1.5">
+                        <img src={attachedImage.dataUrl} alt="Etichetta" className="w-4 h-4 object-cover rounded" />
+                        <span className="truncate max-w-[140px]">{attachedImage.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => setAttachedImage(null)}
+                          className="hover:text-white cursor-pointer ml-1"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    )}
+                    {gpsLocation && (
+                      <div className="px-2 py-0.5 rounded-md bg-sky-950/50 border border-sky-500/40 text-sky-300 flex items-center gap-1">
+                        <MapPin className="w-3 h-3" />
+                        <span>{gpsLocation.label}</span>
+                        <button
+                          type="button"
+                          onClick={() => setGpsLocation(null)}
+                          className="hover:text-white cursor-pointer ml-1"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </form>
+
+              {isLoadingBarcode && (
+                <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-amber-500/30 flex items-center gap-2 text-xs text-amber-300">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#fbbf24]" />
+                  <span>Ricerca codice a barre nei database aperti...</span>
+                </div>
+              )}
+
+              {/* OUTPUT IA SOLO TESTUALE ESSENZIALE */}
+              {analysis && (
+                <div id="track-trick-ai-text-output" className="space-y-3 pt-2 border-t border-white/10">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h2 className="text-sm sm:text-base font-black text-white truncate">
+                        {analysis.entityName}
+                      </h2>
+                      <p className="text-xs text-zinc-300 mt-0.5 line-clamp-2">{analysis.summary}</p>
+                    </div>
+                    <span
+                      className={`text-xs font-mono font-black shrink-0 px-2 py-1 rounded-lg border ${
+                        (realPlatformEvidence?.matchedOffersCount || 0) > 0
+                          ? 'text-emerald-300 border-emerald-500/40 bg-emerald-950/40'
+                          : analysis.riskScore >= 65
+                          ? 'text-red-300 border-red-500/40 bg-red-950/40'
+                          : 'text-[#fbbf24] border-amber-500/40 bg-amber-950/40'
+                      }`}
+                    >
+                      {(realPlatformEvidence?.matchedOffersCount || 0) > 0
+                        ? 'Confronto Neutrale'
+                        : `Attenzione ${analysis.riskScore}%`}
+                    </span>
+                  </div>
+
+                  {/* Output testuale sintetico sui 6 pilastri essenziali */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+                    <div className="p-2.5 rounded-xl bg-zinc-950/90 border border-zinc-800 space-y-1">
+                      <div className="flex items-center gap-1.5 font-black text-[#fbbf24]">
+                        <Coins className="w-3.5 h-3.5" />
+                        <span>TrueCost · Costi</span>
+                      </div>
+                      <div className="font-bold text-white">{analysis.trueCost.headline}</div>
+                      <ul className="space-y-0.5 text-zinc-300">
+                        {analysis.trueCost.points.slice(0, 2).map((pt, i) => (
+                          <li key={i}>• {pt}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-zinc-950/90 border border-zinc-800 space-y-1">
+                      <div className="flex items-center gap-1.5 font-black text-red-400">
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        <span>Trick · Clausole</span>
+                      </div>
+                      <div className="font-bold text-white">{analysis.trick.headline}</div>
+                      <ul className="space-y-0.5 text-zinc-300">
+                        {analysis.trick.points.slice(0, 2).map((pt, i) => (
+                          <li key={i}>• {pt}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-zinc-950/90 border border-zinc-800 space-y-1">
+                      <div className="flex items-center gap-1.5 font-black text-amber-300">
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Watch · Segnali</span>
+                      </div>
+                      <div className="font-bold text-white">{analysis.watch.headline}</div>
+                      <ul className="space-y-0.5 text-zinc-300">
+                        {analysis.watch.points.slice(0, 2).map((pt, i) => (
+                          <li key={i}>• {pt}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-zinc-950/90 border border-zinc-800 space-y-1">
+                      <div className="flex items-center gap-1.5 font-black text-sky-400">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Act · Cosa Fare</span>
+                      </div>
+                      <div className="font-bold text-white">{analysis.act.headline}</div>
+                      <ul className="space-y-0.5 text-zinc-300">
+                        {analysis.act.points.slice(0, 2).map((pt, i) => (
+                          <li key={i}>• {pt}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-zinc-950/90 border border-zinc-800 space-y-1">
+                      <div className="flex items-center gap-1.5 font-black text-violet-300">
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>Track (Andamento Nel Tempo)</span>
+                      </div>
+                      <div className="font-bold text-white">{analysis.track.headline}</div>
+                      <ul className="space-y-0.5 text-zinc-300">
+                        {analysis.track.points.slice(0, 2).map((pt, i) => (
+                          <li key={i}>• {pt}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-zinc-950/90 border border-zinc-800 space-y-1">
+                      <div className="flex items-center gap-1.5 font-black text-emerald-300">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Certified (Verifiche Documentabili)</span>
+                      </div>
+                      <div className="font-bold text-white">{analysis.certified.headline}</div>
+                      <ul className="space-y-0.5 text-zinc-300">
+                        {analysis.certified.points.slice(0, 2).map((pt, i) => (
+                          <li key={i}>• {pt}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+
+                  {analysis.multiModelArbitrage && (
+                    <div className="p-2.5 rounded-xl bg-zinc-950/90 border border-purple-500/30 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[10px]">
+                      <div>
+                        <span className="font-bold text-emerald-400 block mb-0.5">Consenso AI</span>
+                        <span className="text-zinc-300">
+                          {analysis.multiModelArbitrage.consensus[0] || 'Allineato su fonti aperte'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="font-bold text-amber-400 block mb-0.5">Rilievi</span>
+                        <span className="text-zinc-300">
+                          {analysis.multiModelArbitrage.challenges[0] || 'Nessuna criticità aggiuntiva'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="font-bold text-zinc-400 block mb-0.5">Non documentato</span>
+                        <span className="text-zinc-400">
+                          {analysis.multiModelArbitrage.unverified[0] || 'Verifiche esterne complete'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {realPlatformEvidence && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px]">
+                      <span className="text-zinc-300">
+                        Riscontri interni: <strong className="text-white">{realPlatformEvidence.matchedOffersCount}</strong>
+                      </span>
+                      <span className="text-[#fbbf24] font-mono font-bold">
+                        {realPlatformEvidence.lowestTotalPi !== null
+                          ? (() => {
+                              const formatted = formatOfferPrice(realPlatformEvidence.lowestTotalPi, pricingQuote);
+                              return formatted.localText
+                                ? `Min ${formatted.localText} (${formatted.piText})`
+                                : `Min ${formatted.piText}`;
+                            })()
+                          : 'Solo fonti web'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Rete Fonti Indipendenti compatta espandibile */}
+              <div className="rounded-xl bg-zinc-950/90 border border-zinc-800 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setIsIntelPanelOpen((prev) => !prev)}
+                  aria-expanded={isIntelPanelOpen}
+                  className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-zinc-900/70 transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0 flex items-center gap-2">
+                    <Globe2 className="w-4 h-4 text-[#fbbf24] shrink-0" />
+                    <span className="text-[11px] font-bold text-zinc-200 truncate">
+                      Rete Fonti Indipendenti · {activeIntelPlan.relevantSources.length} fonti · {SPECIALIZED_RESEARCH_AGENTS.length} agenti
+                    </span>
+                  </div>
+                  <span className="flex items-center gap-1 shrink-0 text-[10px] font-mono text-amber-300">
+                    {isIntelPanelOpen ? 'Chiudi' : 'Fonti'}
+                    {isIntelPanelOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </span>
+                </button>
+
+                {isIntelPanelOpen && (
+                  <div className="border-t border-zinc-800 p-3 space-y-3">
+                    <div className="flex flex-wrap gap-1.5">
+                      {([
+                        ['rilevate', 'Rilevate'],
+                        ['categorie', '35 Categorie'],
+                        ['fonti', 'Fonti A–F'],
+                        ['agenti', '16 Agenti'],
+                        ['copertura', 'Copertura'],
+                      ] as const).map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setIntelTab(key)}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-black border cursor-pointer ${
+                            intelTab === key
+                              ? 'bg-[#fbbf24] text-black border-[#fbbf24]'
+                              : 'bg-zinc-900 text-zinc-300 border-zinc-800'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {intelTab === 'rilevate' && (
+                      <div className="space-y-2 text-[11px]">
+                        <div className="flex flex-wrap gap-1.5">
+                          {activeIntelPlan.matchedCategories.map((cat) => (
+                            <span
+                              key={cat.id}
+                              className="px-2 py-0.5 rounded-lg border border-emerald-500/30 bg-emerald-950/30 text-emerald-200 text-[10px]"
+                            >
+                              #{cat.number} {cat.label}
+                            </span>
+                          ))}
+                        </div>
+                        <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                          {activeIntelPlan.relevantSources.map((src) => {
+                            const expanded = selectedSourceId === src.id;
+                            return (
+                              <div key={src.id} className="p-2 rounded-xl bg-zinc-900/70 border border-zinc-800">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedSourceId(expanded ? null : src.id)}
+                                  className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+                                >
+                                  <span className="font-bold text-white truncate">{src.name}</span>
+                                  <span className={`px-1.5 py-0.5 rounded border text-[9px] font-mono shrink-0 ${statusTone(src.documentaryReliability)}`}>
+                                    {src.documentaryReliability}
+                                  </span>
+                                </button>
+                                {expanded && renderMandatoryCard(src)}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {intelTab === 'categorie' && (
+                      <div className="space-y-2 text-[11px]">
+                        <div className="flex flex-wrap gap-2">
+                          <input
+                            type="text"
+                            value={categoryFilter}
+                            onChange={(e) => setCategoryFilter(e.target.value)}
+                            placeholder="Filtra 35 categorie..."
+                            className="flex-1 px-2.5 py-1 rounded-lg bg-black border border-zinc-800 text-[11px] text-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setOnlyUncoveredCats((v) => !v)}
+                            className="px-2.5 py-1 rounded-lg text-[10px] font-bold border border-zinc-700 bg-zinc-900 text-amber-300 cursor-pointer"
+                          >
+                            Scoperte ({uncoveredCategoriesCount})
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-56 overflow-y-auto pr-1">
+                          {GLOBAL_ECONOMIC_CATEGORIES.filter((c) => {
+                            if (onlyUncoveredCats && c.appCoverageStatus !== 'scoperta') return false;
+                            const q = categoryFilter.trim().toLowerCase();
+                            return !q || c.label.toLowerCase().includes(q);
+                          }).map((cat) => (
+                            <div key={cat.id} className="p-2 rounded-lg bg-zinc-900/60 border border-zinc-800 text-[10px]">
+                              <span className="font-bold text-white">{cat.number}. {cat.label}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {intelTab === 'fonti' && (
+                      <div className="space-y-2 text-[11px]">
+                        <div className="flex flex-wrap gap-1.5">
+                          <input
+                            type="text"
+                            value={sourceSearch}
+                            onChange={(e) => setSourceSearch(e.target.value)}
+                            placeholder="Cerca fonte..."
+                            className="flex-1 px-2.5 py-1 rounded-lg bg-black border border-zinc-800 text-[11px] text-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setSourceFamilyFilter('ALL')}
+                            className="px-2 py-1 rounded-lg text-[10px] font-mono border border-zinc-700 bg-zinc-900 text-zinc-200 cursor-pointer"
+                          >
+                            Tutte
+                          </button>
+                        </div>
+                        <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                          {GLOBAL_INTELLIGENCE_SOURCES.filter((s) => {
+                            if (sourceFamilyFilter !== 'ALL' && s.family !== sourceFamilyFilter) return false;
+                            const q = sourceSearch.trim().toLowerCase();
+                            return !q || s.name.toLowerCase().includes(q) || s.country.toLowerCase().includes(q);
+                          }).map((src) => {
+                            const expanded = selectedSourceId === src.id;
+                            return (
+                              <div key={src.id} className="p-2 rounded-lg bg-zinc-900/70 border border-zinc-800">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedSourceId(expanded ? null : src.id)}
+                                  className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+                                >
+                                  <span className="font-bold text-white">{src.name}</span>
+                                  <span className="text-[9px] font-mono text-zinc-400">{src.country}</span>
+                                </button>
+                                {expanded && renderMandatoryCard(src)}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {intelTab === 'agenti' && (
+                      <div className="space-y-2 text-[10px] max-h-56 overflow-y-auto pr-1">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {OVERSIGHT_AI_ROLES.map((role) => (
+                            <div key={role.id} className="p-2 rounded-lg bg-zinc-900/70 border border-zinc-800">
+                              <span className="font-black text-[#fbbf24] block">{role.code} – {role.label}</span>
+                            </div>
+                          ))}
+                          {SPECIALIZED_RESEARCH_AGENTS.slice(0, 8).map((ag) => (
+                            <div key={ag.id} className="p-2 rounded-lg bg-zinc-900/50 border border-zinc-800">
+                              <span className="font-bold text-white block">{ag.name}</span>
+                              <span className="text-zinc-400">{ag.specialization}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {intelTab === 'copertura' && (
+                      <div className="space-y-2 text-[10px] text-zinc-300">
+                        <div>
+                          Fonti informative: {informationalSourcesCount} · Canali commerciali: {marketplaceChannelsAudit.length} ({repeatedMarketplaceOperators.length} multi-Paese) · Duplicati: {duplicateFindings.length}
+                        </div>
+                        <div className="p-2 rounded-lg bg-zinc-900/60 border border-zinc-800">
+                          {TRACK_TRICK_VERIFICATION_PERIMETER.included[0]}
+                        </div>
+                        <div className="flex items-center gap-2 text-zinc-400">
+                          <Database className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                          <span>Motori discovery: {SEARCH_DISCOVERY_ENGINES.length}</span>
+                          <Layers className="w-3.5 h-3.5 text-[#fbbf24] shrink-0" />
+                          <span>Famiglie A–F: {SOURCE_FAMILIES.length}</span>
+                          <Bot className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                          <span>Agenti: {SPECIALIZED_RESEARCH_AGENTS.length}</span>
+                          <ShieldAlert className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                          <span>Perimetro verificato</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* ================================================================
+              FASCIA 3 (IN BASSO — VISIBILE SOLO DOPO LA RICERCA):
+              IMMAGINI REALI DAL WEB PER CONFRONTO + INFO SINTETICHE + VALUTA REALE / π
+             ================================================================ */}
+          {hasSearchedVisualResults ? (
+            <section
+              id="track-trick-web-comparison-band"
+              className="w-full space-y-2.5 p-4 rounded-3xl bg-black/85 border border-white/15 backdrop-blur-md shadow-2xl"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs font-black text-white">
+                  Confronto Reale Web &amp; Offerte ({webComparisons.length + (barcodeProduct ? 1 : 0)})
+                </span>
+                <span className="text-[10px] font-mono text-[#fbbf24]">
+                  {pricingQuote?.localEquivalent?.currency
+                    ? `Valuta locale (${pricingQuote.localEquivalent.currency}) / π`
+                    : 'Prezzi in Pi Coin (π)'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {barcodeProduct && (
+                  <div className="rounded-2xl bg-zinc-950 border border-amber-500/40 overflow-hidden flex flex-col">
+                    {barcodeProduct.imageUrl && (
+                      <div className="w-full h-32 bg-black overflow-hidden">
+                        <img
+                          src={barcodeProduct.imageUrl}
+                          alt={barcodeProduct.productName}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
+                    )}
+                    <div className="p-3 space-y-1 flex-1 flex flex-col justify-between">
+                      <div>
+                        <span className="text-[9px] font-mono text-amber-300 uppercase">
+                          Barcode · {barcodeProduct.barcode}
+                        </span>
+                        <h3 className="text-xs font-black text-white line-clamp-1">
+                          {barcodeProduct.productName}
+                        </h3>
+                        <p className="text-[11px] text-zinc-400 line-clamp-2">
+                          {barcodeProduct.brands || barcodeProduct.manufacturer || 'Database aperto'}
+                        </p>
+                      </div>
+                      <span className="text-[11px] font-mono font-bold text-[#00ff66]">
+                        {barcodeProduct.nutriscoreGrade
+                          ? `Nutri-Score ${barcodeProduct.nutriscoreGrade.toUpperCase()}`
+                          : barcodeProduct.sourceDatabase}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {webComparisons.map((item) => {
+                  const formatted = formatOfferPrice(item.pricePi, pricingQuote);
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-2xl bg-zinc-950 border border-zinc-800 overflow-hidden flex flex-col"
+                    >
+                      {item.imageUrl && (
+                        <div className="w-full h-32 bg-zinc-900 overflow-hidden">
+                          <img
+                            src={item.imageUrl}
+                            alt={item.title}
+                            referrerPolicy="no-referrer"
+                            loading="lazy"
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).style.display = 'none';
+                            }}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      )}
+                      <div className="p-3 space-y-1.5 flex-1 flex flex-col justify-between">
+                        <div className="space-y-0.5">
+                          <span className="text-[9px] font-mono text-zinc-400 truncate block">
+                            {item.sourceName}
+                          </span>
+                          <h3 className="text-xs font-black text-white line-clamp-1">{item.title}</h3>
+                          <p className="text-[11px] text-zinc-300 line-clamp-2">{item.keyInfo}</p>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-900">
+                          <div className="text-[11px] font-mono font-bold">
+                            {formatted.localText ? (
+                              <span className="text-[#fbbf24]">
+                                {formatted.localText}{' '}
+                                <span className="text-zinc-400">({formatted.piText})</span>
+                              </span>
+                            ) : (
+                              <span className="text-[#fbbf24]">{formatted.piText}</span>
+                            )}
+                          </div>
+
+                          {item.externalUrl && (
+                            <a
+                              href={item.externalUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[10px] font-bold text-sky-300 hover:text-white inline-flex items-center gap-1 shrink-0"
+                            >
+                              <span>Fonte</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {savedReports.length > 0 && (
+                <div className="pt-2 border-t border-zinc-800 flex flex-wrap gap-2 text-[10px] text-zinc-400">
+                  <span>Verifiche salvate: {savedReports.length}</span>
+                </div>
+              )}
+            </section>
+          ) : (
+            <div aria-hidden="true" className="h-4 shrink-0" />
+          )}
+        </div>
+      </div>
+
+      {/* Modal Scanner Fotocamera Live (Codice a barre EAN / QR Code nativo sul dispositivo) */}
+      {isScannerOpen && (
+        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-zinc-950 border border-zinc-800 overflow-hidden shadow-2xl space-y-3 p-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Barcode className="w-4 h-4 text-[#fbbf24]" />
+                <span className="text-xs font-black text-white">Scanner Codice a Barre &amp; QR</span>
+              </div>
               <button
                 type="button"
-                onClick={onClose}
-                aria-label="Chiudi TrackTrick AI"
-                className="p-2 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
+                onClick={closeScanner}
+                className="p-1 text-zinc-400 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
-            )}
-          </div>
-        )}
+            </div>
 
-        <DisappearingAdBanner placement="tracktrick" />
-
-        {/* Input ricerca multimodale: Tastiera, Voce, Foto, Codice a barre/QR, GPS reale */}
-        <form onSubmit={handleAnalyze} className="space-y-2">
-          {/* Hidden input per scatto foto / galleria */}
-          <input
-            type="file"
-            ref={fileInputRef}
-            accept="image/*"
-            capture="environment"
-            onChange={handlePhotoUpload}
-            className="hidden"
-          />
-
-          <div className="flex flex-col sm:flex-row gap-2">
-            <div className="relative flex-1 flex items-center">
-              <Search className="w-4 h-4 text-[#fbbf24] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={queryText}
-                onChange={(e) => setQueryText(e.target.value)}
-                placeholder="Inserisci o scansiona prodotto, etichetta, bolletta, barcode..."
-                className="w-full pl-9 pr-36 py-2.5 rounded-xl bg-black border border-zinc-800 text-xs sm:text-sm text-white placeholder-zinc-500 focus:border-[#fbbf24] focus:outline-none"
-                required={!attachedImage}
+            <div className="relative w-full aspect-square rounded-xl overflow-hidden bg-black flex items-center justify-center border border-zinc-800">
+              <video
+                ref={scannerVideoRef}
+                playsInline
+                muted
+                className="w-full h-full object-cover"
               />
-
-              {/* Bottoni hardware integrati (100% sul dispositivo utente) */}
-              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                {/* 1. Voce / Microfono */}
-                <button
-                  type="button"
-                  onClick={toggleSpeechRecognition}
-                  title={isListening ? 'Ferma microfono' : 'Detta a voce (Web Speech)'}
-                  className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
-                    isListening
-                      ? 'bg-red-500/25 border-red-500 text-red-300 animate-pulse'
-                      : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-[#fbbf24] hover:border-zinc-700'
-                  }`}
-                >
-                  {isListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                </button>
-
-                {/* 2. Foto / Etichetta */}
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  title="Scatta foto o carica etichetta da galleria"
-                  className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
-                    attachedImage
-                      ? 'bg-emerald-500/25 border-emerald-500 text-emerald-300'
-                      : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-[#fbbf24] hover:border-zinc-700'
-                  }`}
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                </button>
-
-                {/* 3. Barcode & QR Scanner Live */}
-                <button
-                  type="button"
-                  onClick={openBarcodeQrScanner}
-                  title="Scanner fotocamera per Codice a barre EAN e QR"
-                  className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-[#fbbf24] hover:border-zinc-700 transition-all cursor-pointer"
-                >
-                  <Barcode className="w-3.5 h-3.5" />
-                </button>
-
-                {/* 4. GPS Reale */}
-                <button
-                  type="button"
-                  onClick={handleAcquireGps}
-                  disabled={isLocatingGps}
-                  title="Rileva posizione GPS reale (mai 0,0)"
-                  className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
-                    gpsLocation
-                      ? 'bg-sky-500/25 border-sky-500 text-sky-300'
-                      : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-[#fbbf24] hover:border-zinc-700'
-                  }`}
-                >
-                  {isLocatingGps ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MapPin className="w-3.5 h-3.5" />}
-                </button>
+              <div className="absolute inset-8 border-2 border-dashed border-[#00ff66] rounded-xl pointer-events-none flex items-center justify-center">
+                <div className="w-full h-0.5 bg-[#00ff66]/80 animate-pulse" />
               </div>
             </div>
 
             <button
-              type="submit"
-              disabled={isAnalyzing || (!queryText.trim() && !attachedImage)}
-              className="px-5 py-2.5 rounded-xl bg-[#fbbf24] hover:bg-[#00e65c] text-black text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0 shadow-lg shadow-[#fbbf24]/20"
+              type="button"
+              onClick={closeScanner}
+              className="w-full py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 font-bold hover:text-white cursor-pointer"
             >
-              {isAnalyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-              <span>{isAnalyzing ? 'Scansione in corso...' : 'Scansiona Trucco'}</span>
+              Annulla Scansione
             </button>
           </div>
-
-          {/* Badges contestuali degli ingressi hardware acquisiti */}
-          {(attachedImage || gpsLocation || isListening) && (
-            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-              {isListening && (
-                <span className="px-2 py-0.5 rounded-md bg-red-950/60 border border-red-500/40 text-red-300 font-mono flex items-center gap-1 animate-pulse">
-                  <Mic className="w-3 h-3" /> Microfono attivo: parla...
-                </span>
-              )}
-              {attachedImage && (
-                <div className="px-2 py-0.5 rounded-md bg-emerald-950/50 border border-emerald-500/40 text-emerald-300 flex items-center gap-1.5">
-                  <img src={attachedImage.dataUrl} alt="Thumbnail" className="w-4 h-4 object-cover rounded" />
-                  <span className="truncate max-w-[140px]">{attachedImage.name}</span>
-                  <button
-                    type="button"
-                    onClick={() => setAttachedImage(null)}
-                    className="hover:text-white cursor-pointer ml-1"
-                    title="Rimuovi foto"
-                  >
-                    ×
-                  </button>
-                </div>
-              )}
-              {gpsLocation && (
-                <div className="px-2 py-0.5 rounded-md bg-sky-950/50 border border-sky-500/40 text-sky-300 flex items-center gap-1">
-                  <MapPin className="w-3 h-3" />
-                  <span>GPS: {gpsLocation.label}</span>
-                  <button
-                    type="button"
-                    onClick={() => setGpsLocation(null)}
-                    className="hover:text-white cursor-pointer ml-1"
-                    title="Rimuovi posizione"
-                  >
-                    ×
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-        </form>
-
-        {/* Riscontro Live Open Food Facts / Beauty Facts (Zero costi, globale, client-side) */}
-        {isLoadingBarcode && (
-          <div className="p-3 rounded-2xl bg-zinc-900/70 border border-amber-500/30 flex items-center gap-2.5 text-xs text-amber-300">
-            <Loader2 className="w-4 h-4 animate-spin text-[#fbbf24]" />
-            <span>Interrogazione database mondiali aperti (Open Food Facts / Open Beauty Facts)...</span>
-          </div>
-        )}
-
-        {barcodeProduct && (
-          <div className="p-3.5 rounded-2xl bg-gradient-to-r from-zinc-900 via-zinc-900/90 to-amber-950/20 border border-amber-500/40 space-y-2.5">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-2.5 min-w-0">
-                {barcodeProduct.imageUrl ? (
-                  <img
-                    src={barcodeProduct.imageUrl}
-                    alt={barcodeProduct.productName}
-                    className="w-12 h-12 object-contain rounded-lg bg-black border border-zinc-800 shrink-0"
-                  />
-                ) : (
-                  <div className="w-12 h-12 rounded-lg bg-black border border-zinc-800 flex items-center justify-center shrink-0 text-amber-400">
-                    <Barcode className="w-6 h-6" />
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-[9px] font-mono text-amber-300">
-                      🏷️ Barcode: {barcodeProduct.barcode}
-                    </span>
-                    <span className="text-[10px] font-mono text-zinc-400">
-                      Fonte: {barcodeProduct.sourceDatabase}
-                    </span>
-                    {barcodeProduct.nutriscoreGrade && (
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-500/40 text-[9px] font-black uppercase text-emerald-300">
-                        Nutri-Score: {barcodeProduct.nutriscoreGrade}
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-sm font-black text-white truncate mt-0.5">
-                    {barcodeProduct.productName}
-                  </div>
-                  {barcodeProduct.brands && (
-                    <div className="text-xs text-zinc-300">
-                      Marchio commerciale: <span className="font-semibold text-white">{barcodeProduct.brands}</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setBarcodeProduct(null)}
-                className="text-zinc-400 hover:text-white text-xs cursor-pointer p-1"
-                title="Chiudi scheda prodotto"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] pt-1 border-t border-zinc-800/80">
-              <div className="space-y-1">
-                <div>
-                  <span className="text-zinc-500">Fabbrica / Stabilimento reale:</span>{' '}
-                  <span className="font-medium text-amber-300">
-                    {barcodeProduct.manufacturer || 'Non specificato in etichetta'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-zinc-500">Origine ingredienti dichiarata:</span>{' '}
-                  <span className="text-zinc-200">
-                    {barcodeProduct.origins || 'Dichiarazione generale'}
-                  </span>
-                </div>
-              </div>
-              <div className="space-y-1">
-                {barcodeProduct.labels.length > 0 && (
-                  <div>
-                    <span className="text-zinc-500">Certificazioni / Etichette:</span>{' '}
-                    <span className="text-emerald-300">{barcodeProduct.labels.join(', ')}</span>
-                  </div>
-                )}
-                {barcodeProduct.ingredientsText && (
-                  <div className="text-zinc-400 line-clamp-2">
-                    <span className="text-zinc-500">Ingredienti:</span> {barcodeProduct.ingredientsText}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-800/80">
-              <div className="text-[10px] text-zinc-400">
-                Dati aperti globali · zero costi · elaborazione sul dispositivo
-              </div>
-              <button
-                type="button"
-                onClick={(e) => {
-                  if (!queryText.trim() && barcodeProduct.productName) {
-                    setQueryText(`${barcodeProduct.productName} ${barcodeProduct.brands || ''}`.trim());
-                  }
-                  handleAnalyze(e);
-                }}
-                className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-black text-xs font-black cursor-pointer flex items-center gap-1 shrink-0"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Avvia Audit Trucco su questo Prodotto</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Modal Scanner Fotocamera Live (Codice a barre EAN / QR Code nativo sul dispositivo) */}
-        {isScannerOpen && (
-          <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-4">
-            <div className="w-full max-w-sm rounded-2xl bg-zinc-950 border border-zinc-800 overflow-hidden shadow-2xl space-y-3 p-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Barcode className="w-4 h-4 text-[#fbbf24]" />
-                  <span className="text-xs font-black text-white">Scanner Codice a Barre &amp; QR</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={closeScanner}
-                  className="p-1 text-zinc-400 hover:text-white cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="relative w-full aspect-square rounded-xl overflow-hidden bg-black flex items-center justify-center border border-zinc-800">
-                <video
-                  ref={scannerVideoRef}
-                  playsInline
-                  muted
-                  className="w-full h-full object-cover"
-                />
-                {/* Mirino ottico */}
-                <div className="absolute inset-8 border-2 border-dashed border-[#00ff66] rounded-xl pointer-events-none flex items-center justify-center">
-                  <div className="w-full h-0.5 bg-[#00ff66]/60 animate-pulse" />
-                </div>
-              </div>
-
-              <div className="text-[11px] text-center text-zinc-400 space-y-1">
-                <div>Inquadra il codice a barre EAN sul retro del prodotto o un codice QR.</div>
-                <div className="text-[10px] font-mono text-zinc-500">
-                  Elaborato a 60 fps sul tuo dispositivo · Nessuna immagine inviata al server
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={closeScanner}
-                className="w-full py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 font-bold hover:text-white cursor-pointer"
-              >
-                Annulla Scansione
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Canali di Soluzione Diretti: Offerte Locali Pi Coin vs Cataloghi Esteri Affiliati */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-          <button
-            type="button"
-            onClick={() => {
-              if (onOpenLocalMarket) onOpenLocalMarket();
-              else if (onClose) onClose();
-            }}
-            className="p-3 rounded-2xl bg-gradient-to-r from-emerald-950/60 to-zinc-900 border border-emerald-500/30 hover:border-[#fbbf24] flex items-center justify-between text-left group transition-all cursor-pointer"
-          >
-            <div className="space-y-0.5">
-              <span className="text-[10px] font-mono text-[#fbbf24] uppercase font-bold block">
-                Circuito Interno Pi Network
-              </span>
-              <span className="text-xs font-black text-white group-hover:text-[#fbbf24] transition-colors">
-                Negozi Locali &amp; Annunci P2P (π)
-              </span>
-              <p className="text-[10px] text-zinc-400">Prezzi trasparenti in Pi Coin sul Globo e Km0</p>
-            </div>
-            <span className="text-xs font-bold text-[#fbbf24] group-hover:translate-x-1 transition-transform">
-              →
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (onOpenExternalMarket) onOpenExternalMarket();
-              else if (onClose) onClose();
-            }}
-            className="p-3 rounded-2xl bg-gradient-to-r from-purple-950/40 to-zinc-900 border border-purple-500/30 hover:border-purple-400 flex items-center justify-between text-left group transition-all cursor-pointer"
-          >
-            <div className="space-y-0.5">
-              <span className="text-[10px] font-mono text-purple-300 uppercase font-bold block">
-                Canale Esterno Tracciato
-              </span>
-              <span className="text-xs font-black text-white group-hover:text-purple-300 transition-colors">
-                Cataloghi Affiliati Mondiali
-              </span>
-              <p className="text-[10px] text-zinc-400">Verifica offerta sui marketplace internazionali</p>
-            </div>
-            <span className="text-xs font-bold text-purple-300 group-hover:translate-x-1 transition-transform">
-              →
-            </span>
-          </button>
         </div>
-
-        {/* Pannello a scomparsa: Rete Mondiale Fonti Indipendenti (integrata con True Cost esistente) */}
-        <div className="rounded-2xl bg-zinc-950/90 border border-zinc-800 overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setIsIntelPanelOpen((prev) => !prev)}
-            aria-expanded={isIntelPanelOpen}
-            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-zinc-900/70 transition-colors cursor-pointer"
-          >
-            <div className="min-w-0 flex items-center gap-2">
-              <Globe2 className="w-4 h-4 text-[#fbbf24] shrink-0" />
-              <div className="min-w-0">
-                <div className="text-[11px] font-black text-white truncate">
-                  Rete Mondiale Fonti Indipendenti · 35 categorie · {informationalSourcesCount} fonti informative · {SPECIALIZED_RESEARCH_AGENTS.length} agenti
-                </div>
-                <div className="text-[10px] font-mono text-zinc-400 truncate">
-                  {activeIntelPlan.matchedCategories.length} cat. attive
-                  {activeIntelPlan.hasUncoveredAppCategory ? ' (non in app)' : ''} ·{' '}
-                  {activeIntelPlan.relevantSources.length} fonti pertinenti ·{' '}
-                  {activeIntelPlan.independentSourceGroupsCount} gruppi A–F · 4 AI supervisione
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0 text-[10px] font-mono text-amber-300">
-              <span>{isIntelPanelOpen ? 'Chiudi' : 'Apri'}</span>
-              {isIntelPanelOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </div>
-          </button>
-
-          {isIntelPanelOpen && (
-            <div className="border-t border-zinc-800 p-3 space-y-3">
-              {/* Tabs */}
-              <div className="flex flex-wrap gap-1.5">
-                {([
-                  ['rilevate', 'Rilevate'],
-                  ['categorie', '35 Categorie'],
-                  ['fonti', 'Fonti A–F'],
-                  ['agenti', '16 Agenti & 4 AI'],
-                  ['copertura', 'Copertura & Duplicati'],
-                ] as const).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setIntelTab(key)}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black border cursor-pointer transition-colors ${
-                      intelTab === key
-                        ? 'bg-[#fbbf24] text-black border-[#fbbf24]'
-                        : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-600'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              {intelTab === 'rilevate' && (
-                <div className="space-y-3 text-[11px]">
-                  <div className="space-y-1.5">
-                    <div className="text-[10px] font-mono uppercase text-zinc-400">
-                      Categorie economiche rilevate ({activeIntelPlan.matchedCategories.length}/35)
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {activeIntelPlan.matchedCategories.map((cat) => (
-                        <div
-                          key={cat.id}
-                          className={`px-2 py-1 rounded-lg border text-[10px] ${
-                            cat.appCoverageStatus === 'scoperta'
-                              ? 'border-amber-500/40 bg-amber-950/30 text-amber-200'
-                              : 'border-emerald-500/30 bg-emerald-950/30 text-emerald-200'
-                          }`}
-                        >
-                          #{cat.number} {cat.label}{' '}
-                          <span className="font-mono opacity-80">
-                            ({cat.appCoverageStatus === 'scoperta' ? 'scoperta in app' : 'copertura parziale'})
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="text-[10px] font-mono uppercase text-zinc-400">
-                      Fonti informative pertinenti ({activeIntelPlan.relevantSources.length}) · API aperte: {activeIntelPlan.openApiSourcesCount} · A pagamento/autorizzate: {activeIntelPlan.commercialOrAuthorizedCount}
-                    </div>
-                    <div className="grid grid-cols-1 gap-1.5 max-h-60 overflow-y-auto pr-1">
-                      {activeIntelPlan.relevantSources.map((src) => {
-                        const expanded = selectedSourceId === src.id;
-                        return (
-                          <div
-                            key={src.id}
-                            className="p-2 rounded-xl bg-zinc-900/70 border border-zinc-800"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setSelectedSourceId(expanded ? null : src.id)}
-                              className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
-                            >
-                              <div className="min-w-0">
-                                <span className="text-[10px] font-mono text-amber-300 mr-1.5">
-                                  {familyLabelById[src.family]}
-                                </span>
-                                <span className="font-bold text-white">{src.name}</span>
-                              </div>
-                              <div className="flex items-center gap-1 shrink-0">
-                                <span className={`px-1.5 py-0.5 rounded border text-[9px] font-mono ${statusTone(src.documentaryReliability)}`}>
-                                  {src.documentaryReliability}
-                                </span>
-                                <span className="text-[9px] font-mono text-zinc-500">
-                                  {expanded ? '− 25 campi' : '+ 25 campi'}
-                                </span>
-                              </div>
-                            </button>
-                            {expanded && renderMandatoryCard(src)}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {activeIntelPlan.commercialChannels.length > 0 && (
-                    <div className="space-y-1.5">
-                      <div className="text-[10px] font-mono uppercase text-purple-300">
-                        Canali commerciali / Marketplace separati ({activeIntelPlan.commercialChannels.length}) · solo confronto offerte, NON fonti informative
-                      </div>
-                      <div className="grid grid-cols-1 gap-1">
-                        {activeIntelPlan.commercialChannels.map((ch) => (
-                          <div key={ch.id} className="p-2 rounded-xl bg-purple-950/20 border border-purple-500/30 flex items-center justify-between gap-2 text-[10px]">
-                            <span className="font-bold text-white truncate">{ch.name}</span>
-                            <span className="px-1.5 py-0.5 rounded border border-purple-500/40 text-purple-200 font-mono text-[9px] shrink-0">
-                              Canale commerciale
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="p-2.5 rounded-xl bg-zinc-900/50 border border-zinc-800 space-y-1">
-                    <div className="flex items-center gap-1.5 text-[10px] font-black text-amber-300">
-                      <ShieldAlert className="w-3.5 h-3.5" />
-                      <span>Perimetro di verifica e peso delle fonti (inclusi media, web e AI)</span>
-                    </div>
-                    <ul className="space-y-0.5 text-[10px] text-zinc-300">
-                      {activeIntelPlan.uncertaintyNotices.map((n, i) => (
-                        <li key={i}>• {n}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              )}
-
-              {intelTab === 'categorie' && (
-                <div className="space-y-2 text-[11px]">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="text"
-                      value={categoryFilter}
-                      onChange={(e) => setCategoryFilter(e.target.value)}
-                      placeholder="Filtra tra le 35 categorie economiche..."
-                      className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-[11px] text-white placeholder-zinc-500 focus:border-[#fbbf24] focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setOnlyUncoveredCats((v) => !v)}
-                      className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black border cursor-pointer ${
-                        onlyUncoveredCats
-                          ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                          : 'bg-zinc-900 border-zinc-800 text-zinc-300'
-                      }`}
-                    >
-                      Solo scoperte ({uncoveredCategoriesCount})
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-72 overflow-y-auto pr-1">
-                    {GLOBAL_ECONOMIC_CATEGORIES.filter((c) => {
-                      if (onlyUncoveredCats && c.appCoverageStatus !== 'scoperta') return false;
-                      const q = categoryFilter.trim().toLowerCase();
-                      if (!q) return true;
-                      return (
-                        c.label.toLowerCase().includes(q) ||
-                        c.keywords.some((k) => k.toLowerCase().includes(q))
-                      );
-                    }).map((cat) => (
-                      <div
-                        key={cat.id}
-                        className="p-2 rounded-xl bg-zinc-900/60 border border-zinc-800 flex items-start justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-bold text-white text-[11px]">
-                            {cat.number}. {cat.label}
-                          </div>
-                          <div className="text-[10px] text-zinc-400 truncate">
-                            {cat.existingAppCategoryKeys.length > 0
-                              ? `App: ${cat.existingAppCategoryKeys.join(', ')}`
-                              : 'Non ancora presente in src/categories.ts'}
-                          </div>
-                        </div>
-                        <span
-                          className={`px-1.5 py-0.5 rounded border text-[9px] font-mono shrink-0 ${
-                            cat.appCoverageStatus === 'scoperta'
-                              ? 'border-amber-500/40 bg-amber-950/30 text-amber-200'
-                              : 'border-emerald-500/30 bg-emerald-950/30 text-emerald-200'
-                          }`}
-                        >
-                          {cat.appCoverageStatus}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {intelTab === 'fonti' && (
-                <div className="space-y-2.5 text-[11px]">
-                  <div className="flex flex-wrap gap-1.5">
-                    <input
-                      type="text"
-                      value={sourceSearch}
-                      onChange={(e) => setSourceSearch(e.target.value)}
-                      placeholder="Cerca fonte, Paese, dati..."
-                      className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-[11px] text-white placeholder-zinc-500 focus:border-[#fbbf24] focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setSourceFamilyFilter('ALL')}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-mono border cursor-pointer ${
-                        sourceFamilyFilter === 'ALL'
-                          ? 'bg-[#fbbf24] text-black border-[#fbbf24]'
-                          : 'bg-zinc-900 text-zinc-300 border-zinc-800'
-                      }`}
-                    >
-                      Tutte
-                    </button>
-                    {SOURCE_FAMILIES.map((fam) => (
-                      <button
-                        key={fam.id}
-                        type="button"
-                        onClick={() => setSourceFamilyFilter(fam.id)}
-                        className={`px-2 py-1 rounded-lg text-[10px] font-mono border cursor-pointer ${
-                          sourceFamilyFilter === fam.id
-                            ? 'bg-[#fbbf24] text-black border-[#fbbf24]'
-                            : 'bg-zinc-900 text-zinc-300 border-zinc-800'
-                        }`}
-                      >
-                        {fam.code}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
-                    {GLOBAL_INTELLIGENCE_SOURCES.filter((s) => {
-                      if (sourceFamilyFilter !== 'ALL' && s.family !== sourceFamilyFilter) return false;
-                      const q = sourceSearch.trim().toLowerCase();
-                      if (!q) return true;
-                      return (
-                        s.name.toLowerCase().includes(q) ||
-                        s.country.toLowerCase().includes(q) ||
-                        s.informationType.toLowerCase().includes(q) ||
-                        s.subType.toLowerCase().includes(q)
-                      );
-                    }).map((src) => {
-                      const expanded = selectedSourceId === src.id;
-                      return (
-                        <div key={src.id} className="p-2 rounded-xl bg-zinc-900/70 border border-zinc-800">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedSourceId(expanded ? null : src.id)}
-                            className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
-                          >
-                            <div className="min-w-0">
-                              <span className="text-[10px] font-mono text-amber-300 mr-1.5">
-                                {familyLabelById[src.family]}
-                              </span>
-                              <span
-                                className={`px-1.5 py-0.5 rounded border text-[9px] font-mono mr-1.5 ${
-                                  getSourceRole(src) === 'canale_commerciale'
-                                    ? 'border-purple-500/40 bg-purple-950/30 text-purple-200'
-                                    : 'border-sky-500/30 bg-sky-950/20 text-sky-200'
-                                }`}
-                              >
-                                {getSourceRole(src) === 'canale_commerciale' ? 'Canale commerciale' : 'Fonte informativa'}
-                              </span>
-                              <span className="font-bold text-white">{src.name}</span>
-                              <div className="text-[10px] text-zinc-400 truncate">
-                                {src.country} · API: {src.officialApi} · Costo: {src.accessCost}
-                              </div>
-                            </div>
-                            <span className={`px-1.5 py-0.5 rounded border text-[9px] font-mono shrink-0 ${statusTone(src.documentaryReliability)}`}>
-                              {expanded ? 'Chiudi scheda' : 'Scheda 25 campi'}
-                            </span>
-                          </button>
-                          {expanded && renderMandatoryCard(src)}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="pt-1 border-t border-zinc-800 space-y-1.5">
-                    <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase text-zinc-400">
-                      <Database className="w-3.5 h-3.5 text-sky-300" />
-                      <span>Motori di ricerca e discovery ({SEARCH_DISCOVERY_ENGINES.length}) · Non fonte di verità</span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      {SEARCH_DISCOVERY_ENGINES.map((eng) => (
-                        <div key={eng.id} className="p-2 rounded-lg bg-zinc-900/50 border border-zinc-800 text-[10px]">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-bold text-white">{eng.name}</span>
-                            <span className={`px-1.5 py-0.5 rounded border text-[9px] font-mono ${statusTone(eng.accessStatus)}`}>
-                              {eng.accessStatus}
-                            </span>
-                          </div>
-                          <div className="text-zinc-400 mt-0.5">{eng.note}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {intelTab === 'agenti' && (
-                <div className="space-y-3 text-[11px]">
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase text-zinc-400">
-                      <Layers className="w-3.5 h-3.5 text-[#fbbf24]" />
-                      <span>I 4 ruoli AI di supervisione (esistenti, non duplicati)</span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      {OVERSIGHT_AI_ROLES.map((role) => (
-                        <div key={role.id} className="p-2 rounded-xl bg-zinc-900/70 border border-zinc-800">
-                          <div className="font-black text-[#fbbf24] text-[11px]">
-                            {role.code} – {role.label}
-                          </div>
-                          <div className="text-[10px] text-zinc-300 mt-0.5">
-                            Contesta: {role.challengePowers.join(' · ')}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase text-zinc-400">
-                      <Bot className="w-3.5 h-3.5 text-sky-300" />
-                      <span>16 agenti specializzati (nessuno può dichiarare conclusioni definitive)</span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-64 overflow-y-auto pr-1">
-                      {SPECIALIZED_RESEARCH_AGENTS.map((ag) => (
-                        <div key={ag.id} className="p-2 rounded-xl bg-zinc-900/60 border border-zinc-800">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-bold text-white text-[11px]">{ag.name}</span>
-                            <span className="text-[9px] font-mono text-zinc-400">
-                              → {ag.linkedContextualAgentId}
-                            </span>
-                          </div>
-                          <div className="text-[10px] text-zinc-300 mt-0.5">{ag.specialization}</div>
-                          <div className="text-[9px] font-mono text-amber-300/90 mt-1">
-                            Solo raccolta dati · alimenta {ag.feedsAiRoles.map((r) => r.slice(0, 4).replace('_', ' ')).join(', ')}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {intelTab === 'copertura' && (
-                <div className="space-y-2.5 text-[11px]">
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px]">
-                    <div className="p-2 rounded-lg bg-zinc-900 border border-zinc-800">
-                      <div className="text-zinc-400">Categorie scoperte in app</div>
-                      <div className="font-mono font-black text-amber-300 text-sm">
-                        {uncoveredCategoriesCount} / {GLOBAL_ECONOMIC_CATEGORIES.length}
-                      </div>
-                    </div>
-                    <div className="p-2 rounded-lg bg-zinc-900 border border-zinc-800">
-                      <div className="text-zinc-400">Fonti informative live</div>
-                      <div className="font-mono font-black text-emerald-300 text-sm">
-                        {GLOBAL_INTELLIGENCE_SOURCES.filter((s) => getSourceRole(s) === 'fonte_informativa' && s.runtimeStatus === 'integrata').length}
-                      </div>
-                    </div>
-                    <div className="p-2 rounded-lg bg-zinc-900 border border-zinc-800">
-                      <div className="text-zinc-400">Motori core senza chiave</div>
-                      <div className="font-mono font-black text-orange-300 text-sm">
-                        {SEARCH_DISCOVERY_ENGINES.filter((e) => e.isCoreRequested).length}
-                      </div>
-                    </div>
-                    <div className="p-2 rounded-lg bg-zinc-900 border border-zinc-800">
-                      <div className="text-zinc-400">Duplicati tra fonti info</div>
-                      <div className="font-mono font-black text-sky-300 text-sm">
-                        {duplicateFindings.length}
-                      </div>
-                    </div>
-                  </div>
-
-                  {duplicateFindings.length > 0 && (
-                    <div className="space-y-1">
-                      <div className="text-[10px] font-mono uppercase text-zinc-400">
-                        Duplicati reali tra fonti informative ({duplicateFindings.length})
-                      </div>
-                      <div className="max-h-32 overflow-y-auto space-y-1 pr-1">
-                        {duplicateFindings.map((dup) => (
-                          <div key={dup.normalizedKey} className="p-2 rounded-lg bg-zinc-900/60 border border-zinc-800 text-[10px]">
-                            <span className="font-mono font-bold text-sky-300">{dup.normalizedKey}</span>
-                            <span className="text-zinc-400"> · {dup.entries.length} voci ({dup.reason})</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="space-y-1">
-                    <div className="text-[10px] font-mono uppercase text-purple-300">
-                      Canali commerciali in externalMarketplaces.ts ({marketplaceChannelsAudit.length} domini unici · NON fonti informative)
-                    </div>
-                    <div className="text-[10px] text-zinc-400">
-                      Operatori di vendita presenti su più Paesi (solo link di confronto offerte):{' '}
-                      {repeatedMarketplaceOperators.length > 0
-                        ? repeatedMarketplaceOperators
-                            .map((m) => `${m.normalizedDomain} (${m.countries.join(', ')})`)
-                            .join(' · ')
-                        : 'nessuno'}
-                    </div>
-                  </div>
-
-                  <div className="p-2.5 rounded-xl bg-zinc-900/50 border border-zinc-800 text-[10px] text-zinc-300 space-y-1.5">
-                    <div>
-                      <div className="font-bold text-emerald-300">Cosa verifichiamo (il verificabile diretto):</div>
-                      {TRACK_TRICK_VERIFICATION_PERIMETER.included.map((item, idx) => (
-                        <div key={idx}>• {item}</div>
-                      ))}
-                    </div>
-                    <div>
-                      <div className="font-bold text-amber-300">Cosa resta fuori dal perimetro:</div>
-                      {TRACK_TRICK_VERIFICATION_PERIMETER.excluded.map((item, idx) => (
-                        <div key={idx}>• {item}</div>
-                      ))}
-                    </div>
-                    <div className="pt-1 border-t border-zinc-800">
-                      <div className="font-bold text-white">Stato accessi esterni:</div>
-                      <div>• Gli 8 motori di ricerca richiesti (Google, Bing, Brave, Exa, Tavily, You.com, Firecrawl, SerpAPI) non hanno ancora chiavi API configurate lato server.</div>
-                      <div>• Le fonti “Accesso a pagamento” o “Accesso su autorizzazione” (Reuters, AP, FT, OpenCorporates, borse merci) restano catalogate ma non interrogabili senza contratti/chiavi autorizzate.</div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Scheda Analisi 6 Pilastri */}
-        {analysis && (
-          <div className="space-y-3 pt-2">
-            <div className="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <span className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest block">
-                  Entità scansionata
-                </span>
-                <h3 className="text-sm sm:text-base font-black text-white truncate">{analysis.entityName}</h3>
-                <p className="text-xs text-zinc-400 line-clamp-2 mt-0.5">{analysis.summary}</p>
-              </div>
-                <div className="text-right shrink-0">
-                  <div
-                    className={`text-base font-mono font-black ${
-                      (realPlatformEvidence?.matchedOffersCount || 0) > 0
-                        ? 'text-emerald-300'
-                        : analysis.riskScore >= 65
-                        ? 'text-red-400'
-                        : analysis.riskScore >= 40
-                        ? 'text-amber-300'
-                        : 'text-[#fbbf24]'
-                    }`}
-                  >
-                    {(realPlatformEvidence?.matchedOffersCount || 0) > 0
-                      ? 'Confronto Neutrale'
-                      : `Indice Attenzione ${analysis.riskScore}%`}
-                  </div>
-                  <div className="text-[10px] font-mono text-zinc-500 uppercase">
-                    Motore: {analysis.provider || 'AI Radar'}
-                  </div>
-                </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {/* TrueCost */}
-              <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-1.5">
-                <div className="flex items-center gap-1.5 text-xs font-black text-[#fbbf24]">
-                  <Coins className="w-3.5 h-3.5" />
-                  <span>TrueCost (Confronto Costi Dichiarati)</span>
-                </div>
-                <div className="text-xs font-bold text-white">{analysis.trueCost.headline}</div>
-                <ul className="space-y-1 text-[11px] text-zinc-300">
-                  {analysis.trueCost.points.map((pt, i) => (
-                    <li key={i}>• {pt}</li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* Trick */}
-              <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-1.5">
-                <div
-                  className={`flex items-center gap-1.5 text-xs font-black ${
-                    (realPlatformEvidence?.matchedOffersCount || 0) > 0 ? 'text-sky-300' : 'text-red-400'
-                  }`}
-                >
-                  <AlertTriangle className="w-3.5 h-3.5" />
-                  <span>
-                    {(realPlatformEvidence?.matchedOffersCount || 0) > 0
-                      ? 'Confronto & Parere Su Richiesta'
-                      : 'Clausole & Costi Esterni da Verificare'}
-                  </span>
-                </div>
-                <div className="text-xs font-bold text-white">{analysis.trick.headline}</div>
-                <ul className="space-y-1 text-[11px] text-zinc-300">
-                  {analysis.trick.points.map((pt, i) => (
-                    <li key={i}>• {pt}</li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* Watch */}
-              <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-1.5">
-                <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>Watch (Cosa Tenere d'Occhio)</span>
-                </div>
-                <div className="text-xs font-bold text-white">{analysis.watch.headline}</div>
-                <ul className="space-y-1 text-[11px] text-zinc-300">
-                  {analysis.watch.points.map((pt, i) => (
-                    <li key={i}>• {pt}</li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* Act */}
-              <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-1.5">
-                <div className="flex items-center gap-1.5 text-xs font-black text-sky-400">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Act (Azione Consigliata per Risparmiare)</span>
-                </div>
-                <div className="text-xs font-bold text-white">{analysis.act.headline}</div>
-                <ul className="space-y-1 text-[11px] text-zinc-300">
-                  {analysis.act.points.map((pt, i) => (
-                    <li key={i}>• {pt}</li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* Track */}
-              <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-1.5">
-                <div className="flex items-center gap-1.5 text-xs font-black text-violet-300">
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>Track (Andamento Nel Tempo)</span>
-                </div>
-                <div className="text-xs font-bold text-white">{analysis.track.headline}</div>
-                <ul className="space-y-1 text-[11px] text-zinc-300">
-                  {analysis.track.points.map((pt, i) => (
-                    <li key={i}>• {pt}</li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* Certified */}
-              <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-1.5">
-                <div className="flex items-center gap-1.5 text-xs font-black text-emerald-300">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Certified (Verifiche Documentabili)</span>
-                </div>
-                <div className="text-xs font-bold text-white">{analysis.certified.headline}</div>
-                <ul className="space-y-1 text-[11px] text-zinc-300">
-                  {analysis.certified.points.map((pt, i) => (
-                    <li key={i}>• {pt}</li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-
-            {/* Arbitraggio & Contraddittorio Multi-Modello AI */}
-            {analysis.multiModelArbitrage && (
-              <div className="p-3.5 rounded-2xl bg-zinc-900/80 border border-purple-500/30 space-y-2.5">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2">
-                    <Scale className="w-4 h-4 text-purple-400" />
-                    <span className="text-xs font-black text-white">
-                      Arbitraggio &amp; Contraddittorio Multi-Modello AI
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1 flex-wrap">
-                    {analysis.multiModelArbitrage.activeModels.map((m, idx) => (
-                      <span
-                        key={idx}
-                        className="px-1.5 py-0.5 rounded bg-purple-950 border border-purple-500/40 text-[9px] font-mono text-purple-300"
-                      >
-                        {m}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-                  {/* Consensus */}
-                  <div className="p-2.5 rounded-xl bg-black/60 border border-emerald-500/30 space-y-1">
-                    <div className="text-[10px] font-bold text-emerald-400 flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" />
-                      <span>Consenso tra Modelli</span>
-                    </div>
-                    <ul className="space-y-1 text-zinc-300 text-[10px]">
-                      {analysis.multiModelArbitrage.consensus.map((c, i) => (
-                        <li key={i}>• {c}</li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  {/* Challenges */}
-                  <div className="p-2.5 rounded-xl bg-black/60 border border-amber-500/30 space-y-1">
-                    <div className="text-[10px] font-bold text-amber-400 flex items-center gap-1">
-                      <AlertTriangle className="w-3 h-3" />
-                      <span>Rilievi &amp; Contestazioni</span>
-                    </div>
-                    <ul className="space-y-1 text-zinc-300 text-[10px]">
-                      {analysis.multiModelArbitrage.challenges.map((ch, i) => (
-                        <li key={i}>• {ch}</li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  {/* Unverified */}
-                  <div className="p-2.5 rounded-xl bg-black/60 border border-zinc-700 space-y-1">
-                    <div className="text-[10px] font-bold text-zinc-400 flex items-center gap-1">
-                      <HelpCircle className="w-3 h-3" />
-                      <span>Dati Non Documentati</span>
-                    </div>
-                    <ul className="space-y-1 text-zinc-400 text-[10px]">
-                      {analysis.multiModelArbitrage.unverified.map((u, i) => (
-                        <li key={i}>• {u}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {realPlatformEvidence && (
-              <div className="p-3.5 rounded-2xl bg-black border border-zinc-800 space-y-2 text-xs">
-                <div className="font-black text-[#fbbf24]">
-                  Riscontri Reali Piattaforma HAVE2WANT (Comparatore &amp; Recensioni Verificate)
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                  <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900">
-                    <div className="text-zinc-500">Offerte collegate</div>
-                    <div className="font-mono font-bold text-white">
-                      {realPlatformEvidence.matchedOffersCount}
-                    </div>
-                  </div>
-                  <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900">
-                    <div className="text-zinc-500">Minimo totale rilevato</div>
-                    <div className="font-mono font-bold text-[#fbbf24]">
-                      {realPlatformEvidence.lowestTotalPi !== null
-                        ? `${realPlatformEvidence.lowestTotalPi.toFixed(2)} π`
-                        : 'Non rilevato'}
-                    </div>
-                  </div>
-                  <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900">
-                    <div className="text-zinc-500">Dati mancanti</div>
-                    <div className="font-mono font-bold text-amber-300">
-                      {realPlatformEvidence.missingDataCount} offerte
-                    </div>
-                  </div>
-                  <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900">
-                    <div className="text-zinc-500">Recensioni verificate</div>
-                    <div className="font-mono font-bold text-white">
-                      {realPlatformEvidence.verifiedReviewAverage !== null
-                        ? `${realPlatformEvidence.verifiedReviewAverage.toFixed(1)} (${realPlatformEvidence.verifiedReviewTotal})`
-                        : '0 recensioni'}
-                    </div>
-                  </div>
-                </div>
-                {realPlatformEvidence.topMatches.length > 0 && (
-                  <div className="space-y-1 text-[11px] text-zinc-300">
-                    {realPlatformEvidence.topMatches.map((m, idx) => (
-                      <div key={idx} className="flex items-center justify-between gap-2 border-t border-zinc-900 pt-1">
-                        <span className="truncate">
-                          {m.title} · <span className="text-zinc-500">{m.channelLabel} · {m.sourceName}</span>
-                        </span>
-                        <span className="font-mono text-[#fbbf24] shrink-0">
-                          {m.totalPi !== null ? `${m.totalPi.toFixed(2)} π` : 'N/D'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Archivio privato utente su Firestore */}
-        {savedReports.length > 0 && (
-          <div className="space-y-2 pt-2">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold text-zinc-400">
-              <Clock className="w-3.5 h-3.5 text-[#fbbf24]" />
-              <span>Verifiche salvate ({savedReports.length})</span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {savedReports.slice(0, 6).map((rep) => (
-                <div
-                  key={rep.id}
-                  className="p-3 rounded-xl bg-zinc-900/50 border border-zinc-800 text-xs flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0">
-                    <div className="font-bold text-white truncate">{rep.entityName}</div>
-                    <div className="text-[11px] text-zinc-400 truncate">{rep.summary}</div>
-                  </div>
-                  <span className="text-[11px] font-mono font-black text-amber-300 shrink-0">
-                    {rep.riskScore}%
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
+      )}
     </div>
   );
 }

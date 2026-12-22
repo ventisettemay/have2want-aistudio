@@ -14,7 +14,7 @@ import PriceLockCheckout from '@/components/have2want/PriceLockCheckout';
 import { resolveApiUrl } from '@/lib/apiConfig';
 import { getClientAuthHeaders } from '@/lib/clientAuthHeaders';
 import { auth } from '@/lib/firebase';
-import { fetchPricingQuote } from '@/lib/priceLockClient';
+import { fetchPricingQuote, resolvePricingCountryCode } from '@/lib/priceLockClient';
 import { useRewardedAd } from '@/lib/useRewardedAd';
 
 export default function BusinessSponsorModal({
@@ -98,11 +98,15 @@ export default function BusinessSponsorModal({
     }
   }, [isOpen, embedded, currentLocation?.countryCode, currentLocation?.city, currentLocation?.region, attachedCommercialBanner?.mediaUrl]);
 
-  const quoteCountry = countryCode && countryCode !== 'GLOBAL' ? countryCode : 'US';
+  const quoteCountry = resolvePricingCountryCode(countryCode);
   const quoteDays = durationTier === 'DAILY' ? 1 : durationTier === 'MONTHLY' ? 30 : 7;
 
   useEffect(() => {
     if (!isOpen && !embedded) return;
+    if (!quoteCountry) {
+      setLiveQuote(null);
+      return;
+    }
     const controller = new AbortController();
     fetchPricingQuote(quoteCountry, quoteDays, controller.signal)
       .then((q) => setLiveQuote(q))
@@ -282,14 +286,14 @@ export default function BusinessSponsorModal({
     <div
       className={
         embedded
-          ? 'w-full h-full flex items-start justify-center p-2 sm:p-4 bg-zinc-950 overflow-y-auto'
+          ? 'w-full h-full flex flex-col items-center p-2 sm:p-4 bg-zinc-950 overflow-hidden'
           : 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm'
       }
     >
       <div
         className={
           embedded
-            ? 'relative w-full max-w-2xl bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-white'
+            ? 'relative w-full max-w-2xl flex-1 min-h-0 bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-white'
             : 'relative w-full max-w-2xl bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-white'
         }
       >
@@ -310,7 +314,7 @@ export default function BusinessSponsorModal({
           )}
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto text-xs flex-1">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto overscroll-y-contain touch-pan-y text-xs flex-1 min-h-0">
           {/* Campi essenziali visibili */}
           <div className="space-y-1.5">
             <label className="font-bold text-zinc-200 text-[11px] block">Nome attività</label>
@@ -592,7 +596,7 @@ export default function BusinessSponsorModal({
 
           {/* Prezzo internazionale bloccato lato server: 249 Paesi, durate 1/7/14/30 giorni */}
           <PriceLockCheckout
-            initialCountryCode={countryCode && countryCode !== 'GLOBAL' ? countryCode : 'US'}
+            initialCountryCode={quoteCountry || undefined}
             initialDurationDays={durationTier === 'DAILY' ? 1 : durationTier === 'MONTHLY' ? 30 : 7}
           />
 

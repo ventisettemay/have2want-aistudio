@@ -147,18 +147,18 @@ export default function MerchantDetailModal({
       <div
         className={
           embedded
-            ? 'w-full h-full flex items-start justify-center p-2 sm:p-5 bg-black overflow-y-auto'
+            ? 'w-full h-full flex flex-col items-center p-2 sm:p-5 bg-black overflow-hidden'
             : 'fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-in fade-in duration-200'
         }
       >
         <div
           className={
             embedded
-              ? 'relative w-full max-w-3xl bg-black border-0 overflow-hidden flex flex-col text-white'
+              ? 'relative w-full max-w-3xl flex-1 min-h-0 bg-black border-0 overflow-hidden flex flex-col text-white'
               : 'relative w-full max-w-2xl bg-zinc-950 border-0 rounded-2xl overflow-hidden flex flex-col max-h-[92vh] text-white'
           }
         >
-          <div className="px-5 py-4 border-b border-zinc-900 flex items-start justify-between gap-3 bg-black">
+          <div className="px-5 py-4 border-b border-zinc-900 flex items-start justify-between gap-3 bg-black shrink-0">
             <div className="flex items-start gap-3 min-w-0">
               <div className="w-12 h-12 rounded-xl bg-zinc-950 flex items-center justify-center text-2xl shrink-0">
                 {visual.icon}
@@ -200,7 +200,7 @@ export default function MerchantDetailModal({
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-5 space-y-4 text-xs">
             <DisappearingAdBanner placement="vetrina_pin" />
             {(activeVideoUrl || selectedBusiness.hasAd || selectedBusiness.isAd) && (
               <VideoBannerAndPin
@@ -393,14 +393,14 @@ export default function MerchantDetailModal({
     <div
       className={
         embedded
-          ? 'w-full h-full flex items-start justify-center p-2 sm:p-5 bg-black overflow-y-auto'
+          ? 'w-full h-full flex flex-col items-center p-2 sm:p-5 bg-black overflow-hidden'
           : 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200'
       }
     >
       <div
         className={
           embedded
-            ? 'relative w-full max-w-4xl bg-black border-0 overflow-hidden flex flex-col text-white'
+            ? 'relative w-full max-w-4xl flex-1 min-h-0 bg-black border-0 overflow-hidden flex flex-col text-white'
             : 'relative w-full max-w-3xl bg-zinc-950 border-0 rounded-2xl overflow-hidden flex flex-col max-h-[90vh] text-white'
         }
       >
@@ -445,7 +445,7 @@ export default function MerchantDetailModal({
         )}
 
         {/* Filtri Categoria Pin senza cornici */}
-        <div className="px-4 sm:px-6 py-2.5 border-b border-zinc-900 flex flex-wrap items-center gap-5 bg-black">
+        <div className="px-4 sm:px-6 py-2.5 border-b border-zinc-900 flex flex-wrap items-center gap-5 bg-black shrink-0">
           <button
             onClick={() => setFilterCategory('ALL')}
             className={`pb-1 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
@@ -491,12 +491,12 @@ export default function MerchantDetailModal({
           </button>
         </div>
 
-        <div className="px-4 sm:px-6 pt-3">
+        <div className="px-4 sm:px-6 pt-3 shrink-0">
           <DisappearingAdBanner placement="vetrina_pin" />
         </div>
 
         {/* Griglia Esercizi Commerciali fotografica senza cornici LED */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredList.map(({ biz, visual }) => (
             <div
               key={biz.id}

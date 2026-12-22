@@ -558,14 +558,14 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
     <div
       className={
         embedded
-          ? 'w-full h-full flex flex-col bg-zinc-950 text-white overflow-y-auto'
+          ? 'w-full h-full flex flex-col bg-zinc-950 text-white overflow-y-auto overscroll-y-contain touch-pan-y'
           : 'fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-sm'
       }
     >
       <div
         className={
           embedded
-            ? 'relative w-full max-w-6xl mx-auto flex-1 flex flex-col text-sm text-white'
+            ? 'relative w-full max-w-6xl mx-auto flex-1 min-h-0 flex flex-col text-sm text-white'
             : 'relative w-full max-w-6xl max-h-[95vh] bg-zinc-950 shadow-2xl overflow-hidden flex flex-col text-sm text-white'
         }
       >
@@ -585,7 +585,11 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
         {/* Area Principale: A sinistra AI Testuale (+ testo breve non responsabilità), a destra anteprima */}
         <div className="flex-1 flex flex-col md:flex-row min-h-0">
           {/* Colonna Sinistra: AI Testuale & Controlli */}
-          <div className="w-full md:w-[420px] bg-zinc-900/35 p-4 shrink-0 flex flex-col gap-3 md:overflow-y-auto">
+          <div className="w-full md:w-[420px] bg-zinc-900/35 p-4 shrink-0 flex flex-col gap-3 md:min-h-0 md:overflow-y-auto overscroll-y-contain">
+            <div className="flex items-center gap-2 pb-1 border-b border-white/10">
+              <Palette className="w-4 h-4 text-[#00ff66] shrink-0" />
+              <h2 className="text-sm font-black tracking-tight text-white">Creative Studio</h2>
+            </div>
             {/* Testo breve di non responsabilità dentro il pannello testuale sinistro */}
             <div className="p-3 bg-zinc-900/90 text-[11px] leading-relaxed text-zinc-300 space-y-2">
               <div className="flex items-start gap-2">

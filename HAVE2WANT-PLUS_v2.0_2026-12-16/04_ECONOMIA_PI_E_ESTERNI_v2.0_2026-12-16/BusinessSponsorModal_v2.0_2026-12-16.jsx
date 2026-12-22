@@ -286,14 +286,14 @@ export default function BusinessSponsorModal({
     <div
       className={
         embedded
-          ? 'w-full h-full flex items-start justify-center p-2 sm:p-4 bg-zinc-950 overflow-y-auto'
+          ? 'w-full h-full flex flex-col items-center p-2 sm:p-4 bg-zinc-950 overflow-hidden'
           : 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm'
       }
     >
       <div
         className={
           embedded
-            ? 'relative w-full max-w-2xl bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-white'
+            ? 'relative w-full max-w-2xl flex-1 min-h-0 bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-white'
             : 'relative w-full max-w-2xl bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-white'
         }
       >
@@ -314,7 +314,7 @@ export default function BusinessSponsorModal({
           )}
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto text-xs flex-1">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto overscroll-y-contain touch-pan-y text-xs flex-1 min-h-0">
           {/* Campi essenziali visibili */}
           <div className="space-y-1.5">
             <label className="font-bold text-zinc-200 text-[11px] block">Nome attività</label>

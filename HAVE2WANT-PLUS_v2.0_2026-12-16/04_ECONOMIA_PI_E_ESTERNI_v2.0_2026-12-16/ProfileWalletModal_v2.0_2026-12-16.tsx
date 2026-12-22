@@ -185,11 +185,17 @@ export default function ProfileWalletModal({
         id="modal-profile-wallet"
         className={
           embedded
-            ? 'w-full h-full flex items-start justify-center px-3 pb-4 sm:px-6 bg-black overflow-y-auto'
+            ? 'w-full h-full flex flex-col items-center px-3 pb-4 sm:px-6 bg-black overflow-hidden'
             : 'fixed inset-0 z-50 pt-14 flex items-start justify-center p-3 sm:p-5 bg-black/90 backdrop-blur-md overflow-y-auto'
         }
       >
-        <div className="relative w-full max-w-3xl bg-black rounded-2xl overflow-hidden flex flex-col text-white border-0">
+        <div
+          className={
+            embedded
+              ? 'relative w-full max-w-3xl flex-1 min-h-0 bg-black rounded-2xl overflow-hidden flex flex-col text-white border-0'
+              : 'relative w-full max-w-3xl bg-black rounded-2xl overflow-hidden flex flex-col text-white border-0'
+          }
+        >
           {!embedded && (
             <div className="flex items-center justify-between pr-4 border-b border-zinc-900">
               <PageHeader icon={<User className="w-4 h-4" />} title="Profilo & Account Pi" />
@@ -207,7 +213,7 @@ export default function ProfileWalletModal({
           )}
 
           {/* Separazione netta Sezione Pubblica vs Sezione Privata & Protetta + AdStreamManager */}
-          <div className="px-4 py-2.5 border-b border-zinc-900 bg-black flex flex-wrap gap-5">
+          <div className="px-4 py-2.5 border-b border-zinc-900 bg-black flex flex-wrap gap-5 shrink-0">
             <button
               type="button"
               onClick={() => setActiveSection('PUBBLICA')}
@@ -263,7 +269,7 @@ export default function ProfileWalletModal({
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-4 sm:p-5 space-y-4">
             <DisappearingAdBanner placement="wallet_profilo" />
             {/* =====================================================
                 1. SEZIONE PUBBLICA (profilo visibile, zona, scambi)

@@ -17,7 +17,6 @@ import AppTutorModal from '@/components/have2want/AppTutorModal';
 import InterruttoriRapidiModal from '@/components/have2want/InterruttoriRapidiModal';
 import AutoTutorPill from '@/components/have2want/AutoTutorPill';
 import ProfileWalletModal from '@/components/have2want/ProfileWalletModal';
-import AutoRotatingBar from '@/components/have2want/AutoRotatingBar';
 import {
   HOME_HORIZONTAL_INDEX,
   wrapHorizontalIndex,
@@ -633,35 +632,62 @@ function Have2WantPlusMain() {
 
   return (
     <div className="w-full flex-1 min-h-0 relative overflow-hidden bg-black text-white select-none flex flex-col font-sans">
-      {/* UNICA BARRA ROTANTE AUTOMATICA A SCOMPARSA: SOLO SULLE PAGINE INTERNE (MAI IN HOME) */}
-      {!isPureHome && !hasActiveModal && (
-        <AutoRotatingBar
-          horizontalIndex={horizontalIndex}
-          verticalLevel={verticalLevel}
-          selectedCountry={selectedCountry}
-          onGoHome={() => {
-            setShowSearchBarPanel(false);
-            setShowCategoryDropdown(false);
-            ensureGlobeMountedForAction();
-            handleHorizontalIndexChange(HOME_HORIZONTAL_INDEX);
-            setVerticalLevel(0);
-            setViewMode('GLOBO');
-          }}
-          onSelectHorizontal={(idx) => {
-            setShowSearchBarPanel(false);
-            setShowCategoryDropdown(false);
-            handleHorizontalIndexChange(idx);
-          }}
-          onSelectVertical={(lvl) => {
-            setShowSearchBarPanel(false);
-            setShowCategoryDropdown(false);
-            ensureGlobeMountedForAction();
-            handleHorizontalIndexChange(HOME_HORIZONTAL_INDEX);
-            setVerticalLevel(lvl);
-          }}
-          onOpenCountrySelector={() => setShowCountrySelector(true)}
-          onOpenCreate={() => setShowCreateModal(true)}
-        />
+      {/* HEADER UNICO VISIBILE IN HOME E SULLE PAGINE (Brand Home · Selettore Paese · Pubblica) */}
+      {!hasActiveModal && (
+        <header
+          id="have2want-main-header"
+          className="w-full h-11 px-3 sm:px-4 bg-black/85 backdrop-blur-md border-b border-white/10 shrink-0 z-30 flex items-center justify-between gap-2"
+        >
+          <button
+            type="button"
+            id="btn-brand-home"
+            onClick={() => {
+              setShowSearchBarPanel(false);
+              setShowCategoryDropdown(false);
+              ensureGlobeMountedForAction();
+              handleHorizontalIndexChange(HOME_HORIZONTAL_INDEX);
+              setVerticalLevel(0);
+              setViewMode('GLOBO');
+            }}
+            className="flex items-center gap-2 bg-transparent border-0 p-1 text-left cursor-pointer group shrink-0 focus:outline-none"
+            title="Torna alla Home Globo 3D"
+          >
+            <Globe className="w-4 h-4 text-[#00ff66] shrink-0" />
+            <span className="text-sm sm:text-base font-black tracking-tight text-white group-hover:text-[#00ff66] transition-colors">
+              HAVE2WANT
+            </span>
+            <span className="text-[10px] font-mono font-bold text-[#00ff66] tracking-widest">
+              PLUS
+            </span>
+          </button>
+
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              id="btn-open-country-selector"
+              onClick={() => setShowCountrySelector(true)}
+              className="flex items-center gap-1.5 bg-transparent border border-white/15 hover:border-[#00ff66]/60 rounded-lg px-2.5 py-1 text-xs font-bold text-zinc-100 hover:text-white cursor-pointer whitespace-nowrap"
+              title="Scegli Stato"
+            >
+              <span>{selectedCountry?.flag || '🌍'}</span>
+              <span className="max-w-[130px] truncate">
+                {selectedCountry?.name || 'SCEGLI STATO'}
+              </span>
+              <ChevronDown className="w-3 h-3 text-zinc-400 shrink-0" />
+            </button>
+
+            <button
+              type="button"
+              id="btn-create-listing"
+              onClick={() => setShowCreateModal(true)}
+              className="flex items-center gap-1 bg-[#00ff66] hover:bg-[#00e65c] text-black border-0 rounded-lg px-2.5 py-1 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
+              title="Pubblica"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span>Pubblica</span>
+            </button>
+          </div>
+        </header>
       )}
 
       {/* PANNELLO RICERCA & CATEGORIE ESPANDIBILE ON-DEMAND (Solo pagine interne, aperto dal Profilo) */}

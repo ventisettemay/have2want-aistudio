@@ -185,3 +185,96 @@ export async function fetchPricingQuote(
   QUOTE_CACHE.set(cacheKey, { quote: payload, cachedAt: Date.now() });
   return payload;
 }
+
+const ISO2_RE = /^[A-Z]{2}$/;
+const NON_COUNTRY_REGION_CODES = new Set(['XX', 'ZZ', 'EU', 'UN']);
+
+const TIMEZONE_TO_ISO2: Record<string, string> = {
+  'Europe/Rome': 'IT', 'Europe/Vatican': 'VA', 'Europe/San_Marino': 'SM',
+  'Europe/Paris': 'FR', 'Europe/Berlin': 'DE', 'Europe/Madrid': 'ES',
+  'Europe/London': 'GB', 'Europe/Dublin': 'IE', 'Europe/Lisbon': 'PT',
+  'Europe/Amsterdam': 'NL', 'Europe/Brussels': 'BE', 'Europe/Luxembourg': 'LU',
+  'Europe/Zurich': 'CH', 'Europe/Vienna': 'AT', 'Europe/Warsaw': 'PL',
+  'Europe/Prague': 'CZ', 'Europe/Budapest': 'HU', 'Europe/Bucharest': 'RO',
+  'Europe/Sofia': 'BG', 'Europe/Athens': 'GR', 'Europe/Stockholm': 'SE',
+  'Europe/Oslo': 'NO', 'Europe/Copenhagen': 'DK', 'Europe/Helsinki': 'FI',
+  'Europe/Zagreb': 'HR', 'Europe/Ljubljana': 'SI', 'Europe/Bratislava': 'SK',
+  'Europe/Belgrade': 'RS', 'Europe/Sarajevo': 'BA', 'Europe/Podgorica': 'ME',
+  'Europe/Skopje': 'MK', 'Europe/Tirane': 'AL', 'Europe/Vilnius': 'LT',
+  'Europe/Riga': 'LV', 'Europe/Tallinn': 'EE', 'Europe/Malta': 'MT',
+  'Europe/Kyiv': 'UA', 'Europe/Kiev': 'UA', 'Europe/Minsk': 'BY',
+  'Europe/Chisinau': 'MD', 'Europe/Moscow': 'RU', 'Europe/Istanbul': 'TR',
+  'Atlantic/Reykjavik': 'IS', 'Asia/Nicosia': 'CY',
+  'America/New_York': 'US', 'America/Chicago': 'US', 'America/Denver': 'US',
+  'America/Los_Angeles': 'US', 'America/Phoenix': 'US', 'America/Anchorage': 'US',
+  'Pacific/Honolulu': 'US', 'America/Detroit': 'US', 'America/Indiana/Indianapolis': 'US',
+  'America/Toronto': 'CA', 'America/Vancouver': 'CA', 'America/Montreal': 'CA',
+  'America/Edmonton': 'CA', 'America/Winnipeg': 'CA', 'America/Halifax': 'CA',
+  'America/Mexico_City': 'MX', 'America/Cancun': 'MX', 'America/Tijuana': 'MX',
+  'America/Monterrey': 'MX', 'America/Sao_Paulo': 'BR', 'America/Rio_Branco': 'BR',
+  'America/Manaus': 'BR', 'America/Fortaleza': 'BR', 'America/Recife': 'BR',
+  'America/Argentina/Buenos_Aires': 'AR', 'America/Bogota': 'CO',
+  'America/Santiago': 'CL', 'America/Lima': 'PE', 'America/Caracas': 'VE',
+  'America/Guayaquil': 'EC', 'America/La_Paz': 'BO', 'America/Asuncion': 'PY',
+  'America/Montevideo': 'UY', 'America/Panama': 'PA', 'America/Costa_Rica': 'CR',
+  'America/Guatemala': 'GT', 'America/Havana': 'CU', 'America/Santo_Domingo': 'DO',
+  'America/Puerto_Rico': 'PR', 'America/Jamaica': 'JM',
+  'Asia/Tokyo': 'JP', 'Asia/Seoul': 'KR', 'Asia/Shanghai': 'CN',
+  'Asia/Hong_Kong': 'HK', 'Asia/Taipei': 'TW', 'Asia/Singapore': 'SG',
+  'Asia/Kuala_Lumpur': 'MY', 'Asia/Bangkok': 'TH', 'Asia/Ho_Chi_Minh': 'VN',
+  'Asia/Saigon': 'VN', 'Asia/Jakarta': 'ID', 'Asia/Makassar': 'ID',
+  'Asia/Manila': 'PH', 'Asia/Kolkata': 'IN', 'Asia/Calcutta': 'IN',
+  'Asia/Karachi': 'PK', 'Asia/Dhaka': 'BD', 'Asia/Colombo': 'LK',
+  'Asia/Kathmandu': 'NP', 'Asia/Almaty': 'KZ', 'Asia/Tashkent': 'UZ',
+  'Asia/Dubai': 'AE', 'Asia/Riyadh': 'SA', 'Asia/Qatar': 'QA',
+  'Asia/Kuwait': 'KW', 'Asia/Bahrain': 'BH', 'Asia/Muscat': 'OM',
+  'Asia/Amman': 'JO', 'Asia/Beirut': 'LB', 'Asia/Jerusalem': 'IL',
+  'Asia/Tel_Aviv': 'IL', 'Asia/Baghdad': 'IQ', 'Asia/Tehran': 'IR',
+  'Asia/Baku': 'AZ', 'Asia/Tbilisi': 'GE', 'Asia/Yerevan': 'AM',
+  'Africa/Cairo': 'EG', 'Africa/Casablanca': 'MA', 'Africa/Algiers': 'DZ',
+  'Africa/Tunis': 'TN', 'Africa/Tripoli': 'LY', 'Africa/Lagos': 'NG',
+  'Africa/Accra': 'GH', 'Africa/Dakar': 'SN', 'Africa/Abidjan': 'CI',
+  'Africa/Nairobi': 'KE', 'Africa/Addis_Ababa': 'ET', 'Africa/Dar_es_Salaam': 'TZ',
+  'Africa/Kampala': 'UG', 'Africa/Johannesburg': 'ZA', 'Africa/Harare': 'ZW',
+  'Africa/Lusaka': 'ZM', 'Africa/Luanda': 'AO', 'Africa/Kinshasa': 'CD',
+  'Africa/Maputo': 'MZ', 'Africa/Khartoum': 'SD',
+  'Australia/Sydney': 'AU', 'Australia/Melbourne': 'AU', 'Australia/Brisbane': 'AU',
+  'Australia/Perth': 'AU', 'Australia/Adelaide': 'AU', 'Pacific/Auckland': 'NZ',
+  'Pacific/Fiji': 'FJ',
+};
+
+function normalizeIso2(raw?: string | null): string | null {
+  const candidate = String(raw || '').trim().toUpperCase();
+  if (ISO2_RE.test(candidate) && !NON_COUNTRY_REGION_CODES.has(candidate)) {
+    return candidate;
+  }
+  return null;
+}
+
+export function detectBrowserCountryCode(): string | null {
+  if (typeof navigator !== 'undefined') {
+    const langs = [
+      ...(Array.isArray(navigator.languages) ? navigator.languages : []),
+      navigator.language,
+    ].filter(Boolean) as string[];
+    for (const raw of langs) {
+      const parts = String(raw).split(/[-_]/);
+      for (let i = 1; i < parts.length; i += 1) {
+        const iso = normalizeIso2(parts[i]);
+        if (iso) return iso;
+      }
+    }
+  }
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz && TIMEZONE_TO_ISO2[tz]) return TIMEZONE_TO_ISO2[tz];
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function resolvePricingCountryCode(selectedCountryCode?: string | null): string | null {
+  return normalizeIso2(selectedCountryCode) ?? detectBrowserCountryCode();
+}
+

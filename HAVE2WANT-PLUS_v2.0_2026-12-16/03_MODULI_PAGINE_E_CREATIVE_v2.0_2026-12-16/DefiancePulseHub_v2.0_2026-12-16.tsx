@@ -932,7 +932,7 @@ export default function DefiancePulseHub({
          ==================================================================== */}
       {section === 'VIDEO' && currentVideo && (
         <div
-          className="relative flex-1 w-full h-full bg-black overflow-hidden"
+          className="relative flex-1 min-h-0 w-full h-full bg-black overflow-hidden"
           onTouchStart={handleStageTouchStart}
           onTouchEnd={handleStageTouchEnd}
           onWheel={handleStageWheel}
@@ -1274,7 +1274,7 @@ export default function DefiancePulseHub({
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y space-y-2.5 pr-1">
                 {currentComments.length === 0 ? (
                   <p className="text-xs text-zinc-400">
                     Nessun commento ancora. Scrivi il primo commento qui sotto.
@@ -1311,7 +1311,7 @@ export default function DefiancePulseHub({
           {/* Composer Pubblica Video sovrapposto quando richiesto */}
           {showPublishComposer && (
             <div
-              className="absolute inset-x-3 top-14 z-30 max-w-2xl mx-auto bg-zinc-950/95 backdrop-blur-md p-4"
+              className="absolute inset-x-3 top-14 z-30 max-w-2xl mx-auto max-h-[calc(100%-4.5rem)] overflow-y-auto overscroll-y-contain touch-pan-y bg-zinc-950/95 backdrop-blur-md p-4"
               onClick={(e) => e.stopPropagation()}
             >
               <form onSubmit={handlePublishVideo} className="space-y-3">
@@ -1386,7 +1386,7 @@ export default function DefiancePulseHub({
           SEZIONE 2: MUSICA
          ==================================================================== */}
       {section === 'MUSICA' && currentTrack && (
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1 bg-zinc-950">
+        <div className="p-4 sm:p-5 overflow-y-auto overscroll-y-contain touch-pan-y space-y-4 flex-1 min-h-0 bg-zinc-950">
           <DisappearingAdBanner disappearAfterMs={9000} placement="defiance_music" />
 
           {/* Player Audio Web Audio API */}

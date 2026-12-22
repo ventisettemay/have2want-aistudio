@@ -283,14 +283,14 @@ export default function VoiceNoteChat({
     <div
       className={
         embedded
-          ? 'w-full flex-1 flex items-start justify-center p-2 sm:p-4 bg-transparent overflow-y-auto'
+          ? 'w-full flex-1 min-h-0 flex items-stretch justify-center p-2 sm:p-4 bg-transparent overflow-hidden'
           : 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200'
       }
     >
       <div
         className={
           embedded
-            ? 'relative w-full max-w-2xl bg-slate-900/95 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col'
+            ? 'relative w-full max-w-2xl flex-1 min-h-0 bg-slate-900/95 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col'
             : 'relative w-full max-w-lg bg-slate-900/95 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]'
         }
       >
@@ -436,7 +436,7 @@ export default function VoiceNoteChat({
         </div>
 
         {/* Lista Messaggi */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#070b19]/60">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-4 space-y-3 bg-[#070b19]/60">
           {chatMessages.map((msg) => {
             const isUser = msg.sender === 'user';
             const isMsgPlaying = playingMsgId === msg.id;

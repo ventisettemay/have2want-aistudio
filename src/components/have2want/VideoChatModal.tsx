@@ -301,14 +301,14 @@ export function VideoChatModal({
         exit={{ opacity: 0, scale: 0.95 }}
         className={
           embedded
-            ? 'w-full flex-1 flex items-center justify-center bg-transparent p-2 sm:p-4'
+            ? 'w-full flex-1 min-h-0 flex items-stretch justify-center bg-transparent p-2 sm:p-4 overflow-y-auto overscroll-y-contain touch-pan-y'
             : 'fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-4'
         }
       >
         <div
           className={
             embedded
-              ? 'w-full max-w-4xl min-h-[520px] bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden flex flex-col'
+              ? 'w-full max-w-4xl flex-1 min-h-[360px] bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden flex flex-col'
               : 'w-full max-w-4xl h-[90vh] max-h-[90vh] bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden flex flex-col'
           }
         >

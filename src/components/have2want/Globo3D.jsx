@@ -105,7 +105,9 @@ export function resolveGlobeCountryById(countryId) {
       flag: fromAtlas.flag,
       lat: fromAtlas.lat,
       lng: fromAtlas.lng,
-      currency: `${fromAtlas.currency?.code || 'EUR'} (${fromAtlas.currency?.symbol || '€'})`,
+      currency: fromAtlas.currency?.code
+        ? `${fromAtlas.currency.code}${fromAtlas.currency.symbol ? ` (${fromAtlas.currency.symbol})` : ''}`
+        : 'Pi Coin (π)',
       currencyData: fromAtlas.currency,
       lang: fromAtlas.language?.name || 'Locale',
       language: fromAtlas.language,
@@ -274,7 +276,9 @@ export default function Globo3D({
   const togglePoliticalRevealRef = useRef(null);
   const toggleWeatherRef = useRef(null);
   const [isPoliticalRevealed, setIsPoliticalRevealed] = useState(false);
-  const [isWeatherActive, setIsWeatherActive] = useState(true);
+  const [isWeatherActive, setIsWeatherActive] = useState(
+    () => activeChannel === 'WEATHER' || activeChannel === 'METEO'
+  );
   const [radarMeta, setRadarMeta] = useState({
     status: 'loading',
     source: 'RainViewer • Open-Meteo',
@@ -782,6 +786,7 @@ export default function Globo3D({
 
     // Shader PBR fotorealistico Terra Giorno/Notte con riflettanza oceanica orbitale naturale (zero griglie sintetiche)
     const initialGeo = Boolean(isGeoMode);
+    const initialWeather = activeChannelRef.current === 'WEATHER' || activeChannelRef.current === 'METEO';
     const earthShaderDef = {
       uniforms: {
         uDayTexture: { value: earthTexture },
@@ -792,7 +797,7 @@ export default function Globo3D({
         uCameraWorldPos: { value: camera.position.clone() },
         uOpacity: { value: initialGeo ? 0.0 : 1.0 },
         uTime: { value: 0.0 },
-        uWeatherActive: { value: initialGeo ? 0.0 : 1.0 },
+        uWeatherActive: { value: initialWeather && !initialGeo ? 1.0 : 0.0 },
       },
       vertexShader: `
         varying vec2 vUv;
@@ -1041,7 +1046,7 @@ export default function Globo3D({
       depthWrite: false,
     });
     const staticCloudsMesh = new THREE.Mesh(staticCloudsGeo, staticCloudsMat);
-    staticCloudsMesh.visible = !initialGeo;
+    staticCloudsMesh.visible = initialWeather && !initialGeo;
     globeGroup.add(staticCloudsMesh);
 
     const cloudsGeo = new THREE.SphereGeometry(raggioGlobo + 0.65, 64, 48);
@@ -1138,17 +1143,16 @@ export default function Globo3D({
     const weatherMarkersGroup = new THREE.Group();
     const windStreamGroup = new THREE.Group();
     const precipParticlesGroup = new THREE.Group();
-    if (initialGeo) {
-      weatherMarkersGroup.visible = false;
-      windStreamGroup.visible = false;
-      precipParticlesGroup.visible = false;
-    }
+    const showInitialWeatherLayers = initialWeather && !initialGeo;
+    weatherMarkersGroup.visible = showInitialWeatherLayers;
+    windStreamGroup.visible = showInitialWeatherLayers;
+    precipParticlesGroup.visible = showInitialWeatherLayers;
     globeGroup.add(weatherMarkersGroup);
     globeGroup.add(windStreamGroup);
     globeGroup.add(precipParticlesGroup);
 
-    // Weather state reference inside Three.js
-    let weatherEnabled = true;
+    // Weather state reference inside Three.js (attivo solo nel livello Meteo 3)
+    let weatherEnabled = initialWeather;
     toggleWeatherRef.current = (forceValue) => {
       const next = typeof forceValue === 'boolean' ? forceValue : !weatherEnabled;
       weatherEnabled = next;
@@ -1298,6 +1302,7 @@ export default function Globo3D({
     // 11. GRUPPO PUNTI GEOGRAFICI & ANNUNCI (PRECISIONE MILLIMETRICA SUL GLOBO)
     // Punti fissati rigidamente alle coordinate reali: Spagna in Spagna, Cina in Cina, Italia in Italia.
     const nationalMarkersGroup = new THREE.Group();
+    nationalMarkersGroup.visible = Boolean(selectedCountryIdRef.current) && !activeChannelRef.current;
     nationalMarkersGroupRef.current = nationalMarkersGroup;
     globeGroup.add(nationalMarkersGroup);
 
@@ -2034,8 +2039,8 @@ export default function Globo3D({
       setIsZoomingIn(false);
 
       flyTo(defaultCameraPos, defaultCameraTarget, 950, () => {
-        // Ripristina i PIN solo se nessun canale satellitare è attivo
-        nationalMarkersGroup.visible = !activeChannelRef.current;
+        // Ripristina i PIN solo se un Paese è selezionato e nessun canale satellitare è attivo
+        nationalMarkersGroup.visible = Boolean(selectedCountryIdRef.current) && !activeChannelRef.current;
         setIsMacroZoom(true);
         isMacroRef.current = true;
         if (onZoomModeChange) onZoomModeChange('MACRO');
@@ -2426,7 +2431,9 @@ export default function Globo3D({
           flag: nearest.flag,
           lat: nearest.lat,
           lng: nearest.lng,
-          currency: `${nearest.currency?.code || 'EUR'} (${nearest.currency?.symbol || '€'})`,
+          currency: nearest.currency?.code
+            ? `${nearest.currency.code}${nearest.currency.symbol ? ` (${nearest.currency.symbol})` : ''}`
+            : 'Pi Coin (π)',
           currencyData: nearest.currency,
           lang: nearest.language?.name || 'Locale',
           language: nearest.language,
@@ -2535,8 +2542,8 @@ export default function Globo3D({
       const currentCameraDist = camera.position.distanceTo(controls.target);
       const isMacro = currentCameraDist > MACRO_ZOOM_THRESHOLD;
 
-      // Nascondi i PIN quando un canale satellitare è attivo
-      nationalMarkersGroup.visible = !activeChannelRef.current;
+      // I PIN sul Globo compaiono solo quando si seleziona un Paese e nessun canale satellitare è attivo
+      nationalMarkersGroup.visible = Boolean(selectedCountryIdRef.current) && !activeChannelRef.current;
 
       if (isMacro !== isMacroRef.current) {
         isMacroRef.current = isMacro;
@@ -2982,6 +2989,7 @@ export default function Globo3D({
 
   useEffect(() => {
     const allowedIds = new Set((listings || []).map((item) => item.id));
+    const hasSelectedCountry = Boolean(selectedCountryId);
     const isChatOnly = activeChannel === 'CHAT';
     const isBusinessOnly =
       activeChannel === 'PUBLISH_STORE' ||
@@ -2995,16 +3003,16 @@ export default function Globo3D({
     const showChat = fleetFilterState?.PI_CHAT_SAT !== false;
 
     if (nationalMarkersGroupRef.current) {
-      nationalMarkersGroupRef.current.visible = !activeChannel;
+      nationalMarkersGroupRef.current.visible = hasSelectedCountry && !activeChannel;
     }
 
     globeListingEntriesRef.current.forEach(({ id, group, sprite }) => {
       if (!group) return;
       const item = (listings || []).find((l) => l?.id === id);
       const isKm0Item = String(item?.category || '').toLowerCase().includes('km') || Boolean(item?.isKmZero);
-      group.visible = allowedIds.has(id) && (isKm0Item ? showKm0 : showMarket);
+      group.visible = hasSelectedCountry && allowedIds.has(id) && (isKm0Item ? showKm0 : showMarket);
       if (sprite) {
-        sprite.visible = Boolean(activeChannel) || allowedIds.size <= 6;
+        sprite.visible = Boolean(activeChannel) || (hasSelectedCountry && allowedIds.size <= 6);
       }
     });
 
@@ -3016,10 +3024,17 @@ export default function Globo3D({
 
     globeChatGroupsRef.current.forEach(({ group, sprite }) => {
       if (!group) return;
-      group.visible = showChat;
+      group.visible = hasSelectedCountry && showChat;
       if (sprite) sprite.visible = isChatOnly;
     });
-  }, [listings, activeChannel, fleetFilterState]);
+  }, [listings, activeChannel, fleetFilterState, selectedCountryId]);
+
+  useEffect(() => {
+    const shouldShowWeather = activeChannel === 'WEATHER' || activeChannel === 'METEO';
+    if (toggleWeatherRef.current) {
+      toggleWeatherRef.current(shouldShowWeather);
+    }
+  }, [activeChannel]);
 
   // Ascolta trigger esterno di reset al Mondo
   useEffect(() => {

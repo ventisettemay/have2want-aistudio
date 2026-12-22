@@ -62,12 +62,12 @@ export default function PiChatUnifiedHub({
       data-testid="pi-chat-unified-hub"
       className={
         embedded
-          ? 'w-full h-full flex flex-col bg-black overflow-y-auto'
+          ? 'w-full h-full flex flex-col bg-black overflow-hidden'
           : 'fixed inset-0 z-50 flex flex-col bg-black/80 backdrop-blur-md'
       }
     >
       {/* Barra superiore unificata Chat / Videochiamata senza bottoni né cornici */}
-      <div className="relative z-[60] w-full max-w-2xl mx-auto mt-2 px-3 space-y-2">
+      <div className="relative z-[60] w-full max-w-2xl mx-auto mt-2 px-3 space-y-2 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-5">
             <button
@@ -111,7 +111,7 @@ export default function PiChatUnifiedHub({
         <DisappearingAdBanner placement="chat_hub" />
       </div>
 
-      <div className="flex-1 relative min-h-0 flex flex-col">
+      <div className="flex-1 relative min-h-0 flex flex-col overflow-hidden">
         {activeTab === 'CHAT' ? (
           <VoiceNoteChatComponent
             isOpen={true}

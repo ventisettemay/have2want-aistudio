@@ -717,8 +717,8 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
     <div
       className={
         embedded
-          ? 'w-full h-full flex flex-col bg-zinc-950 text-white overflow-y-auto'
-          : 'w-full min-h-screen pt-14 flex flex-col bg-zinc-950 text-white overflow-y-auto'
+          ? 'w-full h-full flex flex-col bg-zinc-950 text-white overflow-y-auto overscroll-y-contain touch-pan-y'
+          : 'w-full min-h-screen pt-14 flex flex-col bg-zinc-950 text-white overflow-y-auto overscroll-y-contain touch-pan-y'
       }
     >
       {/* Header essenziale */}
@@ -742,7 +742,7 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
       {/* Area principale: a sinistra AI Testuale (+ testo non responsabilità), a destra anteprima video */}
       <div className="flex-1 flex flex-col md:flex-row min-h-0">
         {/* Colonna Sinistra: AI Testuale + Nota di non responsabilità + Media/Pubblica */}
-        <div className="w-full md:w-[420px] bg-zinc-900/35 p-4 shrink-0 flex flex-col gap-3 md:overflow-y-auto">
+        <div className="w-full md:w-[420px] bg-zinc-900/35 p-4 shrink-0 flex flex-col gap-3 md:min-h-0 md:overflow-y-auto overscroll-y-contain">
           <div className="p-3 bg-zinc-900/90 text-[11px] leading-relaxed text-zinc-300 space-y-2">
             <div className="flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 text-[#00ff66] shrink-0 mt-0.5" />
