@@ -11,10 +11,12 @@ import {
   ChevronUp,
   ShieldCheck,
   Send,
+  Palette,
 } from 'lucide-react';
 import { resolveApiUrl } from '@/lib/apiConfig';
 import { getClientAuthHeaders } from '@/lib/clientAuthHeaders';
 import { getCurrentPiAccessToken } from '@/lib/piSdkService';
+import { FREE_STOCK_PRESETS, generateClientSidePattern } from '@/lib/creativeImageGenerator';
 import DisappearingAdBanner from './DisappearingAdBanner';
 
 export type CreativeFormat = '300x250' | '728x90' | '320x50' | '1080x1080' | '1200x628' | 'custom';
@@ -167,6 +169,48 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
   const [mediaOpen, setMediaOpen] = useState(false);
   const [mediaItems, setMediaItems] = useState<Array<{ id: string; fileUrl: string; fileName: string }>>([]);
   const [projectName, setProjectName] = useState<string>('Creatività H2W');
+  const [isFreePresetsOpen, setIsFreePresetsOpen] = useState(false);
+
+  const applyPresetStockPhoto = (preset: (typeof FREE_STOCK_PRESETS)[0]) => {
+    const targetUrl = preset.fullUrl || preset.url;
+    setBgImage(targetUrl);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (img.complete && img.naturalWidth > 0) {
+        imgRef.current = img;
+        draw();
+        toast.success(`Foto stock "${preset.title}" applicata`);
+      }
+    };
+    img.onerror = () => {
+      toast.error('Impossibile caricare la foto stock.');
+    };
+    img.src = targetUrl;
+    setIsFreePresetsOpen(false);
+  };
+
+  const applyGeneratedPattern = (style: 'emerald_mesh' | 'gold_cyber' | 'dark_radial' | 'purple_stream' | 'grid' | 'dots' | 'waves' | 'mesh' | 'stripes') => {
+    const dataUrl = generateClientSidePattern(style, dimensions.w || 1200, dimensions.h || 630);
+    setBgImage(dataUrl);
+    const img = new Image();
+    img.onload = () => {
+      if (img.complete && img.naturalWidth > 0) {
+        imgRef.current = img;
+        draw();
+        toast.success(`Pattern "${style}" generato sul dispositivo a zero costi`);
+      }
+    };
+    img.src = dataUrl;
+    setIsFreePresetsOpen(false);
+  };
+
+  const removeBgImage = () => {
+    setBgImage(null);
+    imgRef.current = null;
+    draw();
+    toast.info('Sfondo rimosso.');
+  };
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -759,13 +803,88 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
                       onChange={handleBgImageChange}
                       className="w-full px-2 py-1 bg-zinc-950 text-[11px] text-zinc-400"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setMediaOpen(true)}
-                      className="mt-1.5 w-full py-1.5 bg-zinc-900 text-[11px] text-zinc-300 hover:text-white cursor-pointer"
-                    >
-                      Libreria media
-                    </button>
+                    <div className="grid grid-cols-2 gap-1.5 mt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setMediaOpen(true)}
+                        className="py-1.5 bg-zinc-900 text-[11px] text-zinc-300 hover:text-white cursor-pointer"
+                      >
+                        Libreria media
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsFreePresetsOpen((p) => !p)}
+                        className="py-1.5 bg-amber-500/20 border border-amber-500/40 text-[11px] text-amber-300 font-bold hover:bg-amber-500/30 cursor-pointer flex items-center justify-center gap-1"
+                      >
+                        <Palette className="w-3.5 h-3.5" />
+                        <span>Sfondi &amp; Pattern</span>
+                      </button>
+                    </div>
+
+                    {bgImage && (
+                      <button
+                        type="button"
+                        onClick={removeBgImage}
+                        className="mt-1 w-full py-1 text-[10px] text-red-400 hover:text-red-300 cursor-pointer text-left"
+                      >
+                        ✕ Rimuovi immagine di sfondo
+                      </button>
+                    )}
+
+                    {isFreePresetsOpen && (
+                      <div className="mt-2 p-2.5 rounded-xl bg-zinc-900/90 border border-amber-500/40 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-black uppercase text-amber-400">
+                            Pattern Geometrici Istantanei (Zero Rete)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setIsFreePresetsOpen(false)}
+                            className="text-zinc-500 hover:text-white text-xs cursor-pointer"
+                          >
+                            ×
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1">
+                          {(['waves', 'mesh', 'grid', 'dots', 'stripes'] as const).map((style) => (
+                            <button
+                              key={style}
+                              type="button"
+                              onClick={() => applyGeneratedPattern(style)}
+                              className="px-2 py-1 rounded bg-zinc-950 border border-zinc-800 text-[10px] font-mono text-zinc-300 hover:text-[#00ff66] hover:border-[#00ff66] capitalize cursor-pointer"
+                            >
+                              {style}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="pt-1 border-t border-zinc-800">
+                          <div className="text-[10px] font-black uppercase text-amber-400 mb-1">
+                            Foto Stock Gratuite (Food, Km0, Commerce, Tech)
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5 max-h-36 overflow-y-auto pr-1">
+                            {FREE_STOCK_PRESETS.map((preset) => (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                onClick={() => applyPresetStockPhoto(preset)}
+                                className="group relative rounded overflow-hidden border border-zinc-800 hover:border-amber-400 transition-all text-left cursor-pointer"
+                              >
+                                <img
+                                  src={preset.thumbnail || preset.url}
+                                  alt={preset.title}
+                                  className="w-full h-12 object-cover"
+                                  loading="lazy"
+                                />
+                                <div className="p-0.5 bg-black/80 text-[8px] text-zinc-300 truncate">
+                                  {preset.title}
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                   <div>
                     <label className="text-[10px] text-zinc-400 font-bold mb-1 block">Filtro</label>
