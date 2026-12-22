@@ -606,60 +606,41 @@ export default function TrackTrickPage({
       className={
         embedded
           ? 'w-full h-full bg-[#0a0800] text-white flex flex-col overflow-y-auto'
-          : 'fixed inset-0 z-50 pt-16 bg-zinc-950/95 backdrop-blur-md text-white flex flex-col overflow-y-auto'
+          : 'fixed inset-0 z-50 pt-3 bg-zinc-950/95 backdrop-blur-md text-white flex flex-col overflow-y-auto'
       }
     >
-      {embedded && (
-        <div
-          data-page="tracktrick"
-          className="relative w-full border-b border-amber-500/25 bg-gradient-to-b from-amber-500/10 via-[#0a0800] to-[#0a0800] px-4 pt-4 pb-3"
-        >
-          <div className="max-w-3xl w-full mx-auto flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-[10px] font-mono uppercase tracking-[0.25em] text-amber-400/80">
-                Pagina 8 · Radar antifrode &amp; Trasparenza
-              </div>
-              <div className="text-sm sm:text-base font-black tracking-wide text-white truncate">
-                Track <span className="text-amber-400">&amp;</span> Trick
-              </div>
-              <div className="text-[10px] font-mono text-zinc-400 truncate">
-                Tra Prodotti del Mondo e Market esterni · track, trick, act
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {onLocateOfferOnMap && (
-                <button
-                  type="button"
-                  onClick={() => onLocateOfferOnMap(queryText || geoLabel || '')}
-                  className="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-[10px] font-black text-[#00ff66] hover:border-[#00ff66] cursor-pointer"
-                >
-                  📍 Mappa
-                </button>
-              )}
-              {onOpenLocalMarket && (
-                <button
-                  type="button"
-                  onClick={onOpenLocalMarket}
-                  className="px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-black text-emerald-300 hover:border-emerald-400 cursor-pointer"
-                >
-                  ← Market interno
-                </button>
-              )}
-              {onOpenExternalMarket && (
-                <button
-                  type="button"
-                  onClick={onOpenExternalMarket}
-                  className="px-2.5 py-1.5 rounded-lg bg-orange-500/10 border border-orange-500/30 text-[10px] font-black text-orange-300 hover:border-orange-400 cursor-pointer"
-                >
-                  Market esterni →
-                </button>
-              )}
-            </div>
+      <div className="max-w-3xl w-full mx-auto px-4 pt-3 pb-10 space-y-4">
+        {embedded && (onLocateOfferOnMap || onOpenLocalMarket || onOpenExternalMarket) && (
+          <div className="flex items-center justify-end gap-4 text-[11px] font-semibold">
+            {onLocateOfferOnMap && (
+              <button
+                type="button"
+                onClick={() => onLocateOfferOnMap(queryText || geoLabel || '')}
+                className="bg-transparent border-0 p-0 text-[#00ff66] hover:text-white cursor-pointer"
+              >
+                Mappa
+              </button>
+            )}
+            {onOpenLocalMarket && (
+              <button
+                type="button"
+                onClick={onOpenLocalMarket}
+                className="bg-transparent border-0 p-0 text-emerald-300 hover:text-white cursor-pointer"
+              >
+                ← Market interno
+              </button>
+            )}
+            {onOpenExternalMarket && (
+              <button
+                type="button"
+                onClick={onOpenExternalMarket}
+                className="bg-transparent border-0 p-0 text-orange-300 hover:text-white cursor-pointer"
+              >
+                Market esterni →
+              </button>
+            )}
           </div>
-        </div>
-      )}
-
-      <div className="max-w-3xl w-full mx-auto px-4 pt-4 pb-10 space-y-4">
+        )}
         {!embedded && (
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">

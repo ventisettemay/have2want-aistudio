@@ -157,7 +157,7 @@ export function toExternalOffer(item: Record<string, any>): PriceOffer | null {
     source: 'EXTERNAL',
     title,
     price,
-    currency: String(item?.currency || 'EUR'),
+    currency: item?.currency ? String(item.currency) : '',
     quantity: 1,
     unit: '',
     unitPrice: price,

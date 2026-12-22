@@ -2,14 +2,13 @@ import React, { useState, useEffect } from 'react';
 import PiChatUnifiedHub from './PiChatUnifiedHub';
 import MarketplaceOrderModal, { MarketplaceOrderTarget } from './MarketplaceOrderModal';
 import DisappearingAdBanner from './DisappearingAdBanner';
-import PageHeader from './PageHeader';
 import { toast } from 'sonner';
 import { saveKmZeroProductToCloud, subscribeToCloudKmZeroProducts } from '@/lib/firestoreService';
 import { resolveApiUrl } from '@/lib/apiConfig';
 import { getClientAuthHeaders } from '@/lib/clientAuthHeaders';
 import { useRewardedAd } from '@/lib/useRewardedAd';
 import { executePiSdkPayment, resolvePiSandboxMode } from '@/lib/piSdkService';
-import { fetchPricingQuote, type PricingQuote } from '@/lib/priceLockClient';
+import { fetchPricingQuote, resolvePricingCountryCode, type PricingQuote } from '@/lib/priceLockClient';
 import { X, Sprout, Navigation, Plus, Video, MessageCircle, MapPin, ShoppingBag, ChevronDown, ChevronUp, Sparkles, PlayCircle, Coins } from 'lucide-react';
 
 interface VetrinaKmZeroProps {
@@ -20,6 +19,7 @@ interface VetrinaKmZeroProps {
   onTriggerHandshake?: (listing: any) => void;
   onPickupRoute?: (product: any) => void;
   embedded?: boolean;
+  countryCode?: string;
 }
 
 export default function VetrinaKmZero({
@@ -29,6 +29,7 @@ export default function VetrinaKmZero({
   onClose,
   onPickupRoute,
   embedded = false,
+  countryCode,
 }: VetrinaKmZeroProps) {
   const { isPlaying: isAdGatePlaying, runRewardedGate } = useRewardedAd();
   const [acceptsPi, setAcceptsPi] = useState(true);
@@ -74,16 +75,22 @@ export default function VetrinaKmZero({
     localStorage.setItem('h2w_share_location', String(shareLocation));
   }, [shareLocation]);
 
+  const quoteCountry = resolvePricingCountryCode(countryCode);
+
   useEffect(() => {
     if ((!isOpen && !embedded) || !showUploadForm) return;
+    if (!quoteCountry) {
+      setLiveQuote(null);
+      return;
+    }
     const controller = new AbortController();
-    fetchPricingQuote('IT', 1, controller.signal)
+    fetchPricingQuote(quoteCountry, 1, controller.signal)
       .then((q) => setLiveQuote(q))
       .catch(() => {
-        // fallback locale se API prezzi non disponibile
+        setLiveQuote(null);
       });
     return () => controller.abort();
-  }, [isOpen, embedded, showUploadForm]);
+  }, [isOpen, embedded, showUploadForm, quoteCountry]);
 
   const toggleExpand = (id: string | number) => {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -205,15 +212,8 @@ export default function VetrinaKmZero({
             : 'relative w-full max-w-4xl max-h-[92vh] bg-zinc-950 border-0 shadow-2xl flex flex-col text-white overflow-hidden'
         }
       >
-        {/* Barra controlli senza cornici né bottoni ingombranti */}
-        <div className="flex items-center justify-between px-4 py-2 bg-black shrink-0 border-0">
-          {!embedded ? (
-            <PageHeader icon={<Sprout className="w-5 h-5" />} title="Filiera Agricola Locale (Km 0)" className="p-0" />
-          ) : (
-            <span className="text-xs font-bold text-zinc-400">Filiera Agricola Locale · Ritiro diretto</span>
-          )}
-
-          <div className="flex items-center gap-4 shrink-0">
+        {/* Azioni inline essenziali senza barra o testata duplicata */}
+        <div className="flex items-center justify-end gap-4 px-4 pt-3 pb-1 bg-black shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -242,7 +242,6 @@ export default function VetrinaKmZero({
                 <X className="w-4 h-4" />
               </button>
             )}
-          </div>
         </div>
 
         {/* Corpo scorrevole */}

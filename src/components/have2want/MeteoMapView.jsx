@@ -26,7 +26,6 @@ import {
   X,
 } from 'lucide-react';
 import WeatherAtmosphereOverlay from './WeatherAtmosphereOverlay';
-import PageHeader from './PageHeader';
 import {
   getRealtimeWeather,
   getRealtimeMarineWeather,
@@ -779,11 +778,10 @@ export default function MeteoMapView({
       {/* Effetti atmosferici reali sul globo (solo se attivi e con dati meteo caricati) */}
       <WeatherAtmosphereOverlay weather={sheetState !== 'hidden' ? weather : null} enabled={effectsEnabled} />
 
-      {/* Barra superiore compatta (z-30, sempre libera dal selettore verticale laterale) */}
-      <div className="absolute top-14 left-2.5 right-2.5 z-30 pointer-events-auto flex flex-col gap-1.5">
+      {/* Controlli essenziali fluttuanti senza testata duplicata */}
+      <div className="absolute top-3 left-2.5 right-2.5 z-30 pointer-events-auto flex flex-col gap-1.5">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <div className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-black/80 backdrop-blur-md text-[11px] font-bold overflow-x-auto no-scrollbar max-w-full">
-            <PageHeader icon={<CloudSun className="w-4 h-4" />} title="Meteo" className="p-0 pr-1" />
+          <div className="flex items-center gap-1.5 px-2 py-1 text-[11px] font-bold overflow-x-auto no-scrollbar max-w-full bg-black/55 backdrop-blur-sm">
             <button
               type="button"
               onClick={() => {
@@ -848,8 +846,8 @@ export default function MeteoMapView({
             )}
           </div>
 
-          {/* Controlli radar DWD, PIN e ritorno al globo */}
-          <div className="flex items-center gap-1 bg-black/80 backdrop-blur-md p-1 rounded-xl">
+          {/* Controlli radar DWD e PIN */}
+          <div className="flex items-center gap-1 bg-black/55 backdrop-blur-sm p-1">
             <button
               type="button"
               id="btn-meteo-toggle-radar"
@@ -899,16 +897,6 @@ export default function MeteoMapView({
               {effectsEnabled ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
             </button>
 
-            {onBackToGlobe && (
-              <button
-                type="button"
-                onClick={onBackToGlobe}
-                className="px-2 py-1 rounded-lg bg-zinc-900 text-[#00ff66] text-[10px] font-black cursor-pointer"
-                title="Torna al Globo 3D"
-              >
-                <Globe className="w-3 h-3" />
-              </button>
-            )}
           </div>
         </div>
 

@@ -4,6 +4,7 @@ import {
   PriceLockApiError,
   fetchPricingCatalog,
   requestPriceLock,
+  resolvePricingCountryCode,
   type PriceLock,
   type PriceLockCatalogResponse,
   type PriceLockCountryOption,
@@ -21,7 +22,7 @@ function formatLocalEquivalent(lock: PriceLock): string | null {
   if (!lock.localEquivalent) return null;
   const { amount, currency } = lock.localEquivalent;
   try {
-    return new Intl.NumberFormat('it-IT', { style: 'currency', currency }).format(amount);
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount);
   } catch {
     return `${amount} ${currency}`;
   }
@@ -44,7 +45,7 @@ export default function PriceLockCheckout({
 }: PriceLockCheckoutProps) {
   const [catalog, setCatalog] = useState<PriceLockCatalogResponse | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
-  const [countryCode, setCountryCode] = useState(initialCountryCode || 'IT');
+  const [countryCode, setCountryCode] = useState(() => resolvePricingCountryCode(initialCountryCode) || '');
   const [durationDays, setDurationDays] = useState<number>(initialDurationDays);
   const [lock, setLock] = useState<PriceLock | null>(null);
   const [isLocking, setIsLocking] = useState(false);
@@ -58,8 +59,8 @@ export default function PriceLockCheckout({
     fetchPricingCatalog(controller.signal)
       .then((data) => {
         setCatalog(data);
-        if (data.countries.length > 0 && !data.countries.some((c) => c.alpha2 === countryCode)) {
-          setCountryCode(data.countries[0].alpha2);
+        if (countryCode && !data.countries.some((c) => c.alpha2 === countryCode)) {
+          setCountryCode('');
         }
       })
       .catch((err) => {
@@ -150,6 +151,7 @@ export default function PriceLockCheckout({
           }}
           className="w-full px-3 py-2 rounded-xl bg-black border border-zinc-800 text-white text-xs"
         >
+          <option value="">Seleziona Paese…</option>
           {(catalog?.countries || []).map((c) => (
             <option key={c.alpha2} value={c.alpha2}>
               {c.nameIt} ({c.alpha2}){c.currency ? ` · ${c.currency.code}` : ''}

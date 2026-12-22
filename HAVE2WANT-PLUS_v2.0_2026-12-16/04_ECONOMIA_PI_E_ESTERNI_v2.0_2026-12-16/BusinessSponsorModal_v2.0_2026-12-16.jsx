@@ -14,7 +14,7 @@ import PriceLockCheckout from '@/components/have2want/PriceLockCheckout';
 import { resolveApiUrl } from '@/lib/apiConfig';
 import { getClientAuthHeaders } from '@/lib/clientAuthHeaders';
 import { auth } from '@/lib/firebase';
-import { fetchPricingQuote } from '@/lib/priceLockClient';
+import { fetchPricingQuote, resolvePricingCountryCode } from '@/lib/priceLockClient';
 import { useRewardedAd } from '@/lib/useRewardedAd';
 
 export default function BusinessSponsorModal({
@@ -98,11 +98,15 @@ export default function BusinessSponsorModal({
     }
   }, [isOpen, embedded, currentLocation?.countryCode, currentLocation?.city, currentLocation?.region, attachedCommercialBanner?.mediaUrl]);
 
-  const quoteCountry = countryCode && countryCode !== 'GLOBAL' ? countryCode : 'IT';
+  const quoteCountry = resolvePricingCountryCode(countryCode);
   const quoteDays = durationTier === 'DAILY' ? 1 : durationTier === 'MONTHLY' ? 30 : 7;
 
   useEffect(() => {
     if (!isOpen && !embedded) return;
+    if (!quoteCountry) {
+      setLiveQuote(null);
+      return;
+    }
     const controller = new AbortController();
     fetchPricingQuote(quoteCountry, quoteDays, controller.signal)
       .then((q) => setLiveQuote(q))
@@ -592,7 +596,7 @@ export default function BusinessSponsorModal({
 
           {/* Prezzo internazionale bloccato lato server: 249 Paesi, durate 1/7/14/30 giorni */}
           <PriceLockCheckout
-            initialCountryCode={countryCode && countryCode !== 'GLOBAL' ? countryCode : 'IT'}
+            initialCountryCode={quoteCountry || undefined}
             initialDurationDays={durationTier === 'DAILY' ? 1 : durationTier === 'MONTHLY' ? 30 : 7}
           />
 

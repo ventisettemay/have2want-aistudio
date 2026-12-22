@@ -98,7 +98,7 @@ export default function BusinessSponsorModal({
     }
   }, [isOpen, embedded, currentLocation?.countryCode, currentLocation?.city, currentLocation?.region, attachedCommercialBanner?.mediaUrl]);
 
-  const quoteCountry = countryCode && countryCode !== 'GLOBAL' ? countryCode : 'IT';
+  const quoteCountry = countryCode && countryCode !== 'GLOBAL' ? countryCode : 'US';
   const quoteDays = durationTier === 'DAILY' ? 1 : durationTier === 'MONTHLY' ? 30 : 7;
 
   useEffect(() => {
@@ -592,7 +592,7 @@ export default function BusinessSponsorModal({
 
           {/* Prezzo internazionale bloccato lato server: 249 Paesi, durate 1/7/14/30 giorni */}
           <PriceLockCheckout
-            initialCountryCode={countryCode && countryCode !== 'GLOBAL' ? countryCode : 'IT'}
+            initialCountryCode={countryCode && countryCode !== 'GLOBAL' ? countryCode : 'US'}
             initialDurationDays={durationTier === 'DAILY' ? 1 : durationTier === 'MONTHLY' ? 30 : 7}
           />
 

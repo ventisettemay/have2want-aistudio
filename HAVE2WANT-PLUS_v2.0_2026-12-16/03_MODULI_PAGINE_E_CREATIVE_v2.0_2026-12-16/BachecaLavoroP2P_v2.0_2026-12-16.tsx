@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import DisappearingAdBanner from './DisappearingAdBanner';
 import { useRewardedAd } from '../../lib/useRewardedAd';
 import { executePiSdkPayment, resolvePiSandboxMode } from '../../lib/piSdkService';
-import { fetchPricingQuote, type PricingQuote } from '../../lib/priceLockClient';
+import { fetchPricingQuote, resolvePricingCountryCode, type PricingQuote } from '../../lib/priceLockClient';
 
 const JOB_CARD_PHOTOS = [
   'https://images.unsplash.com/photo-1500937386664-56d1dfef3854?w=700&auto=format&fit=crop&q=80',
@@ -16,12 +16,14 @@ interface BachecaLavoroP2PProps {
   currentUser?: any;
   isOpen?: boolean;
   onClose?: () => void;
+  countryCode?: string;
 }
 
 export default function BachecaLavoroP2P({
   currentUser,
   isOpen = true,
   onClose,
+  countryCode,
 }: BachecaLavoroP2PProps) {
   const { isPlaying: isAdGatePlaying, runRewardedGate } = useRewardedAd();
   const [acceptsPi, setAcceptsPi] = useState(true);
@@ -42,16 +44,22 @@ export default function BachecaLavoroP2P({
     localStorage.setItem('h2w_share_location', String(shareLocation));
   }, [shareLocation]);
 
+  const quoteCountry = resolvePricingCountryCode(countryCode);
+
   useEffect(() => {
     if (!isOpen || !showUploadForm) return;
+    if (!quoteCountry) {
+      setLiveQuote(null);
+      return;
+    }
     const controller = new AbortController();
-    fetchPricingQuote('IT', 1, controller.signal)
+    fetchPricingQuote(quoteCountry, 1, controller.signal)
       .then((q) => setLiveQuote(q))
       .catch(() => {
-        // fallback locale se API prezzi momentaneamente non raggiungibile
+        setLiveQuote(null);
       });
     return () => controller.abort();
-  }, [isOpen, showUploadForm]);
+  }, [isOpen, showUploadForm, quoteCountry]);
 
   if (!isOpen) return null;
 

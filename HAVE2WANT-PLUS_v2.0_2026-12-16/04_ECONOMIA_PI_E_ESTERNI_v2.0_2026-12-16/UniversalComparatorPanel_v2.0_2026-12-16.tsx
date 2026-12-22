@@ -114,7 +114,7 @@ export default function UniversalComparatorPanel({
   listings = [],
   internalMerchants = [],
   initialQuery = '',
-  countryCode = 'IT',
+  countryCode = 'GLOBAL',
   userUid,
   username,
   onSelectOrderTarget,
@@ -193,7 +193,7 @@ export default function UniversalComparatorPanel({
       sector,
       criterion,
       referenceOfferId,
-      countryCode: countryCode || 'IT',
+      countryCode: countryCode || 'GLOBAL',
     });
   }, [unifiedOffers, query, sector, criterion, referenceOfferId, countryCode]);
 

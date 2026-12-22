@@ -595,7 +595,7 @@ export function InvertedTNavigatorOverlay({
 
   return (
     <>
-      {/* Fascia superiore in HOME: swipe verticale 1 dito (UP/DOWN) */}
+      {/* Fascia invisibile bordo superiore in HOME: swipe verticale senza alcun elemento visivo */}
       {isHome && (
         <div
           id="inverted-t-band-top"
@@ -604,16 +604,11 @@ export function InvertedTNavigatorOverlay({
           onTouchEnd={handleVerticalBandTouchEnd}
           onPointerDown={handleVerticalBandPointerDown}
           onPointerUp={handleVerticalBandPointerUp}
-          className={
-            verticalLevel <= 1
-              ? 'absolute top-16 left-9 right-16 h-8 z-15 pointer-events-auto touch-none'
-              : 'absolute top-16 left-9 right-16 h-6 z-15 pointer-events-auto touch-none'
-          }
-          title="Scorri su o giù per cambiare livello 3D"
+          className="absolute top-0 left-0 right-0 h-5 z-15 pointer-events-auto touch-none bg-transparent"
         />
       )}
 
-      {/* Fascia inferiore in HOME: swipe verticale (UP/DOWN) e orizzontale nell'ultimo 20% */}
+      {/* Fascia invisibile bordo inferiore in HOME: swipe verticale/orizzontale senza alcun elemento visivo */}
       {isHome && (
         <div
           id="inverted-t-band-bottom"
@@ -622,57 +617,8 @@ export function InvertedTNavigatorOverlay({
           onTouchEnd={handleVerticalBandTouchEnd}
           onPointerDown={handleVerticalBandPointerDown}
           onPointerUp={handleVerticalBandPointerUp}
-          className="absolute bottom-0 left-10 right-10 h-10 z-20 pointer-events-auto touch-none"
-          title="Scorri orizzontalmente per le pagine o su/giù per i livelli 3D"
+          className="absolute bottom-0 left-0 right-0 h-6 z-15 pointer-events-auto touch-none bg-transparent"
         />
-      )}
-
-      {/* Menu verticale cliccabile lato sinistro: posizionato sotto i pulsanti nazioni (top-36) e nascosto quando il banner meteo inferiore è aperto */}
-      {isHome && !hideVerticalRail && (
-        <nav
-          id="inverted-t-vertical-rail"
-          aria-label="Livelli verticali da HOME"
-          className="absolute left-2 top-36 z-20 pointer-events-auto flex flex-col items-start gap-1.5 select-none font-mono"
-        >
-          {[...VERTICAL_GLOBE_LEVELS].reverse().map((lvl) => {
-            const active = verticalLevel === lvl.level;
-            const shortText =
-              lvl.level === 3
-                ? 'Meteo'
-                : lvl.level === 2
-                ? 'Map'
-                : lvl.level === 1
-                ? 'Geo'
-                : 'Globo';
-            return (
-              <button
-                key={lvl.level}
-                type="button"
-                id={`btn-left-vert-${lvl.level}`}
-                onClick={() => onVerticalChange(lvl.level)}
-                title={`${lvl.label} (Livello +${lvl.level})`}
-                className="group flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-black/45 hover:bg-black/75 text-left cursor-pointer transition-colors"
-              >
-                <span
-                  className={`w-1 h-3.5 rounded-full shrink-0 ${
-                    active ? 'bg-[#22c55e] animate-pulse' : 'bg-transparent'
-                  }`}
-                />
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: lvl.accentColor }}
-                />
-                <span
-                  className={`text-[11px] font-mono leading-none tracking-tight ${
-                    active ? 'text-white font-bold' : 'text-zinc-300/80'
-                  }`}
-                >
-                  {shortText}
-                </span>
-              </button>
-            );
-          })}
-        </nav>
       )}
     </>
   );

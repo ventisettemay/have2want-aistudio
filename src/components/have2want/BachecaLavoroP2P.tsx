@@ -16,12 +16,14 @@ interface BachecaLavoroP2PProps {
   currentUser?: any;
   isOpen?: boolean;
   onClose?: () => void;
+  countryCode?: string;
 }
 
 export default function BachecaLavoroP2P({
   currentUser,
   isOpen = true,
   onClose,
+  countryCode,
 }: BachecaLavoroP2PProps) {
   const { isPlaying: isAdGatePlaying, runRewardedGate } = useRewardedAd();
   const [acceptsPi, setAcceptsPi] = useState(true);
@@ -42,16 +44,19 @@ export default function BachecaLavoroP2P({
     localStorage.setItem('h2w_share_location', String(shareLocation));
   }, [shareLocation]);
 
+  const normalizedCountry = String(countryCode || '').trim().toUpperCase();
+  const quoteCountry = /^[A-Z]{2}$/.test(normalizedCountry) ? normalizedCountry : 'US';
+
   useEffect(() => {
     if (!isOpen || !showUploadForm) return;
     const controller = new AbortController();
-    fetchPricingQuote('IT', 1, controller.signal)
+    fetchPricingQuote(quoteCountry, 1, controller.signal)
       .then((q) => setLiveQuote(q))
       .catch(() => {
         // fallback locale se API prezzi momentaneamente non raggiungibile
       });
     return () => controller.abort();
-  }, [isOpen, showUploadForm]);
+  }, [isOpen, showUploadForm, quoteCountry]);
 
   if (!isOpen) return null;
 

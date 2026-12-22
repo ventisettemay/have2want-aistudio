@@ -23,8 +23,12 @@ import {
   QrCode,
   Barcode,
   MapPin,
+  Scale,
+  HelpCircle,
+  ExternalLink,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { lookupBarcodeProduct, type BarcodeProductInfo } from '@/lib/barcodeProductService';
 import { resolveApiUrl } from '@/lib/apiConfig';
 import { getClientAuthHeaders } from '@/lib/clientAuthHeaders';
 import {
@@ -81,6 +85,12 @@ export interface TrackTrickAnalysisData {
   act: TrackTrickSectionBlock;
   track: TrackTrickSectionBlock;
   certified: TrackTrickSectionBlock;
+  multiModelArbitrage?: {
+    activeModels: string[];
+    consensus: string[];
+    challenges: string[];
+    unverified: string[];
+  };
 }
 
 interface TrackTrickPageProps {
@@ -151,6 +161,31 @@ export default function TrackTrickPage({
   const scannerAnimFrameRef = useRef<number | null>(null);
   const [gpsLocation, setGpsLocation] = useState<{ lat: number; lng: number; label: string } | null>(null);
   const [isLocatingGps, setIsLocatingGps] = useState(false);
+  const [barcodeProduct, setBarcodeProduct] = useState<BarcodeProductInfo | null>(null);
+  const [isLoadingBarcode, setIsLoadingBarcode] = useState(false);
+
+  const triggerBarcodeLookup = async (code: string) => {
+    const cleanCode = code.replace(/\D/g, '');
+    if (!cleanCode || cleanCode.length < 8) return;
+    setIsLoadingBarcode(true);
+    try {
+      const res = await lookupBarcodeProduct(cleanCode);
+      if (res && res.productName) {
+        setBarcodeProduct(res);
+        toast.success(`🏷️ Riscontro Open Facts: ${res.productName} (${res.brands || 'Marchio'})`);
+        if (!queryText.trim()) {
+          setQueryText(`${res.productName} ${res.brands || ''}`.trim());
+        }
+      } else {
+        setBarcodeProduct(null);
+        toast.info(`Codice a barre ${cleanCode}: non presente nei database aperti.`);
+      }
+    } catch {
+      toast.error('Errore durante la ricerca del codice a barre.');
+    } finally {
+      setIsLoadingBarcode(false);
+    }
+  };
 
   // 1. Voce (Microfono / Web Speech API)
   const toggleSpeechRecognition = () => {
@@ -287,9 +322,11 @@ export default function TrackTrickPage({
               if (detected.trim()) {
                 playBeep();
                 navigator.vibrate?.(100);
-                setQueryText(detected.trim());
-                toast.success(`🏷️ Codice rilevato (${barcodes[0].format}): ${detected.trim()}`);
+                const codeVal = detected.trim();
+                setQueryText(codeVal);
+                toast.success(`🏷️ Codice rilevato (${barcodes[0].format}): ${codeVal}`);
                 closeScanner();
+                triggerBarcodeLookup(codeVal);
                 return;
               }
             }
@@ -514,6 +551,15 @@ export default function TrackTrickPage({
             ...evidenceSummary,
             gpsLocation: gpsLocation ? { lat: gpsLocation.lat, lng: gpsLocation.lng, city: gpsLocation.label } : null,
             attachedImageName: attachedImage?.name || null,
+            barcodeEvidence: barcodeProduct ? {
+              barcode: barcodeProduct.barcode,
+              productName: barcodeProduct.productName,
+              brands: barcodeProduct.brands,
+              manufacturer: barcodeProduct.manufacturer,
+              origins: barcodeProduct.origins,
+              nutriscoreGrade: barcodeProduct.nutriscoreGrade,
+              ingredientsSnippet: barcodeProduct.ingredientsText ? barcodeProduct.ingredientsText.slice(0, 300) : null,
+            } : null,
             intelligenceNetwork: intelPlan.toPromptContext(),
           },
         }),
@@ -560,60 +606,41 @@ export default function TrackTrickPage({
       className={
         embedded
           ? 'w-full h-full bg-[#0a0800] text-white flex flex-col overflow-y-auto'
-          : 'fixed inset-0 z-50 pt-16 bg-zinc-950/95 backdrop-blur-md text-white flex flex-col overflow-y-auto'
+          : 'fixed inset-0 z-50 pt-3 bg-zinc-950/95 backdrop-blur-md text-white flex flex-col overflow-y-auto'
       }
     >
-      {embedded && (
-        <div
-          data-page="tracktrick"
-          className="relative w-full border-b border-amber-500/25 bg-gradient-to-b from-amber-500/10 via-[#0a0800] to-[#0a0800] px-4 pt-4 pb-3"
-        >
-          <div className="max-w-3xl w-full mx-auto flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-[10px] font-mono uppercase tracking-[0.25em] text-amber-400/80">
-                Pagina 8 · Radar antifrode &amp; Trasparenza
-              </div>
-              <div className="text-sm sm:text-base font-black tracking-wide text-white truncate">
-                Track <span className="text-amber-400">&amp;</span> Trick
-              </div>
-              <div className="text-[10px] font-mono text-zinc-400 truncate">
-                Tra Prodotti del Mondo e Market esterni · track, trick, act
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {onLocateOfferOnMap && (
-                <button
-                  type="button"
-                  onClick={() => onLocateOfferOnMap(queryText || geoLabel || '')}
-                  className="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-[10px] font-black text-[#00ff66] hover:border-[#00ff66] cursor-pointer"
-                >
-                  📍 Mappa
-                </button>
-              )}
-              {onOpenLocalMarket && (
-                <button
-                  type="button"
-                  onClick={onOpenLocalMarket}
-                  className="px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-black text-emerald-300 hover:border-emerald-400 cursor-pointer"
-                >
-                  ← Market interno
-                </button>
-              )}
-              {onOpenExternalMarket && (
-                <button
-                  type="button"
-                  onClick={onOpenExternalMarket}
-                  className="px-2.5 py-1.5 rounded-lg bg-orange-500/10 border border-orange-500/30 text-[10px] font-black text-orange-300 hover:border-orange-400 cursor-pointer"
-                >
-                  Market esterni →
-                </button>
-              )}
-            </div>
+      <div className="max-w-3xl w-full mx-auto px-4 pt-3 pb-10 space-y-4">
+        {embedded && (onLocateOfferOnMap || onOpenLocalMarket || onOpenExternalMarket) && (
+          <div className="flex items-center justify-end gap-4 text-[11px] font-semibold">
+            {onLocateOfferOnMap && (
+              <button
+                type="button"
+                onClick={() => onLocateOfferOnMap(queryText || geoLabel || '')}
+                className="bg-transparent border-0 p-0 text-[#00ff66] hover:text-white cursor-pointer"
+              >
+                Mappa
+              </button>
+            )}
+            {onOpenLocalMarket && (
+              <button
+                type="button"
+                onClick={onOpenLocalMarket}
+                className="bg-transparent border-0 p-0 text-emerald-300 hover:text-white cursor-pointer"
+              >
+                ← Market interno
+              </button>
+            )}
+            {onOpenExternalMarket && (
+              <button
+                type="button"
+                onClick={onOpenExternalMarket}
+                className="bg-transparent border-0 p-0 text-orange-300 hover:text-white cursor-pointer"
+              >
+                Market esterni →
+              </button>
+            )}
           </div>
-        </div>
-      )}
-
-      <div className="max-w-3xl w-full mx-auto px-4 pt-4 pb-10 space-y-4">
+        )}
         {!embedded && (
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
@@ -787,6 +814,114 @@ export default function TrackTrickPage({
             </div>
           )}
         </form>
+
+        {/* Riscontro Live Open Food Facts / Beauty Facts (Zero costi, globale, client-side) */}
+        {isLoadingBarcode && (
+          <div className="p-3 rounded-2xl bg-zinc-900/70 border border-amber-500/30 flex items-center gap-2.5 text-xs text-amber-300">
+            <Loader2 className="w-4 h-4 animate-spin text-[#fbbf24]" />
+            <span>Interrogazione database mondiali aperti (Open Food Facts / Open Beauty Facts)...</span>
+          </div>
+        )}
+
+        {barcodeProduct && (
+          <div className="p-3.5 rounded-2xl bg-gradient-to-r from-zinc-900 via-zinc-900/90 to-amber-950/20 border border-amber-500/40 space-y-2.5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                {barcodeProduct.imageUrl ? (
+                  <img
+                    src={barcodeProduct.imageUrl}
+                    alt={barcodeProduct.productName}
+                    className="w-12 h-12 object-contain rounded-lg bg-black border border-zinc-800 shrink-0"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-lg bg-black border border-zinc-800 flex items-center justify-center shrink-0 text-amber-400">
+                    <Barcode className="w-6 h-6" />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-[9px] font-mono text-amber-300">
+                      🏷️ Barcode: {barcodeProduct.barcode}
+                    </span>
+                    <span className="text-[10px] font-mono text-zinc-400">
+                      Fonte: {barcodeProduct.sourceDatabase}
+                    </span>
+                    {barcodeProduct.nutriscoreGrade && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-500/40 text-[9px] font-black uppercase text-emerald-300">
+                        Nutri-Score: {barcodeProduct.nutriscoreGrade}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-sm font-black text-white truncate mt-0.5">
+                    {barcodeProduct.productName}
+                  </div>
+                  {barcodeProduct.brands && (
+                    <div className="text-xs text-zinc-300">
+                      Marchio commerciale: <span className="font-semibold text-white">{barcodeProduct.brands}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBarcodeProduct(null)}
+                className="text-zinc-400 hover:text-white text-xs cursor-pointer p-1"
+                title="Chiudi scheda prodotto"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] pt-1 border-t border-zinc-800/80">
+              <div className="space-y-1">
+                <div>
+                  <span className="text-zinc-500">Fabbrica / Stabilimento reale:</span>{' '}
+                  <span className="font-medium text-amber-300">
+                    {barcodeProduct.manufacturer || 'Non specificato in etichetta'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-zinc-500">Origine ingredienti dichiarata:</span>{' '}
+                  <span className="text-zinc-200">
+                    {barcodeProduct.origins || 'Dichiarazione generale'}
+                  </span>
+                </div>
+              </div>
+              <div className="space-y-1">
+                {barcodeProduct.labels.length > 0 && (
+                  <div>
+                    <span className="text-zinc-500">Certificazioni / Etichette:</span>{' '}
+                    <span className="text-emerald-300">{barcodeProduct.labels.join(', ')}</span>
+                  </div>
+                )}
+                {barcodeProduct.ingredientsText && (
+                  <div className="text-zinc-400 line-clamp-2">
+                    <span className="text-zinc-500">Ingredienti:</span> {barcodeProduct.ingredientsText}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-800/80">
+              <div className="text-[10px] text-zinc-400">
+                Dati aperti globali · zero costi · elaborazione sul dispositivo
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  if (!queryText.trim() && barcodeProduct.productName) {
+                    setQueryText(`${barcodeProduct.productName} ${barcodeProduct.brands || ''}`.trim());
+                  }
+                  handleAnalyze(e);
+                }}
+                className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-black text-xs font-black cursor-pointer flex items-center gap-1 shrink-0"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Avvia Audit Trucco su questo Prodotto</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Modal Scanner Fotocamera Live (Codice a barre EAN / QR Code nativo sul dispositivo) */}
         {isScannerOpen && (
@@ -1458,6 +1593,71 @@ export default function TrackTrickPage({
                 </ul>
               </div>
             </div>
+
+            {/* Arbitraggio & Contraddittorio Multi-Modello AI */}
+            {analysis.multiModelArbitrage && (
+              <div className="p-3.5 rounded-2xl bg-zinc-900/80 border border-purple-500/30 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <Scale className="w-4 h-4 text-purple-400" />
+                    <span className="text-xs font-black text-white">
+                      Arbitraggio &amp; Contraddittorio Multi-Modello AI
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {analysis.multiModelArbitrage.activeModels.map((m, idx) => (
+                      <span
+                        key={idx}
+                        className="px-1.5 py-0.5 rounded bg-purple-950 border border-purple-500/40 text-[9px] font-mono text-purple-300"
+                      >
+                        {m}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                  {/* Consensus */}
+                  <div className="p-2.5 rounded-xl bg-black/60 border border-emerald-500/30 space-y-1">
+                    <div className="text-[10px] font-bold text-emerald-400 flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" />
+                      <span>Consenso tra Modelli</span>
+                    </div>
+                    <ul className="space-y-1 text-zinc-300 text-[10px]">
+                      {analysis.multiModelArbitrage.consensus.map((c, i) => (
+                        <li key={i}>• {c}</li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  {/* Challenges */}
+                  <div className="p-2.5 rounded-xl bg-black/60 border border-amber-500/30 space-y-1">
+                    <div className="text-[10px] font-bold text-amber-400 flex items-center gap-1">
+                      <AlertTriangle className="w-3 h-3" />
+                      <span>Rilievi &amp; Contestazioni</span>
+                    </div>
+                    <ul className="space-y-1 text-zinc-300 text-[10px]">
+                      {analysis.multiModelArbitrage.challenges.map((ch, i) => (
+                        <li key={i}>• {ch}</li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  {/* Unverified */}
+                  <div className="p-2.5 rounded-xl bg-black/60 border border-zinc-700 space-y-1">
+                    <div className="text-[10px] font-bold text-zinc-400 flex items-center gap-1">
+                      <HelpCircle className="w-3 h-3" />
+                      <span>Dati Non Documentati</span>
+                    </div>
+                    <ul className="space-y-1 text-zinc-400 text-[10px]">
+                      {analysis.multiModelArbitrage.unverified.map((u, i) => (
+                        <li key={i}>• {u}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {realPlatformEvidence && (
               <div className="p-3.5 rounded-2xl bg-black border border-zinc-800 space-y-2 text-xs">

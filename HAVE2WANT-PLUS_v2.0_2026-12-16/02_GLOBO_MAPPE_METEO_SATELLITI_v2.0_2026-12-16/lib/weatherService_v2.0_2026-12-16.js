@@ -463,6 +463,86 @@ export async function getGlobalHubWeatherSnapshots() {
   }
 }
 
+const snowEnrichmentCache = new Map();
+const SNOW_ENRICHMENT_CACHE_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * Arricchimento reale da Open-Meteo sulle stesse coordinate (cache 5 minuti) per i 3 campi
+ * non forniti da MET Norway: zero termico (m), neve al suolo (cm), raffiche (km/h).
+ * In caso di errore rete restituisce valori null (nessun dato inventato).
+ */
+export async function fetchSnowEnrichment(lat, lng) {
+  const empty = { freezingLevelMeters: null, snowDepthCm: null, windGusts: null };
+  if (typeof lat !== 'number' || typeof lng !== 'number' || isNaN(lat) || isNaN(lng)) {
+    return empty;
+  }
+
+  const roundedLat = Math.round(lat * 10000) / 10000;
+  const roundedLng = Math.round(lng * 10000) / 10000;
+  const cacheKey = `${roundedLat},${roundedLng}`;
+  const now = Date.now();
+  const cached = snowEnrichmentCache.get(cacheKey);
+  if (cached && now - cached.timestamp < SNOW_ENRICHMENT_CACHE_TTL_MS) {
+    return cached.data;
+  }
+
+  const url =
+    `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(roundedLat)}` +
+    `&longitude=${encodeURIComponent(roundedLng)}` +
+    `&current=wind_gusts_10m,snow_depth` +
+    `&hourly=freezing_level_height,snow_depth,wind_gusts_10m` +
+    `&wind_speed_unit=kmh&forecast_days=1&timezone=GMT`;
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 5000) : null;
+
+  try {
+    const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    if (!res.ok) {
+      return empty;
+    }
+    const json = await res.json();
+    const hourlyTimes = Array.isArray(json?.hourly?.time) ? json.hourly.time : [];
+    const currentUtcHour = new Date().toISOString().slice(0, 13);
+    const matchedIdx = hourlyTimes.findIndex((t) => String(t).startsWith(currentUtcHour));
+    const idx = matchedIdx >= 0 ? matchedIdx : 0;
+
+    const rawFreeze = Array.isArray(json?.hourly?.freezing_level_height)
+      ? json.hourly.freezing_level_height[idx]
+      : null;
+    const rawSnowDepthCurrent = json?.current?.snow_depth;
+    const rawSnowDepthHourly = Array.isArray(json?.hourly?.snow_depth)
+      ? json.hourly.snow_depth[idx]
+      : null;
+    const rawSnowDepth = typeof rawSnowDepthCurrent === 'number' ? rawSnowDepthCurrent : rawSnowDepthHourly;
+
+    const rawGustsCurrent = json?.current?.wind_gusts_10m;
+    const rawGustsHourly = Array.isArray(json?.hourly?.wind_gusts_10m)
+      ? json.hourly.wind_gusts_10m[idx]
+      : null;
+    const rawGusts = typeof rawGustsCurrent === 'number' ? rawGustsCurrent : rawGustsHourly;
+
+    const data = {
+      freezingLevelMeters: typeof rawFreeze === 'number' && Number.isFinite(rawFreeze)
+        ? Math.round(rawFreeze)
+        : null,
+      snowDepthCm: typeof rawSnowDepth === 'number' && Number.isFinite(rawSnowDepth)
+        ? Math.round(rawSnowDepth * 100 * 10) / 10
+        : null,
+      windGusts: typeof rawGusts === 'number' && Number.isFinite(rawGusts)
+        ? Math.round(rawGusts)
+        : null,
+    };
+
+    snowEnrichmentCache.set(cacheKey, { timestamp: now, data });
+    return data;
+  } catch {
+    return empty;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+}
+
 /**
  * Recupera i dati meteo in tempo reale e previsioni fino a 10 giorni per qualsiasi coordinata (Lat, Lng)
  * da MET Norway Locationforecast 2.0 (CC BY 4.0) con distinzione suolo pioggia/neve (< 1.5 °C).
@@ -556,6 +636,7 @@ export async function getRealtimeWeather(lat, lng) {
         };
       });
 
+      const enrichment = await fetchSnowEnrichment(roundedLat, roundedLng);
       const weatherData = {
         temperature,
         temperatureExact,
@@ -563,7 +644,7 @@ export async function getRealtimeWeather(lat, lng) {
         humidity: typeof json.humidity === 'number' ? json.humidity : null,
         pressure: typeof json.pressure === 'number' ? Math.round(json.pressure) : null,
         windSpeed,
-        windGusts: null,
+        windGusts: enrichment.windGusts,
         windDirectionDeg,
         windDirection: windDirectionDeg !== null ? getWindDirectionLabel(windDirectionDeg) : 'N/D',
         cloudCover: typeof json.cloudCover === 'number' ? Math.round(json.cloudCover) : null,
@@ -571,8 +652,8 @@ export async function getRealtimeWeather(lat, lng) {
         precipitationProbability: typeof json.precipitationProbability === 'number' ? Math.round(json.precipitationProbability) : null,
         rain,
         snowfall,
-        snowDepthCm: null,
-        freezingLevelMeters: null,
+        snowDepthCm: enrichment.snowDepthCm,
+        freezingLevelMeters: enrichment.freezingLevelMeters,
         isDay,
         weatherCode: 0,
         timezone: 'UTC',
@@ -686,6 +767,7 @@ export async function getRealtimeWeather(lat, lng) {
       };
     });
 
+    const enrichment = await fetchSnowEnrichment(roundedLat, roundedLng);
     const weatherData = {
       temperature,
       temperatureExact,
@@ -693,15 +775,15 @@ export async function getRealtimeWeather(lat, lng) {
       humidity: instant.relative_humidity ?? null,
       pressure: typeof instant.air_pressure_at_sea_level === 'number' ? Math.round(instant.air_pressure_at_sea_level) : null,
       windSpeed,
-      windGusts: null,
+      windGusts: enrichment.windGusts,
       windDirectionDeg,
       windDirection: windDirectionDeg !== null ? getWindDirectionLabel(windDirectionDeg) : 'N/D',
       cloudCover: instant.cloud_area_fraction ?? null,
       precipitation,
       rain,
       snowfall,
-      snowDepthCm: null,
-      freezingLevelMeters: null,
+      snowDepthCm: enrichment.snowDepthCm,
+      freezingLevelMeters: enrichment.freezingLevelMeters,
       isDay,
       weatherCode: 0,
       timezone: 'UTC',

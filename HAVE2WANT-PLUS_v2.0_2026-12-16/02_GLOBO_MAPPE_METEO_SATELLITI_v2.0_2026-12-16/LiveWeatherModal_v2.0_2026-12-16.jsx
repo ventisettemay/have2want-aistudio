@@ -284,7 +284,10 @@ export default function LiveWeatherModal({
                     <div className="text-sm font-black text-white">
                       {weather.windSpeed} <span className="text-xs font-normal text-zinc-400">km/h</span>
                     </div>
-                    <div className="text-[10px] text-sky-300 font-mono truncate">{weather.windDirection}</div>
+                    <div className="text-[10px] text-sky-300 font-mono truncate">
+                      {weather.windDirection}
+                      {typeof weather.windGusts === 'number' ? ` · Raffiche ${weather.windGusts} km/h` : ''}
+                    </div>
                   </div>
 
                   <div className="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800 flex flex-col gap-1">

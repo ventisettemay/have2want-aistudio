@@ -1216,72 +1216,7 @@ export default function MapView3DContainer({
             />
           </div>
 
-          {/* Pulsante Riduci quando il Globo è in Fullscreen */}
-          {isFullscreenMap && (verticalLevel === 0 || verticalLevel === 1) && (
-            <div className="absolute top-3.5 left-3.5 z-30 pointer-events-auto flex items-center gap-2 bg-black/90 backdrop-blur-md px-3 py-1.5 rounded-xl border border-zinc-700 shadow-2xl">
-              <button
-                id="btn-exit-fullscreen"
-                onClick={handleToggleFullscreen}
-                className="flex items-center gap-1.5 text-xs font-black text-white hover:text-[#00ff66] cursor-pointer"
-              >
-                <Minimize2 className="w-4 h-4 text-[#00ff66]" />
-                <span>Riduci cartina</span>
-              </button>
-              <span className="text-zinc-600">|</span>
-              <span className="text-[11px] font-mono text-zinc-300">
-                {verticalLevel === 1 ? '🗺️ Globo Geopolitico' : '🌍 Globo 3D'}
-              </span>
-            </div>
-          )}
 
-          {/* Badge Filtro / Ricerca attiva sopra il Globo (Livelli 0 e +1) */}
-          {(filter || searchQuery) && (verticalLevel === 0 || verticalLevel === 1) && (
-            <div className="absolute top-3 left-3 sm:left-4 z-20 pointer-events-auto flex items-center gap-2">
-              <div className="px-3 py-1.5 rounded-xl bg-black border border-zinc-800 text-xs font-black text-white flex items-center gap-2 shadow-xl">
-                <span className="w-2 h-2 rounded-full bg-[#00ff66] animate-ping" />
-                <span>
-                  {filter === 'TRASFERTE'
-                    ? '🚗 TRASFERTE & PASSAGGI'
-                    : filter || ''}
-                  {filter && searchQuery ? ' • ' : ''}
-                  {searchQuery ? `Cerca: "${searchQuery}"` : ''}
-                </span>
-                <span className="px-1.5 py-0.5 rounded-full bg-[#00ff66] text-black text-[10px] font-black">
-                  {filteredListings.length}
-                </span>
-                {onResetFilter && (
-                  <button
-                    onClick={onResetFilter}
-                    className="ml-1 p-0.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
-                    title="Pulisci e torna a mappa neutra"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Status discreto zoom territorio (Livelli 0 e +1) */}
-          {(verticalLevel === 0 || verticalLevel === 1) && isZoomingToZone && identifiedZone && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-none animate-in fade-in zoom-in duration-300">
-              <div className="px-4 py-2 rounded-xl bg-black border border-zinc-800 shadow-2xl flex items-center gap-2.5 text-white">
-                <span className="text-xl animate-bounce">{identifiedZone.flag}</span>
-                <div className="text-left">
-                  <div className="text-xs font-black text-white flex items-center gap-1.5">
-                    <span className="text-[#00ff66]">{identifiedZone.name}</span>
-                    {identifiedZone.capital && (
-                      <span className="text-[10px] text-zinc-400 font-normal">({identifiedZone.capital})</span>
-                    )}
-                  </div>
-                  <div className="text-[9px] text-zinc-300 font-mono flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#00ff66] animate-ping" />
-                    <span>Allineamento telecamera...</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
 
           {/* LIVELLO +2: MAPPA (Globo 3D -> Mappa Stradale HD Globale, barra unica gestita da Urbano3D) */}
           {hasMountedUrbano && (
@@ -1394,7 +1329,7 @@ export default function MapView3DContainer({
         {visitedPages.has(0) && (
           <div
             id="inverted-t-page-soccorso"
-            className={horizontalIndex === 0 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 0 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <WorldEmergencyModal
               isOpen={true}
@@ -1411,7 +1346,7 @@ export default function MapView3DContainer({
         {visitedPages.has(1) && (
           <div
             id="inverted-t-page-vetrina-pin"
-            className={horizontalIndex === 1 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 1 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <MerchantDetailModal
               isOpen={true}
@@ -1445,7 +1380,7 @@ export default function MapView3DContainer({
         {visitedPages.has(2) && (
           <div
             id="inverted-t-page-pubblicita"
-            className={horizontalIndex === 2 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 2 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <PubblicitaPage
               initialSubTab={pubblicitaSubTab}
@@ -1509,7 +1444,7 @@ export default function MapView3DContainer({
         {visitedPages.has(4) && (
           <div
             id="inverted-t-page-chat"
-            className={horizontalIndex === 4 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 4 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <PiChatUnifiedHub
               isOpen={true}
@@ -1531,7 +1466,7 @@ export default function MapView3DContainer({
         {visitedPages.has(6) && (
           <div
             id="inverted-t-page-marketplace"
-            className={horizontalIndex === 6 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-black' : 'hidden'}
+            className={horizontalIndex === 6 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-black' : 'hidden'}
           >
             <GlobalMarketplaceView
               embedded={true}
@@ -1541,7 +1476,7 @@ export default function MapView3DContainer({
               externalSearchQuery={searchQuery}
               externalCategory={selectedCategory}
               countryName={selectedCountry?.name || ''}
-              countryCode={selectedCountry?.code || 'IT'}
+              countryCode={selectedCountry?.code || 'GLOBAL'}
               internalMerchants={sponsoredBusinesses}
               focusedListingId={focusedListingState.id}
               focusedListingTrigger={focusedListingState.trigger}
@@ -1577,7 +1512,7 @@ export default function MapView3DContainer({
         {visitedPages.has(7) && (
           <div
             id="inverted-t-page-prodotti-mondo"
-            className={horizontalIndex === 7 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 7 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <ProdottiMondoPage
               externalSearchQuery={searchQuery}
@@ -1600,7 +1535,7 @@ export default function MapView3DContainer({
         {visitedPages.has(8) && (
           <div
             id="inverted-t-page-tracktrick"
-            className={horizontalIndex === 8 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-[#0a0800]' : 'hidden'}
+            className={horizontalIndex === 8 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-[#0a0800]' : 'hidden'}
           >
             <TrackTrickPage
               embedded={true}
@@ -1627,7 +1562,7 @@ export default function MapView3DContainer({
         {visitedPages.has(9) && (
           <div
             id="inverted-t-page-market-esterni"
-            className={horizontalIndex === 9 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 9 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <MarketEsterniPage
               externalSearchQuery={externalSearchQuery}
@@ -1644,13 +1579,14 @@ export default function MapView3DContainer({
         {visitedPages.has(10) && (
           <div
             id="inverted-t-page-km0"
-            className={horizontalIndex === 10 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 10 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <VetrinaKmZero
               isOpen={true}
               embedded={true}
               onClose={() => setHorizontal(HOME_HORIZONTAL_INDEX)}
               currentUser={currentProfile}
+              countryCode={selectedCountry?.code || 'GLOBAL'}
               onTriggerHandshake={onTriggerHandshake}
               onPickupRoute={handleKmZeroPickupRoute}
               onOpenChat={(merchantId) =>
@@ -1669,7 +1605,7 @@ export default function MapView3DContainer({
         {visitedPages.has(11) && (
           <div
             id="inverted-t-page-actionflow"
-            className={horizontalIndex === 11 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 11 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <ActionFlowHubModal
               isOpen={true}
@@ -1694,7 +1630,7 @@ export default function MapView3DContainer({
         {visitedPages.has(12) && (
           <div
             id="inverted-t-page-profilo"
-            className={horizontalIndex === 12 ? 'absolute inset-0 z-10 overflow-hidden pt-16 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 12 ? 'absolute inset-0 z-10 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <ProfileWalletModal
               isOpen={true}

@@ -185,7 +185,7 @@ export async function fetchLivePiRealPrice(): Promise<PiRealPriceData> {
  */
 export function calculateRealPiEquivalent(
   amountFiat: number,
-  currency: 'EUR' | 'USD' = 'EUR'
+  currency: 'EUR' | 'USD'
 ): {
   piAmount: number;
   formattedPi: string;

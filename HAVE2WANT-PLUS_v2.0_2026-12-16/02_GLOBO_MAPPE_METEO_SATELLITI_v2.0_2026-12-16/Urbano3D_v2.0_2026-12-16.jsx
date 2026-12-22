@@ -1445,20 +1445,9 @@ export default function Urbano3D({
 
       <WeatherAtmosphereOverlay weather={weatherData} enabled={weatherEffectsEnabled} />
 
-      {/* 2. BARRA SUPERIORE UNICA: larghezza protetta (right-16) così 3D 60° non taglia MAI il tasto Città */}
-      <div className="absolute top-14 left-2.5 right-16 z-30 pointer-events-auto flex flex-col gap-1.5 max-w-2xl">
-        <div className="flex items-center gap-1.5 bg-black/88 backdrop-blur-md border border-zinc-700/80 focus-within:border-[#00ff66] rounded-xl px-2 py-1 shadow-2xl">
-          {onBackToGlobe && (
-            <button
-              type="button"
-              onClick={onBackToGlobe}
-              className="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-[#00ff66] text-[10px] font-black flex items-center gap-1 shrink-0 cursor-pointer"
-              title="Torna al Globo 3D"
-            >
-              <Globe className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Globo</span>
-            </button>
-          )}
+      {/* 2. RICERCA LUOGO COMPATTA SENZA BARRA DUPLICATA */}
+      <div className="absolute top-3 left-2.5 right-16 z-30 pointer-events-auto flex flex-col gap-1.5 max-w-2xl">
+        <div className="flex items-center gap-1.5 bg-black/75 backdrop-blur-md border-0 focus-within:ring-1 focus-within:ring-[#00ff66] px-2.5 py-1.5">
           <Search className="w-3.5 h-3.5 text-[#00ff66] shrink-0" />
           <input
             id="input-urbano-search-place"
@@ -1558,8 +1547,8 @@ export default function Urbano3D({
         )}
       </div>
 
-      {/* 3. DOCK CONTROLLI DESTRO (posizionato sotto l'header top-14, non taglia la barra ricerca) */}
-      <div className="absolute right-2.5 top-14 z-25 flex flex-col items-center gap-1.5 pointer-events-auto max-h-[calc(100%-5rem)] overflow-y-auto no-scrollbar">
+      {/* 3. DOCK CONTROLLI DESTRO */}
+      <div className="absolute right-2.5 top-3 z-25 flex flex-col items-center gap-1.5 pointer-events-auto max-h-[calc(100%-1.5rem)] overflow-y-auto no-scrollbar">
         {onToggleFullscreen && (
           <button
             id="btn-urbano-toggle-fullscreen"

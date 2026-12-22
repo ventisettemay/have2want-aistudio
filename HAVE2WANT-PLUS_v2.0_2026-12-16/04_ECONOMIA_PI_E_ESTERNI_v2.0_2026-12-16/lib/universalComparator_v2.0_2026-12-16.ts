@@ -1033,7 +1033,7 @@ export function classifyOfferPair(
  */
 export function buildExternalSearchReferences(
   query: string,
-  countryCode = 'IT'
+  countryCode = 'GLOBAL'
 ): ExternalSearchReference[] {
   const safeQuery = cleanText(query);
   if (!safeQuery) return [];
@@ -1266,7 +1266,7 @@ export function compareOffers(params: {
       'Per alcune offerte il costo di spedizione non è dichiarato: il totale effettivo potrebbe variare.'
     );
   }
-  const externalSearchReferences = buildExternalSearchReferences(query, params.countryCode || 'IT');
+  const externalSearchReferences = buildExternalSearchReferences(query, params.countryCode || 'GLOBAL');
   if (externalSearchReferences.length > 0) {
     globalWarnings.push(
       'Le fonti commerciali esterne generano solo collegamenti di ricerca: non forniscono quotazioni effettive utilizzabili come prezzi garantiti.'

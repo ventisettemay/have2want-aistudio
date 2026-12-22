@@ -32,7 +32,6 @@ import BachecaLavoroP2P from './BachecaLavoroP2P';
 import DisappearingAdBanner from './DisappearingAdBanner';
 import { TerritorialAdBanner } from './TerritorialAdBanner';
 import { ListingDetailModal, ListingDetailItem } from './ListingDetailModal';
-import PageHeader from './PageHeader';
 import UniversalComparatorPanel from './UniversalComparatorPanel';
 import PriceComparator from './PriceComparator';
 import CommercialPlansModal from './CommercialPlansModal';
@@ -80,7 +79,7 @@ export function GlobalMarketplaceView({
   externalCategory = 'ALL',
   onSelectListingForTrade,
   onReportAbuse,
-  countryCode = 'IT',
+  countryCode = 'GLOBAL',
   internalMerchants = [],
   embedded = false,
   focusedListingId = null,
@@ -230,16 +229,10 @@ export function GlobalMarketplaceView({
 
   return (
     <div
-      className={`w-full ${embedded ? 'h-full overflow-y-auto' : 'min-h-screen pt-14'} bg-black text-white flex flex-col`}
+      className={`w-full ${embedded ? 'h-full overflow-y-auto' : 'min-h-screen'} bg-black text-white flex flex-col`}
     >
-      {/* Controlli superiori senza cornici né bottoni ingombranti */}
-      <div className="flex items-center justify-between px-4 pt-2 pb-1">
-        {!embedded ? (
-          <PageHeader icon={<ShoppingBag className="w-4 h-4" />} title="Mercato Globale" className="p-0" />
-        ) : (
-          <span className="text-xs font-bold text-zinc-400">Market interno P2P &amp; Catalogo</span>
-        )}
-        <div className="flex items-center gap-3.5">
+      {/* Azioni inline essenziali senza barra o testata duplicata */}
+      <div className="flex items-center justify-end gap-4 px-4 pt-3 pb-1">
           <button
             type="button"
             onClick={() => setShowPlansModal(true)}
@@ -266,7 +259,6 @@ export function GlobalMarketplaceView({
             <Settings className="w-4 h-4" />
           </button>
         </div>
-      </div>
 
       <PriceComparator
         listings={listings}
@@ -339,7 +331,7 @@ export function GlobalMarketplaceView({
           listings={listings}
           internalMerchants={internalMerchants}
           initialQuery={searchQuery}
-          countryCode={countryCode || 'IT'}
+          countryCode={countryCode || 'GLOBAL'}
           userUid={auth?.currentUser?.uid || currentUser?.username || 'guest'}
           username={currentUser?.username}
           onSelectOrderTarget={(target) => {
@@ -515,7 +507,7 @@ export function GlobalMarketplaceView({
         </div>
       ) : activeSection === 'LAVORO' ? (
         <div className="px-2 sm:px-6 py-3 max-w-6xl mx-auto w-full">
-          <BachecaLavoroP2P isOpen={true} currentUser={currentUser} />
+          <BachecaLavoroP2P isOpen={true} currentUser={currentUser} countryCode={countryCode || 'GLOBAL'} />
         </div>
       ) : (
         <div className="px-4 py-3 max-w-7xl mx-auto w-full space-y-3">

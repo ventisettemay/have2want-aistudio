@@ -17,11 +17,9 @@ import AppTutorModal from '@/components/have2want/AppTutorModal';
 import InterruttoriRapidiModal from '@/components/have2want/InterruttoriRapidiModal';
 import AutoTutorPill from '@/components/have2want/AutoTutorPill';
 import ProfileWalletModal from '@/components/have2want/ProfileWalletModal';
+import AutoRotatingBar from '@/components/have2want/AutoRotatingBar';
 import {
   HOME_HORIZONTAL_INDEX,
-  HORIZONTAL_PAGES,
-  getHorizontalPage,
-  getVerticalLevelDef,
   wrapHorizontalIndex,
   wrapVerticalLevel,
 } from '@/lib/invertedTNavigation';
@@ -271,33 +269,8 @@ function Have2WantPlusMain() {
   const [verticalLevel, setVerticalLevel] = useState(0);
   const [showSearchBarPanel, setShowSearchBarPanel] = useState(false);
   const [openMarketIntentCount, setOpenMarketIntentCount] = useState(0);
-  const [isVideoHeaderVisible, setIsVideoHeaderVisible] = useState(true);
-
-  useEffect(() => {
-    if (horizontalIndex !== 3) {
-      setIsVideoHeaderVisible(true);
-      return;
-    }
-    setIsVideoHeaderVisible(true);
-  }, [horizontalIndex]);
-
-  useEffect(() => {
-    if (horizontalIndex !== 3 || !isVideoHeaderVisible || showSearchBarPanel || showCategoryDropdown) {
-      return;
-    }
-    const timer = setTimeout(() => {
-      setIsVideoHeaderVisible(false);
-    }, 4200);
-    return () => clearTimeout(timer);
-  }, [horizontalIndex, isVideoHeaderVisible, showSearchBarPanel, showCategoryDropdown]);
-
-  useEffect(() => {
-    const onReveal = () => {
-      setIsVideoHeaderVisible((prev) => !prev);
-    };
-    window.addEventListener('h2w:reveal-video-header', onReveal);
-    return () => window.removeEventListener('h2w:reveal-video-header', onReveal);
-  }, []);
+  const isPureHome =
+    horizontalIndex === HOME_HORIZONTAL_INDEX && (verticalLevel === 0 || verticalLevel === 1);
 
   const handleHorizontalIndexChange = (nextIdx) => {
     const wrapped = wrapHorizontalIndex(nextIdx);
@@ -660,270 +633,156 @@ function Have2WantPlusMain() {
 
   return (
     <div className="w-full flex-1 min-h-0 relative overflow-hidden bg-black text-white select-none flex flex-col font-sans">
-      {/* =================================================================
-          SEZIONE SUPERIORE: TESTATA PULITA SENZA CORNICI + BARRA ROTANTE PAGINE
-          - Logo HAVE2WANT PLUS visibile SOLO in HOME, Profilo (12) e Soccorso (0)
-          - DefiancePulse, Track & Trick e ActionFlow Hub con logo dedicato senza bottoni/cornici
-          - Tutte le altre pagine mostrano il nome della pagina al posto del logo
-          ================================================================= */}
-      {horizontalIndex === 3 && !isVideoHeaderVisible && !hasActiveModal && (
-        <button
-          type="button"
-          aria-label="Mostra barra rotante pagine"
-          onClick={() => setIsVideoHeaderVisible(true)}
-          onMouseEnter={() => setIsVideoHeaderVisible(true)}
-          className="fixed top-0 left-0 right-0 h-5 z-40 flex items-start justify-center pt-1 bg-transparent border-0 cursor-pointer focus:outline-none"
-        >
-          <span className="w-12 h-1 rounded-full bg-white/45" />
-        </button>
+      {/* UNICA BARRA ROTANTE AUTOMATICA A SCOMPARSA: SOLO SULLE PAGINE INTERNE (MAI IN HOME) */}
+      {!isPureHome && !hasActiveModal && (
+        <AutoRotatingBar
+          horizontalIndex={horizontalIndex}
+          verticalLevel={verticalLevel}
+          selectedCountry={selectedCountry}
+          onGoHome={() => {
+            setShowSearchBarPanel(false);
+            setShowCategoryDropdown(false);
+            ensureGlobeMountedForAction();
+            handleHorizontalIndexChange(HOME_HORIZONTAL_INDEX);
+            setVerticalLevel(0);
+            setViewMode('GLOBO');
+          }}
+          onSelectHorizontal={(idx) => {
+            setShowSearchBarPanel(false);
+            setShowCategoryDropdown(false);
+            handleHorizontalIndexChange(idx);
+          }}
+          onSelectVertical={(lvl) => {
+            setShowSearchBarPanel(false);
+            setShowCategoryDropdown(false);
+            ensureGlobeMountedForAction();
+            handleHorizontalIndexChange(HOME_HORIZONTAL_INDEX);
+            setVerticalLevel(lvl);
+          }}
+          onOpenCountrySelector={() => setShowCountrySelector(true)}
+          onOpenCreate={() => setShowCreateModal(true)}
+        />
       )}
-      <header
-        id="main-app-header"
-        onMouseEnter={() => {
-          if (horizontalIndex === 3) setIsVideoHeaderVisible(true);
-        }}
-        className={`fixed top-0 left-0 right-0 z-40 flex flex-col transition-all duration-300 ease-out ${
-          horizontalIndex === 3
-            ? 'bg-gradient-to-b from-black/85 via-black/55 to-transparent backdrop-blur-sm'
-            : 'bg-black/75 backdrop-blur-md'
-        } ${
-          horizontalIndex === 3 && !isVideoHeaderVisible && !showSearchBarPanel
-            ? '-translate-y-full opacity-0 pointer-events-none'
-            : 'translate-y-0 opacity-100 pointer-events-none'
-        }`}
-      >
-        <div className="flex items-center justify-between gap-2 px-3 pt-1.5 pb-1">
-          {/* Slot sinistra: Logo HAVE2WANT PLUS solo su HOME / Profilo / Soccorso; altrove nome pagina o logo dedicato */}
-          <button
-            type="button"
-            id="btn-brand-home"
-            onClick={() => {
-              ensureGlobeMountedForAction();
-              handleHorizontalIndexChange(HOME_HORIZONTAL_INDEX);
-              setVerticalLevel(0);
-              setViewMode('GLOBO');
-            }}
-            className="pointer-events-auto flex items-center gap-2 min-w-0 max-w-[56vw] sm:max-w-md cursor-pointer group text-left bg-transparent border-0 p-0 focus:outline-none"
-            title="Torna al centro HOME · Globo 3D"
-          >
-            {(horizontalIndex === HOME_HORIZONTAL_INDEX && verticalLevel === 0) ||
-            horizontalIndex === 0 ||
-            horizontalIndex === 12 ? (
+
+      {/* PANNELLO RICERCA & CATEGORIE ESPANDIBILE ON-DEMAND (Solo pagine interne, aperto dal Profilo) */}
+      {!isPureHome && showSearchBarPanel && (
+        <div className="fixed top-0 left-0 right-0 z-40 px-3 py-2 bg-zinc-950/95 backdrop-blur-md flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <button
+              type="button"
+              id="btn-category-dropdown-trigger"
+              onClick={() => setShowCategoryDropdown((prev) => !prev)}
+              className={`h-8 px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border whitespace-nowrap ${
+                selectedCategory !== 'ALL'
+                  ? 'bg-[#00ff66] text-black border-[#00ff66]'
+                  : 'bg-zinc-900 hover:bg-zinc-800 text-white border-zinc-700'
+              }`}
+            >
+              <span>📂</span>
+              <span>
+                {selectedCategory === 'ALL'
+                  ? 'Tutte le Categorie'
+                  : REAL_CATEGORIES_MATRIX.find((c) => c.key === selectedCategory)?.label || selectedCategory}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+            </button>
+
+            {showCategoryDropdown && (
               <>
-                <Globe className="w-4 h-4 text-[#00ff66] stroke-[2.5] shrink-0" />
-                <span className="text-xs sm:text-sm font-black tracking-wider text-white group-hover:text-[#00ff66] transition-colors whitespace-nowrap shrink-0">
-                  HAVE2WANT <span className="text-[#00ff66]">PLUS</span>
-                </span>
-                {horizontalIndex !== HOME_HORIZONTAL_INDEX && (
-                  <span className="text-[11px] font-bold text-zinc-400 truncate">
-                    · {getHorizontalPage(horizontalIndex).label}
-                  </span>
-                )}
-              </>
-            ) : horizontalIndex === 8 ? (
-              <span className="flex items-center gap-1.5 min-w-0">
-                <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0 text-amber-400" fill="none" aria-hidden="true">
-                  <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2" opacity="0.6" />
-                  <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="2" />
-                  <path d="M12 12l6-5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-                </svg>
-                <span className="text-xs sm:text-sm font-black tracking-wide bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-400 bg-clip-text text-transparent truncate">
-                  Track <span className="text-amber-500">&</span> Trick
-                </span>
-              </span>
-            ) : horizontalIndex === 3 ? (
-              <span className="flex items-center gap-1.5 min-w-0">
-                <svg
-                  viewBox="0 0 24 24"
-                  className="w-4 h-4 shrink-0 text-pink-400"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M3 13h4l2.2-6 3.6 10 2.5-6.5L17 13h4"
-                    stroke="currentColor"
-                    strokeWidth="2.3"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-                <span className="text-xs sm:text-sm font-black tracking-wide bg-gradient-to-r from-pink-400 via-rose-300 to-amber-300 bg-clip-text text-transparent truncate">
-                  DefiancePulse
-                </span>
-              </span>
-            ) : horizontalIndex === 11 ? (
-              <span className="flex items-center gap-1.5 min-w-0">
-                <svg
-                  viewBox="0 0 24 24"
-                  className="w-4 h-4 shrink-0 text-lime-400"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M12 3L4 7.5 12 12l8-4.5L12 3z"
-                    stroke="currentColor"
-                    strokeWidth="2.1"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d="M4 12l8 4.5 8-4.5M4 16.5L12 21l8-4.5"
-                    stroke="currentColor"
-                    strokeWidth="2.1"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-                <span className="text-xs sm:text-sm font-black tracking-wide text-lime-300 truncate">
-                  ActionFlow <span className="text-white">Hub</span>
-                </span>
-              </span>
-            ) : (
-              <span className="text-xs sm:text-sm font-black tracking-wide text-white group-hover:text-[#00ff66] transition-colors truncate">
-                {horizontalIndex === HOME_HORIZONTAL_INDEX
-                  ? getVerticalLevelDef(verticalLevel).label
-                  : getHorizontalPage(horizontalIndex).label}
-              </span>
-            )}
-          </button>
-
-          {/* Controlli essenziali a destra senza cornici/bottoni: Stato + Pubblica */}
-          <div className="pointer-events-auto flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              id="btn-open-country-selector"
-              onClick={() => setShowCountrySelector(true)}
-              className="flex items-center gap-1 bg-transparent border-0 p-0 text-[11px] font-black uppercase text-zinc-200 hover:text-[#00ff66] cursor-pointer focus:outline-none"
-              title="Scegli Stato / Territorio"
-            >
-              <span>{selectedCountry ? selectedCountry.flag : '🌍'}</span>
-              <span className="hidden sm:inline font-mono">
-                {selectedCountry ? (selectedCountry.code || selectedCountry.name).toString().toUpperCase().slice(0, 8) : 'SCEGLI STATO'}
-              </span>
-              <ChevronDown className="w-3 h-3 text-[#00ff66]" />
-            </button>
-
-            <button
-              type="button"
-              id="btn-create-listing"
-              onClick={() => setShowCreateModal(true)}
-              className="flex items-center gap-1 bg-transparent border-0 p-0 text-xs font-black text-[#00ff66] hover:text-white cursor-pointer focus:outline-none"
-              title="Pubblica un nuovo annuncio (Privato · Commerciante · Creator)"
-            >
-              <Plus className="w-4 h-4 stroke-[3]" />
-              <span>Pubblica</span>
-            </button>
-          </div>
-        </div>
-
-        {/* PANNELLO RICERCA & CATEGORIE ESPANDIBILE ON-DEMAND (Aperto dal Profilo -> Strumenti) */}
-        {showSearchBarPanel && (
-          <div className="pointer-events-auto px-3 pb-2.5 pt-1.5 border-b border-zinc-900 bg-zinc-950/95 flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <button
-                type="button"
-                id="btn-category-dropdown-trigger"
-                onClick={() => setShowCategoryDropdown((prev) => !prev)}
-                className={`h-8 px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border whitespace-nowrap ${
-                  selectedCategory !== 'ALL'
-                    ? 'bg-[#00ff66] text-black border-[#00ff66]'
-                    : 'bg-zinc-900 hover:bg-zinc-800 text-white border-zinc-700'
-                }`}
-              >
-                <span>📂</span>
-                <span>
-                  {selectedCategory === 'ALL'
-                    ? 'Tutte le Categorie'
-                    : REAL_CATEGORIES_MATRIX.find((c) => c.key === selectedCategory)?.label || selectedCategory}
-                </span>
-                <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-              </button>
-
-              {showCategoryDropdown && (
-                <>
-                  <div
-                    className="fixed inset-0 z-40"
-                    onClick={() => setShowCategoryDropdown(false)}
-                  />
-                  <div className="fixed left-3 top-28 w-72 max-h-80 overflow-y-auto bg-zinc-950 border-2 border-emerald-500/50 rounded-2xl p-1.5 z-50 shadow-2xl space-y-1">
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setShowCategoryDropdown(false)}
+                />
+                <div className="fixed left-3 top-12 w-72 max-h-80 overflow-y-auto bg-zinc-950 border border-emerald-500/40 rounded-xl p-1.5 z-50 shadow-2xl space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory('ALL');
+                      setShowCategoryDropdown(false);
+                    }}
+                    className={`w-full px-3 py-2 rounded-lg text-xs font-bold text-left flex items-center gap-2 cursor-pointer ${
+                      selectedCategory === 'ALL' ? 'bg-[#00ff66] text-black' : 'text-zinc-200 hover:bg-zinc-900'
+                    }`}
+                  >
+                    <span>🌍</span>
+                    <span>Tutte le Categorie</span>
+                  </button>
+                  {REAL_CATEGORIES_MATRIX.map((cat) => (
                     <button
+                      key={cat.key}
                       type="button"
                       onClick={() => {
-                        setSelectedCategory('ALL');
+                        setSelectedCategory(cat.key);
                         setShowCategoryDropdown(false);
                       }}
-                      className={`w-full px-3 py-2 rounded-xl text-xs font-bold text-left flex items-center gap-2 cursor-pointer ${
-                        selectedCategory === 'ALL' ? 'bg-[#00ff66] text-black' : 'text-zinc-200 hover:bg-zinc-900'
+                      className={`w-full px-3 py-2 rounded-lg text-xs font-bold text-left flex items-center gap-2 cursor-pointer ${
+                        selectedCategory === cat.key ? 'bg-[#00ff66] text-black' : 'text-zinc-200 hover:bg-zinc-900'
                       }`}
                     >
-                      <span>🌍</span>
-                      <span>Tutte le Categorie</span>
+                      <span className="text-sm shrink-0">📌</span>
+                      <span className="break-words">{cat.label}</span>
                     </button>
-                    {REAL_CATEGORIES_MATRIX.map((cat) => (
-                      <button
-                        key={cat.key}
-                        type="button"
-                        onClick={() => {
-                          setSelectedCategory(cat.key);
-                          setShowCategoryDropdown(false);
-                        }}
-                        className={`w-full px-3 py-2 rounded-xl text-xs font-bold text-left flex items-center gap-2 cursor-pointer ${
-                          selectedCategory === cat.key ? 'bg-[#00ff66] text-black' : 'text-zinc-200 hover:bg-zinc-900'
-                        }`}
-                      >
-                        <span className="text-sm shrink-0">📌</span>
-                        <span className="break-words">{cat.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
 
-            <div className="relative flex-1 min-w-[180px]">
-              <input
-                type="text"
-                id="input-user-need-search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cerca (bici, libro, servizio...)"
-                className="w-full h-8 pl-3 pr-7 rounded-xl text-xs font-medium bg-zinc-900 text-white placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#00ff66] border border-zinc-700"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-zinc-800 text-zinc-300 flex items-center justify-center text-[10px] cursor-pointer"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-
-            {(selectedCategory !== 'ALL' || searchQuery || activeFilter) && (
+          <div className="relative flex-1 min-w-[180px]">
+            <input
+              type="text"
+              id="input-user-need-search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cerca (bici, libro, servizio...)"
+              className="w-full h-8 pl-3 pr-7 rounded-xl text-xs font-medium bg-zinc-900 text-white placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#00ff66] border border-zinc-700"
+            />
+            {searchQuery && (
               <button
                 type="button"
-                id="btn-reset-filter"
-                onClick={() => {
-                  setSelectedCategory('ALL');
-                  setSearchQuery('');
-                  setActiveFilter(null);
-                }}
-                className="h-8 px-2.5 rounded-xl text-xs font-bold text-zinc-300 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 cursor-pointer"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-zinc-800 text-zinc-300 flex items-center justify-center text-[10px] cursor-pointer"
               >
-                ✕ Pulisci
+                ✕
               </button>
             )}
           </div>
-        )}
-      </header>
 
+          {(selectedCategory !== 'ALL' || searchQuery || activeFilter) && (
+            <button
+              type="button"
+              id="btn-reset-filter"
+              onClick={() => {
+                setSelectedCategory('ALL');
+                setSearchQuery('');
+                setActiveFilter(null);
+              }}
+              className="h-8 px-2.5 rounded-xl text-xs font-bold text-zinc-300 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 cursor-pointer"
+            >
+              ✕ Pulisci
+            </button>
+          )}
+
+          <button
+            type="button"
+            aria-label="Chiudi ricerca"
+            onClick={() => {
+              setShowCategoryDropdown(false);
+              setShowSearchBarPanel(false);
+            }}
+            className="h-8 w-8 rounded-xl bg-transparent text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* =================================================================
           PANNELLO RISULTATI A 3 SCHEDE CHIAVE: VENDO • SCAMBIO • CERCO
-          Compare quando l'utente cerca nella barra o seleziona una categoria
+          Compare SOLO sulle pagine interne quando l'utente cerca
           ================================================================= */}
-      {(searchQuery.trim() || selectedCategory !== 'ALL' || activeFilter) && (
-        <div className="pt-14 bg-zinc-950/95 border-b-2 border-emerald-500/40 px-3 sm:px-6 pb-3 z-30 shrink-0 backdrop-blur-md shadow-2xl">
+      {!isPureHome && (searchQuery.trim() || selectedCategory !== 'ALL' || activeFilter) && (
+        <div className="pt-3 bg-zinc-950/95 border-b border-emerald-500/30 px-3 sm:px-6 pb-3 z-30 shrink-0 backdrop-blur-md shadow-2xl">
           <div className="max-w-5xl mx-auto space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">

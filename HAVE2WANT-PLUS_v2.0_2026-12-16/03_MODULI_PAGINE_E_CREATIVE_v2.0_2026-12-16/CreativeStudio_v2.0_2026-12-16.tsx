@@ -569,12 +569,8 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
             : 'relative w-full max-w-6xl max-h-[95vh] bg-zinc-950 shadow-2xl overflow-hidden flex flex-col text-sm text-white'
         }
       >
-        <div className="px-4 py-2.5 bg-zinc-950 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2">
-            <ImageIcon className="w-4 h-4 text-[#00ff66]" />
-            <h3 className="font-black text-white text-sm tracking-tight">Creative Studio · AI Testuale</h3>
-          </div>
-          {!embedded && (
+        {!embedded && (
+          <div className="px-4 pt-3 pb-1 bg-zinc-950 flex items-center justify-end shrink-0">
             <button
               type="button"
               onClick={onClose}
@@ -583,8 +579,8 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
             >
               <X className="w-4 h-4" />
             </button>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* Area Principale: A sinistra AI Testuale (+ testo breve non responsabilità), a destra anteprima */}
         <div className="flex-1 flex flex-col md:flex-row min-h-0">

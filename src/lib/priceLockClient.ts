@@ -163,11 +163,12 @@ const QUOTE_CACHE = new Map<string, { quote: PricingQuote; cachedAt: number }>()
 const QUOTE_CACHE_TTL_MS = 60_000;
 
 export async function fetchPricingQuote(
-  countryCode: string = 'IT',
+  countryCode: string = 'US',
   durationDays: number = 7,
   signal?: AbortSignal
 ): Promise<PricingQuote> {
-  const normalizedCountry = (countryCode || 'IT').trim().toUpperCase();
+  const normalized = (countryCode || '').trim().toUpperCase();
+  const normalizedCountry = /^[A-Z]{2}$/.test(normalized) ? normalized : 'US';
   const normalizedDays = [1, 7, 14, 30].includes(Number(durationDays)) ? Number(durationDays) : 7;
   const cacheKey = `${normalizedCountry}:${normalizedDays}`;
   const cached = QUOTE_CACHE.get(cacheKey);

@@ -44,7 +44,10 @@ export default function PriceLockCheckout({
 }: PriceLockCheckoutProps) {
   const [catalog, setCatalog] = useState<PriceLockCatalogResponse | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
-  const [countryCode, setCountryCode] = useState(initialCountryCode || 'IT');
+  const [countryCode, setCountryCode] = useState(() => {
+    const normalized = String(initialCountryCode || '').trim().toUpperCase();
+    return /^[A-Z]{2}$/.test(normalized) ? normalized : 'US';
+  });
   const [durationDays, setDurationDays] = useState<number>(initialDurationDays);
   const [lock, setLock] = useState<PriceLock | null>(null);
   const [isLocking, setIsLocking] = useState(false);
