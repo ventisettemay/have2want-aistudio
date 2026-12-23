@@ -22,7 +22,7 @@ Ogni aggiornamento deve mantenere **integralmente funzionanti** e sincronizzati 
 
 1. **Navigazione a T Rovesciata (`⊥`) — 4 Livelli Verticali × 13 Pagine Orizzontali**:
    - Livelli verticali HOME: `0: Globo 3D`, `1: Geopolitico`, `2: Mappa 3D (Urbano3D)`, `3: Meteo Live`.
-   - 13 Pagine orizzontali: `0: Soccorso`, `1: Vetrina PIN`, `2: Pubblicità`, `3: DefiancePulse`, `4: Chat`, `5: HOME`, `6: Marketplace`, `7: Prodotti del Mondo`, `8: Track & Trick`, `9: Market Esterni`, `10: Km0`, `11: ActionFlow Hub`, `12: Profilo`.
+   - 13 Pagine orizzontali: `0: Soccorso`, `1: Profilo & Wallet`, `2: Pubblicità`, `3: Vetrina PIN`, `4: DefiancePulse`, `5: Chat`, `6: HOME`, `7: Marketplace`, `8: Km0`, `9: Prodotti del Mondo`, `10: Market Esterni`, `11: Track & Trick`, `12: ActionFlow Hub`.
    - **Coerenza barra superiore & UI HOME**: niente barra rotante superiore né duplicazione dei bottoni Track & Trick; l'accesso a Track & Trick resta integrato nello swipe orizzontale (pagina `8`) e nel satellite `TRACKTRICK_SAT`.
 2. **13 Satelliti Orbitali Ufficiali (`CONFIRMED_SATELLITES`)**:
    - Tutti e 13 i satelliti devono restare allineati 1-a-1 con le relative destinazioni dell'architettura (`MAP_SAT`, `METEO_SAT`, `KM0_SAT`, `GLOBAL_MARKET_SAT`, `WORLD_PRODUCTS_SAT`, `TRACKTRICK_SAT`, `PI_CHAT_SAT`, `SOCCORSO_SAT`, `DEFIANCE_PULSE_SAT`, `ACTIONFLOW_SAT`, `EXTERNAL_MARKET_SAT`, `CREATOR_ADS_SAT`, `PUBLISH_STORE_SAT`).

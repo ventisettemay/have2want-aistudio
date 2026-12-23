@@ -542,7 +542,7 @@ function Have2WantPlusMain() {
   };
   const handleOpenVoiceChat = () => {
     ensureGlobeMountedForAction();
-    handleHorizontalIndexChange(4);
+    handleHorizontalIndexChange(5);
     setOpenVoiceChatCount((prev) => prev + 1);
   };
   const handleOpenCreativeStudio = () => {
@@ -552,7 +552,7 @@ function Have2WantPlusMain() {
   };
   const handleOpenVideoCreator = () => {
     ensureGlobeMountedForAction();
-    handleHorizontalIndexChange(3);
+    handleHorizontalIndexChange(4);
     setOpenVideoCreatorCount((prev) => prev + 1);
   };
   const handleOpenZoneListings = () => {
@@ -609,7 +609,7 @@ function Have2WantPlusMain() {
 
   const handleOpenAdHub = () => {
     ensureGlobeMountedForAction();
-    handleHorizontalIndexChange(12);
+    handleHorizontalIndexChange(1);
     setActiveSatelliteChannel('PI_ADS');
   };
 
@@ -859,7 +859,7 @@ function Have2WantPlusMain() {
                 type="button"
                 onClick={() => {
                   setActiveFilter('VENDO');
-                  handleHorizontalIndexChange(6);
+                  handleHorizontalIndexChange(7);
                   setOpenMarketIntentCount((prev) => prev + 1);
                   toast.success(`🟢 Market Interno · VENDO: ${vendoCount} annunci`);
                 }}
@@ -893,7 +893,7 @@ function Have2WantPlusMain() {
                 type="button"
                 onClick={() => {
                   setActiveFilter('SCAMBIO');
-                  handleHorizontalIndexChange(6);
+                  handleHorizontalIndexChange(7);
                   setOpenMarketIntentCount((prev) => prev + 1);
                   toast.success(`🟡 Market Interno · SCAMBIO: ${scambioCount} annunci`);
                 }}
@@ -927,7 +927,7 @@ function Have2WantPlusMain() {
                 type="button"
                 onClick={() => {
                   setActiveFilter('CERCO');
-                  handleHorizontalIndexChange(6);
+                  handleHorizontalIndexChange(7);
                   setOpenMarketIntentCount((prev) => prev + 1);
                   toast.success(`🔵 Market Interno · CERCO: ${cercoCount} annunci`);
                 }}
@@ -969,7 +969,7 @@ function Have2WantPlusMain() {
                     type="button"
                     onClick={() => {
                       ensureGlobeMountedForAction();
-                      handleHorizontalIndexChange(7);
+                      handleHorizontalIndexChange(9);
                     }}
                     className="px-2.5 py-1 rounded-lg bg-emerald-950 hover:bg-emerald-900 text-[#00ff66] border border-emerald-500/50 text-[11px] font-black flex items-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer"
                   >
@@ -1114,16 +1114,16 @@ function Have2WantPlusMain() {
           activeListingCount={listings.length}
           onTriggerAgent={(code) => {
             if (code === 'agent_search_trade') {
-              handleHorizontalIndexChange(6);
+              handleHorizontalIndexChange(7);
               toast.success('🔍 Agente Ricerca & Scambio: Marketplace aperto');
             } else if (code === 'agent_creator_ads') {
               handleHorizontalIndexChange(2);
               toast.success('📢 Agente Creator & Ads: Studio & Spazi Ads aperto');
             } else if (code === 'agent_tracktrick') {
-              handleHorizontalIndexChange(8);
+              handleHorizontalIndexChange(11);
               toast.success('🛡️ Agente Anti-Furbi: Track & Trick aperto');
             } else if (code === 'agent_actionflow') {
-              handleHorizontalIndexChange(11);
+              handleHorizontalIndexChange(12);
               toast.success('⚡ Agente Guadagni: ActionFlow Hub aperto');
             }
           }}
@@ -1177,13 +1177,13 @@ function Have2WantPlusMain() {
         onOpenDefianceCreator={() => {
           setShowCreateModal(false);
           ensureGlobeMountedForAction();
-          setHorizontalIndex(3);
+          setHorizontalIndex(4);
           setVerticalLevel(0);
         }}
         onShopRegistered={() => {
           setShowCreateModal(false);
           ensureGlobeMountedForAction();
-          setHorizontalIndex(1);
+          setHorizontalIndex(3);
           setVerticalLevel(0);
         }}
       />
@@ -1215,7 +1215,7 @@ function Have2WantPlusMain() {
                 guides={guides}
                 onNavigateToSection={(section) => {
                   if (section === 'bacheca') {
-                    setHorizontalIndex(6);
+                    setHorizontalIndex(7);
                     setOpenMarketIntentCount((prev) => prev + 1);
                   } else if (section === 'salvavatutto') setShowGuides(true);
                   else if (section === 'pi-hub') {
@@ -1272,7 +1272,7 @@ function Have2WantPlusMain() {
                 onRedirectToDefiancePulse={() => {
                   setShowGuides(false);
                   ensureGlobeMountedForAction();
-                  setHorizontalIndex(3);
+                  setHorizontalIndex(4);
                 }}
                 onAddGuide={async (newGuide) => {
                   setGuides((prev) => [newGuide, ...prev]);
@@ -1357,7 +1357,7 @@ function Have2WantPlusMain() {
         onOpenTrackTrickPage={() => {
           setShowProfileWalletModal(false);
           ensureGlobeMountedForAction();
-          handleHorizontalIndexChange(8);
+          handleHorizontalIndexChange(11);
         }}
         savedCity={savedUserCity}
         onSaveCity={handleSaveUserCity}
@@ -1430,7 +1430,7 @@ function Have2WantPlusMain() {
             handleResetToWorld();
           } else if (action === 'agent_search_trade') {
             setShowTutorModal(false);
-            handleHorizontalIndexChange(6);
+            handleHorizontalIndexChange(7);
             toast.success('🔍 Agente Ricerca & Scambio: Marketplace aperto');
           } else if (action === 'agent_creator_ads') {
             setShowTutorModal(false);
@@ -1438,11 +1438,11 @@ function Have2WantPlusMain() {
             toast.success('📢 Agente Creator & Ads: Studio & Spazi Ads aperto');
           } else if (action === 'agent_tracktrick') {
             setShowTutorModal(false);
-            handleHorizontalIndexChange(8);
+            handleHorizontalIndexChange(11);
             toast.success('🛡️ Agente Anti-Furbi: Track & Trick aperto');
           } else if (action === 'agent_actionflow') {
             setShowTutorModal(false);
-            handleHorizontalIndexChange(11);
+            handleHorizontalIndexChange(12);
             toast.success('⚡ Agente Guadagni: ActionFlow Hub aperto');
           }
         }}

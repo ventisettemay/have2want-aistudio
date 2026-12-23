@@ -23,9 +23,9 @@ import { ExternalListings } from './ExternalListings';
 import { getMarketplaces } from '@/lib/externalMarketplaces';
 import { toSafeExternalUrl } from '@/lib/urlSafety';
 import { WORLD_COUNTRIES } from '@/lib/worldAtlas';
+import { pickPhoto } from '@/lib/categoryPhotos';
 import {
   HOME_HORIZONTAL_INDEX,
-  VERTICAL_GLOBE_LEVELS,
   VerticalGlobeLevel,
   wrapHorizontalIndex,
   wrapVerticalLevel,
@@ -349,7 +349,7 @@ export function MarketEsterniPage({
                 encodeURIComponent((externalSearchQuery || 'offerte').trim())
               );
               const searchUrl = toSafeExternalUrl(rawSearchUrl);
-              const photoUrl = EXTERNAL_QUICK_PHOTOS[idx % EXTERNAL_QUICK_PHOTOS.length];
+              const photoUrl = pickPhoto(mp.id);
               return (
                 <a
                   key={mp.id}
@@ -528,14 +528,12 @@ export function InvertedTNavigatorOverlay({
   verticalLevel,
   onHorizontalChange,
   onVerticalChange,
-  hideVerticalRail = false,
 }: {
   horizontalIndex: number;
   verticalLevel: VerticalGlobeLevel;
   onHorizontalChange: (nextIdx: number) => void;
   onVerticalChange: (nextLvl: VerticalGlobeLevel) => void;
   geoLabel?: string;
-  hideVerticalRail?: boolean;
 }) {
   const isHome = horizontalIndex === HOME_HORIZONTAL_INDEX;
 
@@ -607,47 +605,6 @@ export function InvertedTNavigatorOverlay({
 
   return (
     <>
-      {/* Binario verticale sinistro 4 livelli cliccabili (3: Meteo, 2: Mappa 3D, 1: Geo, 0: Globo 3D) */}
-      {isHome && !hideVerticalRail && (
-        <nav
-          id="inverted-t-vertical-rail"
-          aria-label="Livelli verticali Globo 3D"
-          data-no-swipe="true"
-          className="fixed left-2 sm:left-3 top-1/2 -translate-y-1/2 z-30 flex flex-col gap-1.5 font-mono pointer-events-auto"
-        >
-          {[...VERTICAL_GLOBE_LEVELS].reverse().map((lvl) => {
-            const isActive = verticalLevel === lvl.level;
-            return (
-              <button
-                key={lvl.level}
-                type="button"
-                id={`btn-vertical-level-${lvl.level}`}
-                onClick={() => onVerticalChange(lvl.level)}
-                className={`flex items-center gap-2 px-2 py-1 rounded-md border text-[11px] font-mono text-left cursor-pointer transition-colors whitespace-nowrap ${
-                  isActive
-                    ? 'bg-black/90 border-[#22c55e] text-white font-bold'
-                    : 'bg-black/70 border-white/15 text-zinc-300 hover:text-white hover:border-white/35'
-                }`}
-                title={lvl.label}
-              >
-                <span
-                  className={`w-1 h-3.5 rounded-full shrink-0 ${
-                    isActive ? 'bg-[#22c55e] animate-pulse' : 'bg-transparent'
-                  }`}
-                  aria-hidden="true"
-                />
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: lvl.accentColor }}
-                  aria-hidden="true"
-                />
-                <span>{lvl.shortLabel}</span>
-              </button>
-            );
-          })}
-        </nav>
-      )}
-
       {/* Fascia bordo superiore in HOME: swipe verticale senza alcun elemento opaco */}
       {isHome && (
         <div
@@ -677,6 +634,7 @@ export function InvertedTNavigatorOverlay({
           className="absolute bottom-0 left-0 right-0 h-6 z-15 pointer-events-auto touch-none bg-transparent"
         />
       )}
+
     </>
   );
 }

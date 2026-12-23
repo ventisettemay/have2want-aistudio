@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import PiChatUnifiedHub from './PiChatUnifiedHub';
 import MarketplaceOrderModal, { MarketplaceOrderTarget } from './MarketplaceOrderModal';
 import DisappearingAdBanner from './DisappearingAdBanner';
@@ -10,6 +10,7 @@ import { useRewardedAd } from '@/lib/useRewardedAd';
 import { executePiSdkPayment, resolvePiSandboxMode } from '@/lib/piSdkService';
 import { fetchPricingQuote, resolvePricingCountryCode, type PricingQuote } from '@/lib/priceLockClient';
 import { X, Sprout, Navigation, Plus, Video, MessageCircle, MapPin, ShoppingBag, ChevronDown, ChevronUp, Sparkles, PlayCircle, Coins } from 'lucide-react';
+import { getCategoryPhoto } from '@/lib/categoryPhotos';
 
 interface VetrinaKmZeroProps {
   currentUser?: any;
@@ -36,6 +37,7 @@ export default function VetrinaKmZero({
   const [publishMode, setPublishMode] = useState<'AD_VIEW' | 'PI_SDK'>('AD_VIEW');
   const [isPublishing, setIsPublishing] = useState(false);
   const [liveQuote, setLiveQuote] = useState<PricingQuote | null>(null);
+  const [selectedMerchant, setSelectedMerchant] = useState<string | null>(null);
   const [shareLocation, setShareLocation] = useState(() => localStorage.getItem('h2w_share_location') === 'true');
   const [showUploadForm, setShowUploadForm] = useState(false);
   const [selectedVideoProduct, setSelectedVideoProduct] = useState<any>(null);
@@ -101,6 +103,31 @@ export default function VetrinaKmZero({
   const localEquivalentLabel = liveQuote?.localEquivalent
     ? `${liveQuote.localEquivalent.amount.toFixed(2)} ${liveQuote.localEquivalent.currency}`
     : null;
+
+  const km0Merchants = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; location?: string; imageUrl?: string; count: number }>();
+    for (const p of products) {
+      const id = String(p.merchantId || 'produttore_km0');
+      const found = map.get(id);
+      if (found) {
+        found.count += 1;
+        if (!found.imageUrl && p.imageUrl) found.imageUrl = p.imageUrl;
+      } else {
+        map.set(id, {
+          id,
+          name: p.merchantName || p.location || id,
+          location: p.location,
+          imageUrl: p.imageUrl || getCategoryPhoto(p.category),
+          count: 1,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [products]);
+
+  const visibleProducts = selectedMerchant
+    ? products.filter((p) => String(p.merchantId || 'produttore_km0') === selectedMerchant)
+    : products;
 
   const handlePayAndPublish = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -411,9 +438,72 @@ export default function VetrinaKmZero({
             </form>
           )}
 
+          {/* Esercenti locali: produttori, aziende agricole e botteghe */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-black uppercase tracking-wide text-[#00ff66]">
+                {selectedMerchant ? "Negozio dell'esercente" : 'Esercenti locali Km 0'}
+              </h3>
+              {selectedMerchant && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedMerchant(null)}
+                  className="bg-transparent border-0 p-0 text-[11px] font-bold text-amber-300 hover:text-white cursor-pointer"
+                >
+                  ← Tutti gli esercenti
+                </button>
+              )}
+            </div>
+
+            {!selectedMerchant ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {km0Merchants.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setSelectedMerchant(m.id)}
+                    className="bg-zinc-900/55 border-0 overflow-hidden flex flex-col text-left cursor-pointer hover:bg-zinc-900 transition-colors"
+                  >
+                    <div className="w-full h-24 sm:h-28 bg-zinc-900 overflow-hidden">
+                      {m.imageUrl ? (
+                        <img
+                          src={m.imageUrl}
+                          alt={m.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-2xl bg-emerald-950/40">
+                          🌱
+                        </div>
+                      )}
+                    </div>
+                    <div className="p-2.5 space-y-0.5">
+                      <p className="text-xs font-black text-white truncate">{m.name}</p>
+                      <p className="text-[10px] font-bold text-amber-300 truncate">
+                        {m.location || 'Filiera locale'}
+                      </p>
+                      <p className="text-[10px] text-zinc-400">{m.count} prodotti</p>
+                    </div>
+                  </button>
+                ))}
+                {km0Merchants.length === 0 && (
+                  <p className="col-span-2 sm:col-span-3 text-[11px] text-zinc-400">
+                    Nessun esercente pubblicato: usa &quot;Nuova Produzione&quot; per il primo articolo.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="text-[11px] text-zinc-400">
+                {visibleProducts.length} prodotti fotografici · tocca la foto per codici e acquisto
+              </p>
+            )}
+          </div>
+
           {/* Griglia Fotografica Km 0: 2 card per linea, zero cornici, zero testi sulla foto, spiegazione sotto */}
           <div className="grid grid-cols-2 gap-3.5">
-            {products.map((product) => {
+            {visibleProducts.map((product) => {
               const isExpanded = Boolean(expandedIds[product.id]);
               const skuCode = product.sku || `KM0-${product.id}`;
               const eanCode = product.ean || `800${String(product.id).padStart(10, '0')}`;
@@ -431,18 +521,12 @@ export default function VetrinaKmZero({
                     className="w-full h-36 sm:h-44 bg-zinc-900 overflow-hidden cursor-pointer border-0 p-0 text-left group block"
                     title="Tocca la foto per specifiche e codici SKU/EAN/Part Number"
                   >
-                    {product.imageUrl ? (
-                      <img
-                        src={product.imageUrl}
-                        alt={product.name}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-3xl bg-emerald-950/40">
-                        🌱
-                      </div>
-                    )}
+                    <img
+                      src={product.imageUrl || getCategoryPhoto(product.category)}
+                      alt={product.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
                   </button>
 
                   {/* Tutto il testo e la spiegazione strettamente SOTTO l'immagine */}

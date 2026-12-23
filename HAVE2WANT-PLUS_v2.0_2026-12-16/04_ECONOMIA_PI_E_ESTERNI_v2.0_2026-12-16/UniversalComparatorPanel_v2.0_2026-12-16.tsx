@@ -49,6 +49,7 @@ import { MarketplaceOrderTarget } from './MarketplaceOrderModal';
 import CommercialPlansModal from './CommercialPlansModal';
 import VerifiedReviewModal from './VerifiedReviewModal';
 import DisappearingAdBanner from './DisappearingAdBanner';
+import { pickPhoto } from '@/lib/categoryPhotos';
 
 const COMPARATOR_EXT_PHOTOS = [
   'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?w=500&auto=format&fit=crop&q=80',
@@ -773,7 +774,7 @@ export default function UniversalComparatorPanel({
               >
                 <div className="w-full h-24 bg-zinc-900 overflow-hidden">
                   <img
-                    src={COMPARATOR_EXT_PHOTOS[idx % COMPARATOR_EXT_PHOTOS.length]}
+                    src={pickPhoto(ext.id || ext.marketplaceName || 'ext', COMPARATOR_EXT_PHOTOS)}
                     alt={ext.marketplaceName}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
