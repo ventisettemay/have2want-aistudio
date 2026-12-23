@@ -2,9 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { X, PlayCircle, Coins } from 'lucide-react';
 import { toast } from 'sonner';
 import DisappearingAdBanner from './DisappearingAdBanner';
+import { pickPhoto } from '@/lib/categoryPhotos';
 import { useRewardedAd } from '../../lib/useRewardedAd';
 import { executePiSdkPayment, resolvePiSandboxMode } from '../../lib/piSdkService';
-import { fetchPricingQuote, resolvePricingCountryCode, type PricingQuote } from '../../lib/priceLockClient';
+import { fetchPricingQuote, type PricingQuote } from '../../lib/priceLockClient';
 
 const JOB_CARD_PHOTOS = [
   'https://images.unsplash.com/photo-1500937386664-56d1dfef3854?w=700&auto=format&fit=crop&q=80',
@@ -44,19 +45,16 @@ export default function BachecaLavoroP2P({
     localStorage.setItem('h2w_share_location', String(shareLocation));
   }, [shareLocation]);
 
-  const quoteCountry = resolvePricingCountryCode(countryCode);
+  const normalizedCountry = String(countryCode || '').trim().toUpperCase();
+  const quoteCountry = /^[A-Z]{2}$/.test(normalizedCountry) ? normalizedCountry : 'US';
 
   useEffect(() => {
     if (!isOpen || !showUploadForm) return;
-    if (!quoteCountry) {
-      setLiveQuote(null);
-      return;
-    }
     const controller = new AbortController();
     fetchPricingQuote(quoteCountry, 1, controller.signal)
       .then((q) => setLiveQuote(q))
       .catch(() => {
-        setLiveQuote(null);
+        // fallback locale se API prezzi momentaneamente non raggiungibile
       });
     return () => controller.abort();
   }, [isOpen, showUploadForm, quoteCountry]);
@@ -259,7 +257,7 @@ export default function BachecaLavoroP2P({
           <div key={a.id} className="bg-zinc-900/60 border-0 overflow-hidden flex flex-col justify-between">
             <div className="w-full h-36 bg-zinc-900 overflow-hidden">
               <img
-                src={JOB_CARD_PHOTOS[idx % JOB_CARD_PHOTOS.length]}
+                src={pickPhoto(String(a.id || a.titolo || 'lavoro'), JOB_CARD_PHOTOS)}
                 alt={a.titolo}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"

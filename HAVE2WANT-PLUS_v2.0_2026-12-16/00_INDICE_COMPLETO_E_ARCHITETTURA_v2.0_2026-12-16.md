@@ -26,7 +26,7 @@
 4. **Stack Gratuito & Connettori Attivi**: MapLibre GL JS (proiezione globo `type: globe`), OpenFreeMap, TomTom Routing API, HERE Routing v8 + Real-Time Traffic, MET Norway Locationforecast 2.0 & Oceanforecast 2.0, DWD Open Data Radar, Panoramax & Mapillary, Windy Webcams v3, atlante offline 195 Paesi sovrani, Firebase/Firestore, Cloudflare Workers/D1 e proxy AI multi-provider.
 5. **Navigazione a T Rovesciata (⊥) — 4 Livelli × 13 Pagine + 13 Satelliti**:
    - 4 livelli verticali HOME: `0: Globo 3D`, `1: Geopolitico`, `2: Mappa 3D (Urbano3D)`, `3: Meteo Live`.
-   - 13 pagine orizzontali: `0: Soccorso`, `1: Vetrina PIN`, `2: Pubblicità`, `3: DefiancePulse`, `4: Chat`, `5: HOME`, `6: Marketplace`, `7: Prodotti del Mondo`, `8: Track & Trick`, `9: Market Esterni`, `10: Km0`, `11: ActionFlow Hub`, `12: Profilo`.
+   - 13 pagine orizzontali: `0: Soccorso`, `1: Profilo & Wallet`, `2: Pubblicità`, `3: Vetrina PIN`, `4: DefiancePulse`, `5: Chat`, `6: HOME`, `7: Marketplace`, `8: Km0`, `9: Prodotti del Mondo`, `10: Market Esterni`, `11: Track & Trick`, `12: ActionFlow Hub`.
    - 13 satelliti orbitali confermati (inclusi `WORLD_PRODUCTS_SAT` e `TRACKTRICK_SAT`) allineati 1-a-1 alle pagine.
    - Separazione rigorosa dei layer: nessuna barra rotante superiore, nessun duplicato bottone Track&Trick su header/HOME, nessun PIN commerciale né popup sul Globo 3D HOME neutro o in Meteo Live (`MeteoMapView`), `AutoTutorPill` disattivato di default e mai sovrapposto a Globo/Meteo.
 

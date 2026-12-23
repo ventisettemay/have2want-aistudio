@@ -551,13 +551,13 @@ export default function MapView3DContainer({
       }
       if (target.horizontalIndex === 2 && target.subTab) {
         setPubblicitaSubTab(target.subTab === 'STUDIO' ? 'STUDIO' : target.subTab === 'SPONSOR' ? 'SPONSOR' : 'HOME');
-      } else if (target.horizontalIndex === 3 && target.subTab) {
-        setDefianceSubTab(target.subTab === 'VIDEO_CREATOR' ? 'VIDEO_CREATOR' : 'HUB');
       } else if (target.horizontalIndex === 4 && target.subTab) {
+        setDefianceSubTab(target.subTab === 'VIDEO_CREATOR' ? 'VIDEO_CREATOR' : 'HUB');
+      } else if (target.horizontalIndex === 5 && target.subTab) {
         setChatInitialTab(target.subTab === 'VIDEO' ? 'VIDEO' : 'CHAT');
-      } else if (target.horizontalIndex === 6 && target.subTab) {
+      } else if (target.horizontalIndex === 7 && target.subTab) {
         setMarketplaceInitialSection(target.subTab);
-      } else if (target.horizontalIndex === 12 && target.subTab) {
+      } else if (target.horizontalIndex === 1 && target.subTab) {
         setProfileInitialTab(target.subTab);
       }
       if (target.satelliteChannel !== undefined) {
@@ -1396,7 +1396,7 @@ export default function MapView3DContainer({
         {visitedPages.has(1) && (
           <div
             id="inverted-t-page-vetrina-pin"
-            className={horizontalIndex === 1 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 3 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <MerchantDetailModal
               isOpen={true}
@@ -1455,7 +1455,7 @@ export default function MapView3DContainer({
         {visitedPages.has(3) && (
           <div
             id="inverted-t-page-defiance"
-            className={horizontalIndex === 3 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-black' : 'hidden'}
+            className={horizontalIndex === 4 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-black' : 'hidden'}
           >
             <DefiancePage
               initialSubTab={defianceSubTab}
@@ -1494,7 +1494,7 @@ export default function MapView3DContainer({
         {visitedPages.has(4) && (
           <div
             id="inverted-t-page-chat"
-            className={horizontalIndex === 4 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 5 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <PiChatUnifiedHub
               isOpen={true}
@@ -1516,7 +1516,7 @@ export default function MapView3DContainer({
         {visitedPages.has(6) && (
           <div
             id="inverted-t-page-marketplace"
-            className={horizontalIndex === 6 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-black' : 'hidden'}
+            className={horizontalIndex === 7 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-black' : 'hidden'}
           >
             <GlobalMarketplaceView
               embedded={true}
@@ -1562,7 +1562,7 @@ export default function MapView3DContainer({
         {visitedPages.has(7) && (
           <div
             id="inverted-t-page-prodotti-mondo"
-            className={horizontalIndex === 7 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 9 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <ProdottiMondoPage
               externalSearchQuery={searchQuery}
@@ -1585,7 +1585,7 @@ export default function MapView3DContainer({
         {visitedPages.has(8) && (
           <div
             id="inverted-t-page-tracktrick"
-            className={horizontalIndex === 8 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-[#0a0800]' : 'hidden'}
+            className={horizontalIndex === 11 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-[#0a0800]' : 'hidden'}
           >
             <TrackTrickPage
               embedded={true}
@@ -1613,7 +1613,7 @@ export default function MapView3DContainer({
         {visitedPages.has(9) && (
           <div
             id="inverted-t-page-market-esterni"
-            className={horizontalIndex === 9 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 10 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <MarketEsterniPage
               externalSearchQuery={externalSearchQuery}
@@ -1630,7 +1630,7 @@ export default function MapView3DContainer({
         {visitedPages.has(10) && (
           <div
             id="inverted-t-page-km0"
-            className={horizontalIndex === 10 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 8 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <VetrinaKmZero
               isOpen={true}
@@ -1656,7 +1656,7 @@ export default function MapView3DContainer({
         {visitedPages.has(11) && (
           <div
             id="inverted-t-page-actionflow"
-            className={horizontalIndex === 11 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 12 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <ActionFlowHubModal
               isOpen={true}
@@ -1681,7 +1681,7 @@ export default function MapView3DContainer({
         {visitedPages.has(12) && (
           <div
             id="inverted-t-page-profilo"
-            className={horizontalIndex === 12 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
+            className={horizontalIndex === 1 ? 'absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden pt-0 pb-0 bg-zinc-950' : 'hidden'}
           >
             <ProfileWalletModal
               isOpen={true}

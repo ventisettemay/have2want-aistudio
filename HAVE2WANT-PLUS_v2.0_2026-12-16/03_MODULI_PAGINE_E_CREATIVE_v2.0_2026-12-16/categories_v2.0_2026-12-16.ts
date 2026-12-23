@@ -49,7 +49,7 @@ export const REAL_CATEGORIES_MATRIX: CategoryDefinition[] = [
     key: "alimentari_km0",
     label: "Km 0, Botteghe & Produttori Locali",
     iconName: "Store",
-    description: "Filiera cortissima del territorio: ortofrutta biologica di stagione, olio extravergine, formaggi artigianali e farine a pietra.",
+    description: "Filiera cortissima del territorio: frutta e verdura di stagione, carne e pesce locali, olio extravergine, formaggi artigianali e farine a pietra.",
     realImage: "https://images.unsplash.com/photo-1610832958506-aa56368176cf?w=600&auto=format&fit=crop&q=80",
     bannerImage: "https://images.unsplash.com/photo-1488459716781-31db52582fe9?w=1200&auto=format&fit=crop&q=80",
     badgeText: "FILIERA CORTA",
@@ -65,6 +65,18 @@ export const REAL_CATEGORIES_MATRIX: CategoryDefinition[] = [
         label: "Olio Extravergine, Vino & Conserve",
         description: "Olio da frantoio spremuto a freddo, bottiglie di cantina locale e passate artigianali.",
         realImage: "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=400&auto=format&fit=crop&q=80",
+      },
+      {
+        key: "carne_salumi_filiera",
+        label: "Carne & Salumi di Filiera",
+        description: "Tagli di bovino e suino da allevamenti locali, pollame ruspante, salsicce e salumi stagionati in bottega.",
+        realImage: "https://images.unsplash.com/photo-1607623814075-e51df1bdc82f?w=400&auto=format&fit=crop&q=80",
+      },
+      {
+        key: "pesce_ittico_locale",
+        label: "Pesce Fresco & Ittico Locale",
+        description: "Pescato del giorno dai porti vicini, molluschi, crostacei e conserve ittiche sott'olio.",
+        realImage: "https://images.unsplash.com/photo-1544943910-4c1dc44aab44?w=400&auto=format&fit=crop&q=80",
       },
       {
         key: "formaggi_latticini_artigianali",
