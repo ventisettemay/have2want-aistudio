@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { ExternalLink, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { fetchExternal, ExternalListing } from '@/lib/externalMarketplaces';
 import { toSafeExternalUrl } from '@/lib/urlSafety';
+import { pickPhoto } from '@/lib/categoryPhotos';
 
 const EXTERNAL_LISTING_PHOTOS = [
   'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?w=600&auto=format&fit=crop&q=80',
@@ -92,7 +93,7 @@ export function ExternalListings({
           >
             <div className="h-32 w-full bg-zinc-900 overflow-hidden">
               <img
-                src={EXTERNAL_LISTING_PHOTOS[idx % EXTERNAL_LISTING_PHOTOS.length]}
+                src={pickPhoto(l.id)}
                 alt={l.title}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"

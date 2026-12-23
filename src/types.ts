@@ -39,6 +39,8 @@ export type RealSubcategoryKey =
   | "attrezzi_lavoro_utensili"
   // alimentari_km0
   | "ortofrutta_fresca_stagione"
+  | "carne_salumi_filiera"
+  | "pesce_ittico_locale"
   | "olio_vino_conserve"
   | "formaggi_latticini_artigianali"
   | "pane_farine_macinate_pietra"

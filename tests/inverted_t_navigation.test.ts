@@ -20,25 +20,25 @@ import {
 import { CONFIRMED_SATELLITES } from '../src/lib/confirmedSatellites';
 
 describe('HAVE2WANT PLUS — Inverted-T (⊥) Navigation Architecture', () => {
-  it('defines exact 13 horizontal pages (0..12) with HOME at center index 5', () => {
+  it('defines exact 13 horizontal pages (0..12) with HOME at center index 6', () => {
     expect(HORIZONTAL_PAGES).toHaveLength(13);
-    expect(HOME_HORIZONTAL_INDEX).toBe(5);
-    expect(HORIZONTAL_PAGES[5].id).toBe('home');
+    expect(HOME_HORIZONTAL_INDEX).toBe(6);
+    expect(HORIZONTAL_PAGES[6].id).toBe('home');
 
     const expectedOrder = [
       'soccorso',
-      'vetrina_pin',
+      'profilo',
       'pubblicita',
+      'vetrina_pin',
       'defiance',
       'chat',
       'home',
       'marketplace',
-      'prodotti_mondo',
-      'tracktrick',
-      'market_esterni',
       'km0',
+      'prodotti_mondo',
+      'market_esterni',
+      'tracktrick',
       'actionflow',
-      'profilo',
     ];
     expect(HORIZONTAL_PAGES.map((p) => p.id)).toEqual(expectedOrder);
   });
@@ -55,7 +55,7 @@ describe('HAVE2WANT PLUS — Inverted-T (⊥) Navigation Architecture', () => {
     expect(clampVerticalLevel(9)).toBe(3);
     expect(clampHorizontalIndex(-2)).toBe(0);
     expect(clampHorizontalIndex(99)).toBe(12);
-    expect(getHorizontalPage(5).id).toBe('home');
+    expect(getHorizontalPage(6).id).toBe('home');
     expect(getVerticalLevelDef(3).id).toBe('METEO');
   });
 
@@ -67,33 +67,33 @@ describe('HAVE2WANT PLUS — Inverted-T (⊥) Navigation Architecture', () => {
     }
 
     expect(resolveSatelliteToInvertedT('SOCCORSO_SAT').horizontalIndex).toBe(0);
-    expect(resolveSatelliteToInvertedT('PUBLISH_STORE_SAT').horizontalIndex).toBe(1);
+    expect(resolveSatelliteToInvertedT('PUBLISH_STORE_SAT').horizontalIndex).toBe(3);
     expect(resolveSatelliteToInvertedT('CREATOR_ADS_SAT').horizontalIndex).toBe(2);
     expect(resolveSatelliteToInvertedT('CREATIVE_STUDIO')).toMatchObject({
       horizontalIndex: 2,
       subTab: 'STUDIO',
     });
-    expect(resolveSatelliteToInvertedT('DEFIANCE_PULSE_SAT').horizontalIndex).toBe(3);
+    expect(resolveSatelliteToInvertedT('DEFIANCE_PULSE_SAT').horizontalIndex).toBe(4);
     expect(resolveSatelliteToInvertedT('VIDEO_CREATOR')).toMatchObject({
-      horizontalIndex: 3,
+      horizontalIndex: 4,
       subTab: 'VIDEO_CREATOR',
     });
-    expect(resolveSatelliteToInvertedT('PI_CHAT_SAT').horizontalIndex).toBe(4);
+    expect(resolveSatelliteToInvertedT('PI_CHAT_SAT').horizontalIndex).toBe(5);
     expect(resolveSatelliteToInvertedT('MAP_SAT')).toMatchObject({
-      horizontalIndex: 5,
+      horizontalIndex: 6,
       verticalLevel: 2,
     });
     expect(resolveSatelliteToInvertedT('METEO_SAT')).toMatchObject({
-      horizontalIndex: 5,
+      horizontalIndex: 6,
       verticalLevel: 3,
     });
-    expect(resolveSatelliteToInvertedT('GLOBAL_MARKET_SAT').horizontalIndex).toBe(6);
-    expect(resolveSatelliteToInvertedT('WORLD_PRODUCTS_SAT').horizontalIndex).toBe(7);
-    expect(resolveSatelliteToInvertedT('TRACKTRICK_SAT').horizontalIndex).toBe(8);
-    expect(resolveSatelliteToInvertedT('EXTERNAL_MARKET_SAT').horizontalIndex).toBe(9);
-    expect(resolveSatelliteToInvertedT('KM0_SAT').horizontalIndex).toBe(10);
-    expect(resolveSatelliteToInvertedT('ACTIONFLOW_SAT').horizontalIndex).toBe(11);
-    expect(resolveSatelliteToInvertedT('PROFILO').horizontalIndex).toBe(12);
+    expect(resolveSatelliteToInvertedT('GLOBAL_MARKET_SAT').horizontalIndex).toBe(7);
+    expect(resolveSatelliteToInvertedT('WORLD_PRODUCTS_SAT').horizontalIndex).toBe(9);
+    expect(resolveSatelliteToInvertedT('TRACKTRICK_SAT').horizontalIndex).toBe(11);
+    expect(resolveSatelliteToInvertedT('EXTERNAL_MARKET_SAT').horizontalIndex).toBe(10);
+    expect(resolveSatelliteToInvertedT('KM0_SAT').horizontalIndex).toBe(8);
+    expect(resolveSatelliteToInvertedT('ACTIONFLOW_SAT').horizontalIndex).toBe(12);
+    expect(resolveSatelliteToInvertedT('PROFILO').horizontalIndex).toBe(1);
   });
 
   it('guards targetCoords against null, NaN, (0,0), and preserves valid coordinates without Roma fallback', () => {
@@ -114,7 +114,7 @@ describe('HAVE2WANT PLUS — Inverted-T (⊥) Navigation Architecture', () => {
       identifiedZone: null,
     });
     expect(emptyCtx.coords).toBeNull();
-    expect(emptyCtx.label).toBe('Mondo');
+    expect(emptyCtx.label).toBe('Territorio non selezionato');
 
     const validCtx = resolveSafeGeoContext({
       targetCoords: { lat: 35.6762, lng: 139.6503 },
@@ -175,7 +175,7 @@ describe('HAVE2WANT PLUS — Inverted-T (⊥) Navigation Architecture', () => {
     expect(wrapHorizontalIndex(-1)).toBe(12);
     expect(wrapHorizontalIndex(13)).toBe(0);
     expect(wrapHorizontalIndex(5)).toBe(5);
-    expect(getHorizontalPage(-1).id).toBe('profilo');
+    expect(getHorizontalPage(-1).id).toBe('actionflow');
     expect(getHorizontalPage(13).id).toBe('soccorso');
 
     expect(wrapVerticalLevel(-1)).toBe(3);
@@ -213,7 +213,7 @@ describe('HAVE2WANT PLUS — Inverted-T (⊥) Navigation Architecture', () => {
 
     expect(pagesSrc).not.toContain('id="inverted-t-hud"');
     expect(pagesSrc).not.toContain('isClassicMode');
-    expect(pagesSrc).toContain('id="inverted-t-vertical-rail"');
+    expect(pagesSrc).not.toContain('id="inverted-t-vertical-rail"');
 
     expect(appSrc).toContain('HOME');
     expect(appSrc).not.toContain('HomeFeedView');

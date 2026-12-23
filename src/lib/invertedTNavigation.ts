@@ -1,5 +1,5 @@
 // HAVE2WANT PLUS — T Rovesciata (Riorganizzazione Strutturale ⊥)
-// Motore canonico di navigazione a 4 livelli verticali (Globi) e 13 pagine orizzontali con HOME al centro (indice 5).
+// Motore canonico di navigazione a 4 livelli verticali (Globi) e 13 pagine orizzontali con HOME al centro (indice 6).
 
 import { isValidCoord } from './worldAtlas';
 
@@ -37,22 +37,24 @@ export interface VerticalLevelDef {
   accentColor: string;
 }
 
-export const HOME_HORIZONTAL_INDEX = 5;
+export const HOME_HORIZONTAL_INDEX = 6;
+export const WORLD_PRODUCTS_HORIZONTAL_INDEX = 9;
+export const TRACKTRICK_HORIZONTAL_INDEX = 11;
 
 export const HORIZONTAL_PAGES: readonly HorizontalPageDef[] = [
   { index: 0, id: 'soccorso', label: 'Soccorso', shortLabel: 'Soccorso', accentColor: '#ef4444', satelliteId: 'SOCCORSO_SAT' },
-  { index: 1, id: 'vetrina_pin', label: 'Vetrina PIN', shortLabel: 'Vetrina PIN', accentColor: '#8b5cf6', satelliteId: 'PUBLISH_STORE_SAT' },
+  { index: 1, id: 'profilo', label: 'Profilo & Wallet', shortLabel: 'Profilo & Wallet', accentColor: '#a855f7' },
   { index: 2, id: 'pubblicita', label: 'Pubblicità', shortLabel: 'Pubblicità', accentColor: '#ffd700', satelliteId: 'CREATOR_ADS_SAT' },
-  { index: 3, id: 'defiance', label: 'DefiancePulse', shortLabel: 'DefiancePulse', accentColor: '#ec4899', satelliteId: 'DEFIANCE_PULSE_SAT' },
-  { index: 4, id: 'chat', label: 'Chat', shortLabel: 'Chat', accentColor: '#06b6d4', satelliteId: 'PI_CHAT_SAT' },
-  { index: 5, id: 'home', label: 'HOME', shortLabel: 'HOME', accentColor: '#00ff66' },
-  { index: 6, id: 'marketplace', label: 'Marketplace', shortLabel: 'Marketplace', accentColor: '#10b981', satelliteId: 'GLOBAL_MARKET_SAT' },
-  { index: 7, id: 'prodotti_mondo', label: 'Prodotti del Mondo', shortLabel: 'Prodotti', accentColor: '#f59e0b', satelliteId: 'WORLD_PRODUCTS_SAT' },
-  { index: 8, id: 'tracktrick', label: 'Track & Trick', shortLabel: 'Track&Trick', accentColor: '#fbbf24', satelliteId: 'TRACKTRICK_SAT' },
-  { index: 9, id: 'market_esterni', label: 'Market Esterni', shortLabel: 'Esterni', accentColor: '#f97316', satelliteId: 'EXTERNAL_MARKET_SAT' },
-  { index: 10, id: 'km0', label: 'Km0', shortLabel: 'Km0', accentColor: '#22c55e', satelliteId: 'KM0_SAT' },
-  { index: 11, id: 'actionflow', label: 'ActionFlow Hub', shortLabel: 'ActionFlow Hub', accentColor: '#84cc16', satelliteId: 'ACTIONFLOW_SAT' },
-  { index: 12, id: 'profilo', label: 'Profilo', shortLabel: 'Profilo', accentColor: '#a855f7' },
+  { index: 3, id: 'vetrina_pin', label: 'Vetrina PIN', shortLabel: 'Vetrina PIN', accentColor: '#8b5cf6', satelliteId: 'PUBLISH_STORE_SAT' },
+  { index: 4, id: 'defiance', label: 'DefiancePulse', shortLabel: 'DefiancePulse', accentColor: '#ec4899', satelliteId: 'DEFIANCE_PULSE_SAT' },
+  { index: 5, id: 'chat', label: 'Chat', shortLabel: 'Chat', accentColor: '#06b6d4', satelliteId: 'PI_CHAT_SAT' },
+  { index: 6, id: 'home', label: 'HOME', shortLabel: 'HOME', accentColor: '#00ff66' },
+  { index: 7, id: 'marketplace', label: 'Marketplace', shortLabel: 'Marketplace', accentColor: '#10b981', satelliteId: 'GLOBAL_MARKET_SAT' },
+  { index: 8, id: 'km0', label: 'Km0', shortLabel: 'Km0', accentColor: '#22c55e', satelliteId: 'KM0_SAT' },
+  { index: 9, id: 'prodotti_mondo', label: 'Prodotti del Mondo', shortLabel: 'Prodotti', accentColor: '#f59e0b', satelliteId: 'WORLD_PRODUCTS_SAT' },
+  { index: 10, id: 'market_esterni', label: 'Market Esterni', shortLabel: 'Esterni', accentColor: '#f97316', satelliteId: 'EXTERNAL_MARKET_SAT' },
+  { index: 11, id: 'tracktrick', label: 'Track & Trick', shortLabel: 'Track&Trick', accentColor: '#fbbf24', satelliteId: 'TRACKTRICK_SAT' },
+  { index: 12, id: 'actionflow', label: 'ActionFlow Hub', shortLabel: 'ActionFlow Hub', accentColor: '#84cc16', satelliteId: 'ACTIONFLOW_SAT' },
 ] as const;
 
 // Disposizione dal basso (0) verso l'alto (3)
@@ -117,7 +119,7 @@ export function resolveSatelliteToInvertedT(rawIdOrChannel: string | null | unde
     case 'PUBLISH_STORE':
     case 'BUSINESS_ADS':
     case 'VETRINA_PIN':
-      return { horizontalIndex: 1, satelliteChannel: 'PUBLISH_STORE' };
+      return { horizontalIndex: 3, satelliteChannel: 'PUBLISH_STORE' };
 
     case 'CREATOR_ADS_SAT':
     case 'CREATOR_ADS':
@@ -134,7 +136,7 @@ export function resolveSatelliteToInvertedT(rawIdOrChannel: string | null | unde
     case 'DEFIANCE':
     case 'VIDEO_CREATOR':
       return {
-        horizontalIndex: 3,
+        horizontalIndex: 4,
         satelliteChannel: 'DEFIANCE_PULSE',
         subTab: key === 'VIDEO_CREATOR' ? 'VIDEO_CREATOR' : 'HUB',
       };
@@ -143,7 +145,7 @@ export function resolveSatelliteToInvertedT(rawIdOrChannel: string | null | unde
     case 'CHAT':
     case 'VIDEO_CHAT':
       return {
-        horizontalIndex: 4,
+        horizontalIndex: 5,
         satelliteChannel: 'CHAT',
         subTab: key === 'VIDEO_CHAT' ? 'VIDEO' : 'CHAT',
       };
@@ -173,7 +175,7 @@ export function resolveSatelliteToInvertedT(rawIdOrChannel: string | null | unde
     case 'LAVORO':
     case 'BARATTO':
       return {
-        horizontalIndex: 6,
+        horizontalIndex: 7,
         satelliteChannel: key === 'LAVORO' ? 'LAVORO' : 'SUPERMARKET',
         subTab: key === 'LAVORO' ? 'LAVORO' : key === 'BARATTO' ? 'BARATTO' : 'CATALOGO',
       };
@@ -182,26 +184,26 @@ export function resolveSatelliteToInvertedT(rawIdOrChannel: string | null | unde
     case 'WORLD_PRODUCTS':
     case 'PRODOTTI_MONDO':
     case 'PRODOTTI':
-      return { horizontalIndex: 7, satelliteChannel: 'WORLD_PRODUCTS' };
+      return { horizontalIndex: 9, satelliteChannel: 'WORLD_PRODUCTS' };
 
     case 'TRACKTRICK_SAT':
     case 'TRACKTRICK':
     case 'TRACK_TRICK':
-      return { horizontalIndex: 8, satelliteChannel: 'TRACKTRICK' };
+      return { horizontalIndex: 11, satelliteChannel: 'TRACKTRICK' };
 
     case 'EXTERNAL_MARKET_SAT':
     case 'EXTERNAL':
     case 'ESTERNI':
-      return { horizontalIndex: 9, satelliteChannel: 'EXTERNAL' };
+      return { horizontalIndex: 10, satelliteChannel: 'EXTERNAL' };
 
     case 'KM0_SAT':
     case 'KMZERO':
     case 'KM0':
-      return { horizontalIndex: 10, satelliteChannel: 'KMZERO' };
+      return { horizontalIndex: 8, satelliteChannel: 'KMZERO' };
 
     case 'ACTIONFLOW_SAT':
     case 'ACTIONFLOW':
-      return { horizontalIndex: 11, satelliteChannel: 'ACTIONFLOW' };
+      return { horizontalIndex: 12, satelliteChannel: 'ACTIONFLOW' };
 
     case 'PROFILO':
     case 'PROFILE':
@@ -209,7 +211,7 @@ export function resolveSatelliteToInvertedT(rawIdOrChannel: string | null | unde
     case 'PI_ADS':
     case 'PI_HUB':
       return {
-        horizontalIndex: 12,
+        horizontalIndex: 1,
         satelliteChannel: null,
         subTab: key === 'PI_ADS' ? 'PI_ADS' : key === 'WALLET' ? 'WALLET' : key === 'PI_HUB' ? 'PI_HUB' : 'PROFILO',
       };
@@ -271,7 +273,7 @@ export function resolveSafeGeoContext({
       activeMeta?.capital ||
       activeMeta?.name ||
       activeMeta?.countryName ||
-      'Mondo',
+      'Territorio non selezionato',
     countryCode:
       (activeMeta?.code || activeMeta?.countryCode || activeMeta?.id || 'GLOBAL')
         .toString()
