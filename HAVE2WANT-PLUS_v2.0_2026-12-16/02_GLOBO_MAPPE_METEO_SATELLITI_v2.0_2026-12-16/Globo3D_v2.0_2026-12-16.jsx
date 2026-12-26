@@ -181,6 +181,9 @@ export default function Globo3D({
   onSelectSatellite = null,
   focusedSatelliteId = null,
   focusSatelliteTrigger = 0,
+  isolatedSatelliteId = null,
+  onIsolateSatellite = null,
+  onClearSatelliteIsolation = null,
   sponsoredBusinesses = SPONSORED_BUSINESSES,
   onSelectSponsor = null,
   activeChannel = null,
@@ -251,6 +254,12 @@ export default function Globo3D({
   onInspectSatelliteRef.current = onInspectSatellite;
   const onSelectSatelliteRef = useRef(onSelectSatellite);
   onSelectSatelliteRef.current = onSelectSatellite;
+  const isolatedSatelliteIdRef = useRef(isolatedSatelliteId);
+  isolatedSatelliteIdRef.current = isolatedSatelliteId;
+  const onIsolateSatelliteRef = useRef(onIsolateSatellite);
+  onIsolateSatelliteRef.current = onIsolateSatellite;
+  const onClearSatelliteIsolationRef = useRef(onClearSatelliteIsolation);
+  onClearSatelliteIsolationRef.current = onClearSatelliteIsolation;
 
   // Stato selezione e telemetria reale dei satelliti CelesTrak GP/OMM
   const [selectedSatelliteId, setSelectedSatelliteId] = useState(null);
@@ -629,14 +638,19 @@ export default function Globo3D({
 
     // 2. TELECAMERA ORBITALE (Inquadratura completa Globo + Satelliti su mobile e desktop)
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 2000);
-    const isMobileViewport = (typeof window !== 'undefined' && window.innerWidth < 768) || width < 768;
-    const isInitialPortrait = width < height;
-    const initialMobileRatio = isMobileViewport
-      ? Math.max(1.48, (height / Math.max(width, 1)) * 0.76)
-      : isInitialPortrait
-      ? Math.max(1.2, (height / Math.max(width, 1)) * 0.62)
-      : 1.0;
-    const defaultCameraPos = new THREE.Vector3(0, 14, 155 * initialMobileRatio);
+    const computeGlobeFitDistance = (w, h) => {
+      const safeW = Math.max(w || 1, 1);
+      const safeH = Math.max(h || 1, 1);
+      const aspect = safeW / safeH;
+      const halfVFovRad = THREE.MathUtils.degToRad(45 * 0.5);
+      const halfHFovRad = Math.atan(Math.tan(halfVFovRad) * aspect);
+      const fitRadius = aspect < 1 ? 60 * 1.18 : 60 * 1.32;
+      const distV = fitRadius / Math.sin(halfVFovRad);
+      const distH = fitRadius / Math.sin(halfHFovRad);
+      return Math.max(distV, distH, 195);
+    };
+    const initialFitDistance = computeGlobeFitDistance(width, height);
+    const defaultCameraPos = new THREE.Vector3(0, 12, initialFitDistance);
     const defaultCameraTarget = new THREE.Vector3(0, -2, 0);
     camera.position.copy(defaultCameraPos);
 
@@ -679,7 +693,7 @@ export default function Globo3D({
     controls.dampingFactor = 0.05; // Frena dolcemente, previene scivolamenti o oscillazioni eccessive
     controls.rotateSpeed = 0.35; // Risposta controllata, fluida e precisa senza scatti repentini
     controls.minDistance = 82; // Mantiene sempre la Terra nitida evitando texture sfocate su zoom ravvicinato
-    controls.maxDistance = 360; // Vista panoramica macro con orbite satelliti su mobile portrait
+    controls.maxDistance = Math.max(820, initialFitDistance * 1.85); // Permette sempre zoom out panoramico con satelliti esterni su mobile e desktop
     controls.zoomSpeed = 1.25; // Zoom touch/pinch e rotella reattivo ed immediato
     controls.enablePan = false;
     controls.update();
@@ -1454,7 +1468,9 @@ export default function Globo3D({
       setSatelliteTelemetryMap(snap);
 
       activeSatellites.forEach((sat) => {
-        const engineActive = satelliteEngine.isSatelliteActive(sat.id);
+        const isAllowedByIsolation =
+          !isolatedSatelliteIdRef.current || isolatedSatelliteIdRef.current === sat.id;
+        const engineActive = isAllowedByIsolation && satelliteEngine.isSatelliteActive(sat.id);
         const telemetry = snap[sat.id];
         if (!engineActive) {
           sat.craftGroup.visible = false;
@@ -2118,13 +2134,13 @@ export default function Globo3D({
 
       flyTo(camPos, satWorldPos, 380, () => {
         if (telemetry.status === 'live') {
-          toast.info(`🛰️ ${sat.codeName} • ${formatCoordLat(telemetry.lat)}, ${formatCoordLng(telemetry.lng)}`, {
-            description: `Quota reale ${telemetry.altitudeKm?.toFixed(1)} km • ${telemetry.source}`,
+          toast.info(`🛰️ ${sat.name} • ${formatCoordLat(telemetry.lat)}, ${formatCoordLng(telemetry.lng)}`, {
+            description: `Quota ${telemetry.altitudeKm?.toFixed(1)} km • Posizione reale aggiornata`,
             duration: 3000,
           });
         } else {
-          toast.info(`🛰️ ${sat.name} (${sat.codeName})`, {
-            description: telemetry.unavailableReason || 'Canale logico HAVE2WANT in orbita sul Globo 3D.',
+          toast.info(`🛰️ ${sat.name}`, {
+            description: 'Canale applicativo HAVE2WANT sul Globo 3D.',
             duration: 3000,
           });
         }
@@ -2263,6 +2279,13 @@ export default function Globo3D({
         if (satHit) {
           const satMeta = satHit.object.userData;
           const satId = satMeta.satelliteId || satMeta.satelliteType;
+          const isAlreadyIsolated = isolatedSatelliteIdRef.current === satId;
+          if (!isAlreadyIsolated && onIsolateSatelliteRef.current) {
+            isolatedSatelliteIdRef.current = satId;
+            onIsolateSatelliteRef.current(satId);
+            flyToSatellite(satId, false);
+            return;
+          }
           flyToSatellite(satId, true);
           return;
         }
@@ -2415,6 +2438,15 @@ export default function Globo3D({
           return;
         }
 
+        // Se un satellite era isolato e l'utente tocca il Globo vuoto, ripristina tutti i 13 satelliti
+        if (isolatedSatelliteIdRef.current && onClearSatelliteIsolationRef.current) {
+          isolatedSatelliteIdRef.current = null;
+          setSelectedSatelliteSynced(null);
+          onClearSatelliteIsolationRef.current();
+          syncSatellitesRealState();
+          return;
+        }
+
         // Quando l'utente tocca un punto sulla superficie del globo con il dito:
         // Identifica con precisione astronomica il Paese o Territorio cliccato
         const normLocal = localHit.clone().normalize();
@@ -2478,6 +2510,15 @@ export default function Globo3D({
         if (onZoneIdentifiedRef.current) {
           onZoneIdentifiedRef.current(targetCountryData);
         }
+        return;
+      }
+
+      // Tocco sul vuoto (fuori da satelliti, marker e Terra): esce dalla vista singola e ripristina tutti i 13 satelliti
+      if (isolatedSatelliteIdRef.current && onClearSatelliteIsolationRef.current) {
+        isolatedSatelliteIdRef.current = null;
+        setSelectedSatelliteSynced(null);
+        onClearSatelliteIsolationRef.current();
+        syncSatellitesRealState();
       }
     };
 
@@ -2698,7 +2739,9 @@ export default function Globo3D({
       const zUpVec = new THREE.Vector3(0, 0, 1);
 
       activeSatellites.forEach((sat, satIdx) => {
-        const engineActive = satelliteEngine.isSatelliteActive(sat.id);
+        const isAllowedByIsolation =
+          !isolatedSatelliteIdRef.current || isolatedSatelliteIdRef.current === sat.id;
+        const engineActive = isAllowedByIsolation && satelliteEngine.isSatelliteActive(sat.id);
         if (!sat.craftGroup) return;
 
         if (!engineActive) {
@@ -2876,15 +2919,10 @@ export default function Globo3D({
       renderer.setSize(width, height);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
 
-      // Aggiorna la vista globale proporzionale su smartphone (<768px), orientamento o ridimensionamento
-      const isMobile = (typeof window !== 'undefined' && window.innerWidth < 768) || width < 768;
-      const port = width < height;
-      const ratio = isMobile
-        ? Math.max(1.48, (height / Math.max(width, 1)) * 0.76)
-        : port
-        ? Math.max(1.2, (height / Math.max(width, 1)) * 0.62)
-        : 1.0;
-      defaultCameraPos.set(0, 14, 155 * ratio);
+      // Aggiorna la vista globale proporzionale a qualsiasi aspect ratio (mobile portrait e desktop)
+      const resizedFitDistance = computeGlobeFitDistance(width, height);
+      controls.maxDistance = Math.max(820, resizedFitDistance * 1.85);
+      defaultCameraPos.set(0, 12, resizedFitDistance);
       defaultCameraTarget.set(0, -2, 0);
       if (
         !isUserInteracting &&
@@ -2970,7 +3008,7 @@ export default function Globo3D({
     };
   }, []); // Dipendenze vuote: la scena Three.js e OrbitControls restano stabili senza MAI resettare la vista durante lo zoom
 
-  // Sincronizzazione reattiva dei marker e dei cartellini flottanti sul globo 3D con la Flotta 11 Satelliti
+  // Sincronizzazione reattiva dei marker e dei cartellini flottanti sul globo 3D con la Flotta 13 Satelliti
   const [fleetFilterState, setFleetFilterState] = useState(() => {
     const initial = {};
     satelliteEngine.getAllSatellites().forEach((sat) => {
@@ -2990,29 +3028,46 @@ export default function Globo3D({
   useEffect(() => {
     const allowedIds = new Set((listings || []).map((item) => item.id));
     const hasSelectedCountry = Boolean(selectedCountryId);
-    const isChatOnly = activeChannel === 'CHAT';
+    const isoId = isolatedSatelliteId;
+    const isChatOnly = activeChannel === 'CHAT' || isoId === 'PI_CHAT_SAT';
     const isBusinessOnly =
       activeChannel === 'PUBLISH_STORE' ||
       activeChannel === 'CREATOR_ADS' ||
-      activeChannel === 'BUSINESS_ADS';
+      activeChannel === 'BUSINESS_ADS' ||
+      isoId === 'PUBLISH_STORE_SAT' ||
+      isoId === 'CREATOR_ADS_SAT';
 
-    const showMarket = fleetFilterState?.GLOBAL_MARKET_SAT !== false;
-    const showKm0 = fleetFilterState?.KM0_SAT !== false;
-    const showStores = fleetFilterState?.PUBLISH_STORE_SAT !== false;
-    const showAds = fleetFilterState?.CREATOR_ADS_SAT !== false;
-    const showChat = fleetFilterState?.PI_CHAT_SAT !== false;
+    const showMarket = isoId
+      ? isoId === 'GLOBAL_MARKET_SAT'
+      : fleetFilterState?.GLOBAL_MARKET_SAT !== false;
+    const showKm0 = isoId
+      ? isoId === 'KM0_SAT'
+      : fleetFilterState?.KM0_SAT !== false;
+    const showStores = isoId
+      ? isoId === 'PUBLISH_STORE_SAT'
+      : fleetFilterState?.PUBLISH_STORE_SAT !== false;
+    const showAds = isoId
+      ? isoId === 'CREATOR_ADS_SAT'
+      : fleetFilterState?.CREATOR_ADS_SAT !== false;
+    const showChat = isoId
+      ? isoId === 'PI_CHAT_SAT'
+      : fleetFilterState?.PI_CHAT_SAT !== false;
+
+    const showListingsScope =
+      Boolean(isoId === 'KM0_SAT' || isoId === 'GLOBAL_MARKET_SAT') || hasSelectedCountry;
+    const showChatScope = isoId === 'PI_CHAT_SAT' || hasSelectedCountry;
 
     if (nationalMarkersGroupRef.current) {
-      nationalMarkersGroupRef.current.visible = hasSelectedCountry && !activeChannel;
+      nationalMarkersGroupRef.current.visible = hasSelectedCountry && !activeChannel && !isoId;
     }
 
     globeListingEntriesRef.current.forEach(({ id, group, sprite }) => {
       if (!group) return;
       const item = (listings || []).find((l) => l?.id === id);
       const isKm0Item = String(item?.category || '').toLowerCase().includes('km') || Boolean(item?.isKmZero);
-      group.visible = hasSelectedCountry && allowedIds.has(id) && (isKm0Item ? showKm0 : showMarket);
+      group.visible = showListingsScope && allowedIds.has(id) && (isKm0Item ? showKm0 : showMarket);
       if (sprite) {
-        sprite.visible = Boolean(activeChannel) || (hasSelectedCountry && allowedIds.size <= 6);
+        sprite.visible = Boolean(activeChannel || isoId) || (hasSelectedCountry && allowedIds.size <= 6);
       }
     });
 
@@ -3024,17 +3079,20 @@ export default function Globo3D({
 
     globeChatGroupsRef.current.forEach(({ group, sprite }) => {
       if (!group) return;
-      group.visible = hasSelectedCountry && showChat;
+      group.visible = showChatScope && showChat;
       if (sprite) sprite.visible = isChatOnly;
     });
-  }, [listings, activeChannel, fleetFilterState, selectedCountryId]);
+  }, [listings, activeChannel, fleetFilterState, selectedCountryId, isolatedSatelliteId]);
 
   useEffect(() => {
-    const shouldShowWeather = activeChannel === 'WEATHER' || activeChannel === 'METEO';
+    const shouldShowWeather =
+      activeChannel === 'WEATHER' ||
+      activeChannel === 'METEO' ||
+      isolatedSatelliteId === 'METEO_SAT';
     if (toggleWeatherRef.current) {
       toggleWeatherRef.current(shouldShowWeather);
     }
-  }, [activeChannel]);
+  }, [activeChannel, isolatedSatelliteId]);
 
   // Ascolta trigger esterno di reset al Mondo
   useEffect(() => {

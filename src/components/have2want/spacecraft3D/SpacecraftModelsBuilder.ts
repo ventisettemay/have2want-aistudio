@@ -293,10 +293,10 @@ export function createCraftBadge(
   });
   const sprite = new THREE.Sprite(mat);
   // Posizionato radialmente sopra il satellite ingrandito (+Y = lontano dalla superficie terrestre)
-  sprite.position.set(0, 21.5, 0);
-  sprite.scale.set(29.0, 8.0, 1);
+  sprite.position.set(0, 23.5, 0);
+  sprite.scale.set(36.0, 10.0, 1);
   sprite.renderOrder = 30;
-  sprite.userData = { baseLocalY: 21.5 };
+  sprite.userData = { baseLocalY: 23.5 };
   return sprite;
 }
 

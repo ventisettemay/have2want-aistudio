@@ -444,7 +444,7 @@ export default function Urbano3D({
     });
   }, []);
 
-  // Stato in tempo reale della Flotta 11 Satelliti per accendere/spegnere i PIN corrispondenti
+  // Stato in tempo reale della Flotta 13 Satelliti per accendere/spegnere i PIN corrispondenti
   const [satelliteState, setSatelliteState] = useState(() => {
     const initial = {};
     satelliteEngine.getAllSatellites().forEach((sat) => {
@@ -899,7 +899,11 @@ export default function Urbano3D({
   useEffect(() => {
     if (!mapContainerRef.current) return;
 
-    const initialZoom = hasValidCoords ? (placeData?.defaultZoom ?? 15.5) : 1.95;
+    const containerW = mapContainerRef.current.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390);
+    const containerH = mapContainerRef.current.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 844);
+    const minDim = Math.max(Math.min(containerW, containerH), 180);
+    const responsiveGlobeZoom = Math.max(0.25, Math.min(1.9, Math.log2(minDim / 215) * 0.95));
+    const initialZoom = hasValidCoords ? (placeData?.defaultZoom ?? 15.5) : responsiveGlobeZoom;
     const initialPitch = hasValidCoords && initialZoom >= 12 ? 60 : 0;
 
     const map = new maplibregl.Map({
@@ -910,7 +914,7 @@ export default function Urbano3D({
       zoom: initialZoom,
       pitch: initialPitch,
       bearing: 0,
-      minZoom: 1.3,
+      minZoom: 0.2,
       maxZoom: 19.5,
       minPitch: 0,
       maxPitch: 85,

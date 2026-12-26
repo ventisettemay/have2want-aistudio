@@ -11,7 +11,7 @@
  * Zero EUR, zero USDT, zero punti e zero valute fiat tradizionali.
  */
 
-export type AdPlacementType = 'EXTERNAL_GLOBE_PIN' | 'INTERNAL_LISTING_AD' | 'CREATOR_PROMO';
+export type AdPlacementType = 'EXTERNAL_GLOBE_PIN' | 'INTERNAL_LISTING_AD' | 'CREATOR_PROMO' | 'AUDIO_SPOT';
 export type AdDurationTier = 'DAILY' | 'WEEKLY' | 'MONTHLY';
 export type CryptoPaymentMethod =
   | 'PI_SDK'
@@ -47,6 +47,13 @@ export const AD_PLACEMENT_CATALOG: Record<AdPlacementType, AdTypeCatalogMeta> = 
     shortLabel: 'Creator Pulse',
     description: 'Spinta audio/video e vetrina creator nelle 4 sezioni di Defiance Pulse.',
     marketMultiplier: 0.85,
+  },
+  AUDIO_SPOT: {
+    type: 'AUDIO_SPOT',
+    label: 'Spot Audio Vocale & Radio Comunitaria H2W',
+    shortLabel: 'Spot Radio H2W',
+    description: 'Messa in onda a rotazione nella Radio Comunitaria H2W con voce AI adattiva e musica libera da diritti.',
+    marketMultiplier: 0.70,
   },
 };
 

@@ -53,6 +53,7 @@ const VIDEO_BOTTOM_PRESETS: Array<{
   title: string;
   subtitle: string;
   accent: string;
+  previewImage: string;
 }> = [
   {
     id: 'preset_reel_9_16',
@@ -64,6 +65,7 @@ const VIDEO_BOTTOM_PRESETS: Array<{
     title: 'Novità su DefiancePulse',
     subtitle: 'Scopri dal vivo · Pagamento in Pi',
     accent: '#00ff66',
+    previewImage: '/templates/preset_reel_9_16.svg',
   },
   {
     id: 'preset_spot_16_9',
@@ -75,6 +77,7 @@ const VIDEO_BOTTOM_PRESETS: Array<{
     title: 'Promo Attività H2W',
     subtitle: 'Offerta attiva sul territorio',
     accent: '#38bdf8',
+    previewImage: '/templates/preset_spot_16_9.svg',
   },
   {
     id: 'preset_locandina_animata',
@@ -86,6 +89,7 @@ const VIDEO_BOTTOM_PRESETS: Array<{
     title: 'Evento & Scambio Km 0',
     subtitle: 'Incontro diretto senza intermediari',
     accent: '#facc15',
+    previewImage: '/templates/preset_locandina_animata_1_1.svg',
   },
   {
     id: 'preset_flash_4_3',
@@ -97,6 +101,7 @@ const VIDEO_BOTTOM_PRESETS: Array<{
     title: 'Offerta Lampo Pioneer',
     subtitle: 'Solo prodotti verificati',
     accent: '#fb7185',
+    previewImage: '/templates/preset_flash_4_3.svg',
   },
 ];
 
@@ -197,6 +202,7 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const imageCacheRef = useRef<Map<string, HTMLImageElement | null>>(new Map());
+  const videoCacheRef = useRef<Map<string, HTMLVideoElement | null>>(new Map());
 
   const dimensions =
     format === 'custom' ? { w: customWidth, h: customHeight } : FORMAT_DIMENSIONS[format];
@@ -292,6 +298,50 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
             } catch {
               // ignore canvas decode error
             }
+          }
+        } else if (clip.type === 'video' && clip.url) {
+          let cachedVid = videoCacheRef.current.get(clip.url);
+          if (cachedVid === undefined) {
+            const vid = document.createElement('video');
+            vid.src = clip.url;
+            vid.muted = true;
+            vid.playsInline = true;
+            vid.crossOrigin = 'anonymous';
+            vid.preload = 'auto';
+            vid.onloadeddata = () => {
+              if (!isPlaying) {
+                try {
+                  ctx.drawImage(vid, drawX, drawY, drawW, drawH);
+                } catch {
+                  // ignore frame draw error
+                }
+              }
+            };
+            vid.onerror = () => {
+              videoCacheRef.current.set(clip.url!, null);
+            };
+            videoCacheRef.current.set(clip.url, vid);
+            cachedVid = vid;
+          }
+          if (cachedVid && cachedVid.readyState >= 2) {
+            if (isPlaying && cachedVid.paused) {
+              cachedVid.play().catch(() => {});
+            } else if (!isPlaying && !cachedVid.paused) {
+              cachedVid.pause();
+            }
+            try {
+              ctx.drawImage(cachedVid, drawX, drawY, drawW, drawH);
+            } catch {
+              // ignore frame draw error
+            }
+          } else {
+            ctx.fillStyle = '#111827';
+            ctx.fillRect(drawX, drawY, drawW, drawH);
+            ctx.fillStyle = '#00ff66';
+            ctx.font = 'bold 20px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(clip.content || 'Caricamento video...', drawX + drawW / 2, drawY + drawH / 2);
           }
         } else if (clip.type === 'video') {
           ctx.fillStyle = '#111827';
@@ -450,33 +500,22 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
     setFormat(preset.format);
     setSelectedMusicMood(preset.mood);
     setProjectName(preset.title);
-    setTexts([
-      {
-        id: `txt_preset_${Date.now()}`,
-        content: preset.title,
-        startTime: 0,
-        duration: preset.duration,
-        x: 0.5,
-        y: 0.42,
-        fontSize: 40,
-        color: preset.accent,
-        fontFamily: 'sans-serif',
-      },
-    ]);
+    setTexts([]);
     setClips([
       {
         id: `clip_preset_${Date.now()}`,
-        type: 'text',
-        content: preset.subtitle,
+        type: 'image',
+        url: preset.previewImage,
+        content: preset.label,
         startTime: 0,
         duration: preset.duration,
         x: 0,
-        y: 0.14,
+        y: 0,
         scale: 1,
         opacity: 1,
       },
     ]);
-    toast.success(`Predisposizione "${preset.label}" applicata`);
+    toast.success(`Modello "${preset.label}" caricato nell'anteprima`);
   };
 
   const handleMediaImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -489,6 +528,7 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
         id: `clip_${Date.now()}_${typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 6) : Array.from(globalThis.crypto.getRandomValues(new Uint8Array(3)), (b) => b.toString(16).padStart(2, '0')).join('')}`,
         type: isVideo ? 'video' : 'image',
         url,
+        content: file.name,
         startTime: clips.length === 0 ? 0 : duration,
         duration: isVideo ? 5 : 3,
         x: 0,
@@ -654,6 +694,18 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
               ctx.drawImage(cached, drawX, drawY, drawW, drawH);
             } catch {
               // ignore canvas decode error
+            }
+          }
+        } else if (clip.type === 'video' && clip.url) {
+          const cachedVid = videoCacheRef.current.get(clip.url);
+          if (cachedVid && cachedVid.readyState >= 2) {
+            if (cachedVid.paused) {
+              cachedVid.play().catch(() => {});
+            }
+            try {
+              ctx.drawImage(cachedVid, drawX, drawY, drawW, drawH);
+            } catch {
+              // ignore frame draw error
             }
           }
         } else if (clip.type === 'video') {
@@ -990,6 +1042,7 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
                 ref={canvasRef}
                 width={dimensions.w}
                 height={dimensions.h}
+                data-allow-horizontal-swipe="true"
                 className="block max-w-full max-h-[48vh] md:max-h-[54vh] object-contain shadow-2xl"
               />
               {clips.length === 0 && texts.length === 0 && (
@@ -1049,15 +1102,18 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
                   isSelected ? 'ring-1 ring-[#00ff66]' : ''
                 }`}
               >
-                <div className="w-full h-20 p-2.5 bg-[#07090f] flex flex-col justify-between">
-                  <span className="text-[9px] uppercase tracking-wider text-zinc-400">
+                <div className="w-full h-24 relative overflow-hidden bg-zinc-900 flex items-center justify-center p-1">
+                  <img
+                    src={preset.previewImage}
+                    alt={preset.label}
+                    className="w-full h-full object-contain transition-transform duration-200"
+                    loading="lazy"
+                  />
+                  <div className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/80 text-[9px] font-black uppercase tracking-wider text-rose-400">
                     {preset.kind} · {preset.duration}s
-                  </span>
-                  <span className="text-xs font-black leading-tight line-clamp-2" style={{ color: preset.accent }}>
-                    {preset.title}
-                  </span>
+                  </div>
                 </div>
-                <div className="px-2.5 py-1.5">
+                <div className="px-2.5 py-1.5 bg-zinc-950">
                   <div className="text-[11px] font-bold text-white truncate">{preset.label}</div>
                   <div className="text-[10px] text-zinc-400 truncate">{preset.format}</div>
                 </div>

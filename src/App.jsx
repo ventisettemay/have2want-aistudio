@@ -17,6 +17,7 @@ import AppTutorModal from '@/components/have2want/AppTutorModal';
 import InterruttoriRapidiModal from '@/components/have2want/InterruttoriRapidiModal';
 import AutoTutorPill from '@/components/have2want/AutoTutorPill';
 import ProfileWalletModal from '@/components/have2want/ProfileWalletModal';
+import CommunityRadioPlayer from '@/components/have2want/CommunityRadioPlayer';
 import {
   HOME_HORIZONTAL_INDEX,
   wrapHorizontalIndex,
@@ -1055,7 +1056,6 @@ function Have2WantPlusMain() {
                 toast.info('Segnalazione registrata localmente (accedi con Firebase/Pi per inviarla al Cloud).');
               }
             }}
-            onSelectListing={() => {}}
             onOpenAdHub={handleOpenAdHub}
             onOpenTutor={() => setShowTutorModal(true)}
             activeSatelliteChannel={activeSatelliteChannel}
@@ -1448,6 +1448,9 @@ function Have2WantPlusMain() {
         }}
       />
 
+      {/* 📻 RADIO COMUNITARIA H2W (NON INVASIVA) */}
+      <CommunityRadioPlayer />
+
       {/* 🎛️ PANNELLO INTERRUTTORI RAPIDI */}
       <InterruttoriRapidiModal
         isOpen={showInterruttoriModal}
@@ -1479,14 +1482,15 @@ export default function App() {
       <div className="w-full h-full min-h-0 flex flex-col overflow-hidden bg-black text-white relative selection:bg-[#00ff66]/30 selection:text-[#00ff66] font-sans antialiased">
         <Have2WantPlusMain />
         <Toaster 
-          position="top-right" 
+          position="bottom-center" 
           richColors 
           closeButton 
           theme="dark" 
-          duration={5000}
+          duration={3500}
+          offset={64}
           toastOptions={{
-            className: '!text-sm sm:!text-[15px] !font-bold !py-3.5 !px-4 !bg-[#070b14] !border-2 !border-[#00ff66]/70 !shadow-[0_10px_30px_rgba(0,0,0,0.9)] !text-white',
-            descriptionClassName: '!text-xs !text-zinc-300',
+            className: '!text-xs sm:!text-sm !font-bold !py-2 !px-3 !bg-[#070b14]/95 !border !border-[#00ff66]/60 !shadow-[0_10px_30px_rgba(0,0,0,0.9)] !text-white',
+            descriptionClassName: '!text-[11px] !text-zinc-300',
           }}
         />
       </div>

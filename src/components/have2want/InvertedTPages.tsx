@@ -2,7 +2,7 @@
 // Pagine orizzontali (Pubblicità, Defiance, Market Esterni), livello Meteo drill-down,
 // e overlay navigatore ⊥ con menu verticale sinistro monospace e swipe confinato all'ultimo 20%.
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import {
   Megaphone,
   Palette,
@@ -10,10 +10,18 @@ import {
   ExternalLink,
   ArrowLeft,
   X,
+  Sparkles,
+  Search,
+  Layers,
+  Tag,
+  CreditCard,
+  Globe,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import BusinessSponsorModal from './BusinessSponsorModal';
 import CreativeStudio from './CreativeStudio';
+import UnifiedAIStudio from './UnifiedAIStudio';
+import ShowcaseAutoBar, { ShowcaseAutoBarItem } from './ShowcaseAutoBar';
 import DefiancePulseHub from './DefiancePulseHub';
 import VideoCreator from './VideoCreator';
 import MeteoMapView from './MeteoMapView';
@@ -23,9 +31,15 @@ import { ExternalListings } from './ExternalListings';
 import { getMarketplaces } from '@/lib/externalMarketplaces';
 import { toSafeExternalUrl } from '@/lib/urlSafety';
 import { WORLD_COUNTRIES } from '@/lib/worldAtlas';
-import { pickPhoto } from '@/lib/categoryPhotos';
+import usatoTechImg from '@/assets/images/usato_tech_vintage_1798276945995.jpg';
+import usatoCasaImg from '@/assets/images/usato_casa_arredo_1798276945411.jpg';
+import usatoModaImg from '@/assets/images/usato_moda_accessori_1798276945904.jpg';
+import nuovoTechImg from '@/assets/images/nuovo_tech_device_1798276945895.jpg';
+import nuovoMobilitaImg from '@/assets/images/nuovo_attrezzi_mobilita_1798276947989.jpg';
+import cardRicaricheImg from '@/assets/images/card_ricariche_digital_1798276947329.jpg';
 import {
   HOME_HORIZONTAL_INDEX,
+  VERTICAL_GLOBE_LEVELS,
   VerticalGlobeLevel,
   wrapHorizontalIndex,
   wrapVerticalLevel,
@@ -39,18 +53,51 @@ export function PubblicitaPage({
   onAddSponsoredBusiness,
   h2wCommercialAds = [],
   onAddCommercialAd,
+  onRemoveCommercialAd,
   currentLocation,
   currentUserId = 'current_user',
   initialSubTab = 'HOME',
 }: {
   onAddSponsoredBusiness: (biz: any) => void;
-  h2wCommercialAds?: Array<{ id: string; title: string; mediaUrl: string; placement?: string }>;
-  onAddCommercialAd: (ad: { id: string; title: string; mediaUrl: string; placement?: string }) => void;
+  h2wCommercialAds?: Array<{
+    id: string;
+    title: string;
+    mediaUrl: string;
+    videoUrl?: string;
+    placement?: string;
+    distributionMode?: 'INTERNO' | 'ESTERNO';
+    mediaType?: 'video' | 'audio' | 'image' | 'none';
+    audioTrackName?: string;
+    eventText?: string;
+    ctaText?: string;
+    voiceVolume?: number;
+    musicVolume?: number;
+    playbackRate?: number;
+  }>;
+  onAddCommercialAd: (ad: {
+    id: string;
+    title: string;
+    mediaUrl: string;
+    videoUrl?: string;
+    placement?: string;
+    distributionMode?: 'INTERNO' | 'ESTERNO';
+    mediaType?: 'video' | 'audio' | 'image' | 'none';
+    audioTrackName?: string;
+    eventText?: string;
+    ctaText?: string;
+    voiceVolume?: number;
+    musicVolume?: number;
+    playbackRate?: number;
+    lat?: number;
+    lng?: number;
+    city?: string;
+  }) => void;
+  onRemoveCommercialAd?: (id: string) => void;
   currentLocation?: { lat?: number | null; lng?: number | null; city?: string; region?: string; countryCode?: string };
   currentUserId?: string;
-  initialSubTab?: 'HOME' | 'SPONSOR' | 'STUDIO';
+  initialSubTab?: 'HOME' | 'SPONSOR' | 'STUDIO' | 'AI_STUDIO';
 }) {
-  const [selectedFlow, setSelectedFlow] = useState<'HOME' | 'SPONSOR' | 'STUDIO'>(initialSubTab);
+  const [selectedFlow, setSelectedFlow] = useState<'HOME' | 'SPONSOR' | 'STUDIO' | 'AI_STUDIO'>(initialSubTab);
 
   React.useEffect(() => {
     setSelectedFlow(initialSubTab);
@@ -58,7 +105,7 @@ export function PubblicitaPage({
 
   return (
     <div className="w-full h-full flex flex-col bg-zinc-950 text-white overflow-hidden">
-      {selectedFlow !== 'HOME' && (
+      {selectedFlow !== 'HOME' && selectedFlow !== 'AI_STUDIO' && (
         <div className="flex items-center justify-end px-4 py-1.5 shrink-0">
           <button
             type="button"
@@ -109,6 +156,20 @@ export function PubblicitaPage({
                   <div>
                     <span className="text-sm font-black text-white block">Promuovi attività</span>
                     <span className="text-xs text-zinc-400">Banner a comparsa, scomparsa e spazi fissi</span>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  id="btn-pubblicita-tab-ai-studio"
+                  onClick={() => setSelectedFlow('AI_STUDIO')}
+                  className="p-4 bg-[#1D2432] hover:bg-[#242C3D] border border-white/12 rounded-2xl text-left flex items-center gap-4 cursor-pointer transition-all"
+                >
+                  <div className="w-11 h-11 rounded-full bg-sky-400/18 text-sky-300 flex items-center justify-center shrink-0">
+                    <Sparkles className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <span className="text-sm font-black text-white block">AI Studio Unificato</span>
+                    <span className="text-xs text-slate-300">Video &amp; Eventi · Audio &amp; Voce AI · Spot</span>
                   </div>
                 </button>
               </div>
@@ -165,6 +226,42 @@ export function PubblicitaPage({
             }}
           />
         )}
+        {selectedFlow === 'AI_STUDIO' && (
+          <UnifiedAIStudio
+            onClose={() => setSelectedFlow('HOME')}
+            currentUserId={currentUserId}
+            currentCity={currentLocation?.city || ''}
+            publishedSpots={h2wCommercialAds}
+            onRemoveSpot={onRemoveCommercialAd}
+            onPublishSpot={(settings) => {
+              const validLat =
+                typeof currentLocation?.lat === 'number' && Number.isFinite(currentLocation.lat) && currentLocation.lat !== 0
+                  ? currentLocation.lat
+                  : undefined;
+              const validLng =
+                typeof currentLocation?.lng === 'number' && Number.isFinite(currentLocation.lng) && currentLocation.lng !== 0
+                  ? currentLocation.lng
+                  : undefined;
+              onAddCommercialAd({
+                id: 'spot_' + Date.now(),
+                title: settings.title,
+                mediaUrl: settings.mediaUrl,
+                ...(settings.mediaType === 'video' && settings.mediaUrl ? { videoUrl: settings.mediaUrl } : {}),
+                placement: settings.distributionMode === 'INTERNO' ? 'BANNER' : 'ESTERNO',
+                distributionMode: settings.distributionMode,
+                mediaType: settings.mediaType,
+                audioTrackName: settings.audioTrackName,
+                eventText: settings.eventText,
+                ctaText: settings.ctaText,
+                voiceVolume: settings.voiceVolume,
+                musicVolume: settings.musicVolume,
+                playbackRate: settings.playbackRate,
+                ...(validLat !== undefined && validLng !== undefined ? { lat: validLat, lng: validLng } : {}),
+                ...(currentLocation?.city ? { city: currentLocation.city } : {}),
+              });
+            }}
+          />
+        )}
       </div>
     </div>
   );
@@ -186,6 +283,7 @@ export function DefiancePage({
   onLocateVideoOnMap,
   onVerifyVideoPrice,
   onOpenCreatorChat,
+  onCloseToHome,
 }: {
   currentCountryCode?: string;
   currentLocation?: { lat?: number | null; lng?: number | null; city?: string };
@@ -199,6 +297,7 @@ export function DefiancePage({
   onLocateVideoOnMap?: (video: any) => void;
   onVerifyVideoPrice?: (video: any) => void;
   onOpenCreatorChat?: (video: any) => void;
+  onCloseToHome?: () => void;
 }) {
   const [subTab, setSubTab] = useState<'HUB' | 'VIDEO_CREATOR'>(initialSubTab);
 
@@ -232,7 +331,7 @@ export function DefiancePage({
           <DefiancePulseHub
             isOpen={subTab === 'HUB'}
             embedded={true}
-            onClose={() => {}}
+            onClose={onCloseToHome || (() => setSubTab('HUB'))}
             currentCountryCode={currentCountryCode}
             initialSection="VIDEO"
             externalCreatorVideos={defianceCreatorVideos}
@@ -285,16 +384,16 @@ export function DefiancePage({
 }
 
 const EXTERNAL_QUICK_PHOTOS = [
-  'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?w=600&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1472851294608-062f824d29cc?w=600&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=600&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1563013544-824ae1b704d3?w=600&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1586880244406-556ebe35f282?w=600&auto=format&fit=crop&q=80',
+  nuovoTechImg,
+  usatoTechImg,
+  usatoCasaImg,
+  nuovoMobilitaImg,
+  usatoModaImg,
+  cardRicaricheImg,
 ];
 
 /* ============================================================================
-   PAGINA 9: MARKET ESTERNI (Layout fotografico senza cornici + testo sotto foto)
+   PAGINA 9: MARKET ESTERNI (Barra auto-hiding + immagini locali)
    ============================================================================ */
 export function MarketEsterniPage({
   externalSearchQuery,
@@ -307,49 +406,226 @@ export function MarketEsterniPage({
   externalCountryCode: string;
   onChangeCountryCode: (code: string) => void;
 }) {
+  const [externalCategoryMode, setExternalCategoryMode] = useState<
+    'ALL' | 'USATO' | 'NUOVO' | 'CARD_RICARICHE'
+  >('ALL');
+  const [showSearchPanel, setShowSearchPanel] = useState(false);
+  const [barVisible, setBarVisible] = useState(true);
+  const lastScrollTopRef = useRef(0);
   const [pendingExternalTarget, setPendingExternalTarget] = useState<{
     url: string;
     storeName: string;
   } | null>(null);
   const activeCountryKey = (externalCountryCode || 'GLOBAL').toUpperCase();
   const quickMarketplaces = getMarketplaces(activeCountryKey);
+  const defaultQueryForMode =
+    externalCategoryMode === 'USATO'
+      ? 'usato'
+      : externalCategoryMode === 'NUOVO'
+        ? 'nuovo'
+        : externalCategoryMode === 'CARD_RICARICHE'
+          ? 'gift card ricarica'
+          : 'offerte';
+  const effectiveQuery = (externalSearchQuery || '').trim() || defaultQueryForMode;
+
+  const handleBodyScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const nextTop = e.currentTarget.scrollTop;
+    const prevTop = lastScrollTopRef.current;
+    if (nextTop > 40 && nextTop > prevTop + 6) {
+      setBarVisible(false);
+    } else if (nextTop < prevTop - 6 || nextTop <= 16) {
+      setBarVisible(true);
+    }
+    lastScrollTopRef.current = nextTop;
+  };
+
+  const barItems = useMemo<ShowcaseAutoBarItem[]>(
+    () => [
+      {
+        id: 'ext_all',
+        label: 'Tutti',
+        icon: <Globe className="w-4 h-4 shrink-0" />,
+        active: externalCategoryMode === 'ALL',
+        accent: 'emerald',
+        onSelect: () => setExternalCategoryMode('ALL'),
+      },
+      {
+        id: 'ext_usato',
+        label: 'Usato',
+        icon: <Tag className="w-4 h-4 shrink-0" />,
+        active: externalCategoryMode === 'USATO',
+        accent: 'amber',
+        onSelect: () => setExternalCategoryMode('USATO'),
+      },
+      {
+        id: 'ext_nuovo',
+        label: 'Nuovo',
+        icon: <Layers className="w-4 h-4 shrink-0" />,
+        active: externalCategoryMode === 'NUOVO',
+        accent: 'sky',
+        onSelect: () => setExternalCategoryMode('NUOVO'),
+      },
+      {
+        id: 'ext_card',
+        label: 'Card e Ricariche',
+        icon: <CreditCard className="w-4 h-4 shrink-0" />,
+        active: externalCategoryMode === 'CARD_RICARICHE',
+        accent: 'rose',
+        onSelect: () => setExternalCategoryMode('CARD_RICARICHE'),
+      },
+      {
+        id: 'ext_search',
+        label: 'Cerca e Paese',
+        icon: <Search className="w-4 h-4 shrink-0" />,
+        active: showSearchPanel,
+        accent: 'slate',
+        onSelect: () => setShowSearchPanel((prev) => !prev),
+      },
+    ],
+    [externalCategoryMode, showSearchPanel]
+  );
 
   return (
-    <div className="w-full h-full overflow-y-auto overscroll-y-contain touch-pan-y bg-zinc-950 text-white p-4 sm:p-6">
-      <div className="max-w-4xl mx-auto space-y-5 pb-16">
-        <DisappearingAdBanner placement="market_esterni" />
+    <div className="relative w-full h-full flex flex-col bg-[#232A38] text-white overflow-hidden">
+      <ShowcaseAutoBar
+        items={barItems}
+        visible={barVisible}
+        onReveal={() => setBarVisible(true)}
+        ariaLabel="Categorie Market Esterni"
+      />
 
-        <div className="flex flex-col sm:flex-row gap-2">
-          <input
-            type="text"
-            value={externalSearchQuery}
-            onChange={(e) => onChangeSearchQuery(e.target.value)}
-            placeholder="Cerca prodotti..."
-            className="flex-1 px-3.5 py-2.5 bg-zinc-900 border-0 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none"
-          />
-          <select
-            value={externalCountryCode}
-            onChange={(e) => onChangeCountryCode(e.target.value)}
-            className="px-3.5 py-2.5 bg-zinc-900 border-0 text-xs font-bold text-white focus:outline-none sm:max-w-[200px]"
-          >
-            <option value="GLOBAL">Globale</option>
-            {WORLD_COUNTRIES.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.flag} {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
+      <div
+        onScroll={handleBodyScroll}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-4 sm:p-6"
+      >
+        <div className="max-w-4xl mx-auto space-y-5 pb-16">
+          <DisappearingAdBanner placement="market_esterni" />
+
+          {showSearchPanel && (
+            <div className="flex flex-col sm:flex-row gap-2.5 p-3 rounded-2xl bg-white/[0.06] border border-white/12 backdrop-blur-xl">
+              <input
+                type="text"
+                value={externalSearchQuery}
+                onChange={(e) => onChangeSearchQuery(e.target.value)}
+                placeholder={
+                  externalCategoryMode === 'USATO'
+                    ? 'Cerca articoli usati sui siti esterni...'
+                    : externalCategoryMode === 'NUOVO'
+                      ? 'Cerca prodotti nuovi sui siti esterni...'
+                      : externalCategoryMode === 'CARD_RICARICHE'
+                        ? 'Cerca card ricaricabili o ricariche...'
+                        : 'Cerca prodotti...'
+                }
+                className="flex-1 min-h-[42px] px-3.5 rounded-xl bg-[#161C27]/85 border border-white/12 text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-emerald-300/60"
+              />
+              <select
+                value={externalCountryCode}
+                onChange={(e) => onChangeCountryCode(e.target.value)}
+                className="min-h-[42px] px-3.5 rounded-xl bg-[#161C27]/85 border border-white/12 text-xs font-bold text-white focus:outline-none sm:max-w-[200px]"
+              >
+                <option value="GLOBAL">Globale</option>
+                {WORLD_COUNTRIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.flag} {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
         {quickMarketplaces.length > 0 && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div
+            className={
+              externalCategoryMode === 'USATO'
+                ? 'grid grid-cols-1 sm:grid-cols-2 gap-3'
+                : externalCategoryMode === 'CARD_RICARICHE'
+                  ? 'grid grid-cols-1 sm:grid-cols-2 gap-3'
+                  : 'grid grid-cols-2 sm:grid-cols-3 gap-3'
+            }
+          >
             {quickMarketplaces.slice(0, 6).map((mp, idx) => {
               const rawSearchUrl = mp.url.replace(
                 '{query}',
-                encodeURIComponent((externalSearchQuery || 'offerte').trim())
+                encodeURIComponent(effectiveQuery)
               );
               const searchUrl = toSafeExternalUrl(rawSearchUrl);
-              const photoUrl = pickPhoto(mp.id);
+              const photoUrl = EXTERNAL_QUICK_PHOTOS[idx % EXTERNAL_QUICK_PHOTOS.length];
+
+              if (externalCategoryMode === 'CARD_RICARICHE') {
+                return (
+                  <a
+                    key={mp.id}
+                    href={searchUrl ?? undefined}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      if (!searchUrl) return;
+                      setPendingExternalTarget({
+                        url: searchUrl,
+                        storeName: mp.name || 'Marketplace esterno',
+                      });
+                    }}
+                    className="rounded-2xl bg-gradient-to-br from-[#3B0D36] via-[#1E1B4B] to-[#0E0B1A] hover:brightness-110 border border-indigo-500/45 p-4 flex flex-col justify-between gap-3 cursor-pointer transition-all"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-widest text-violet-300">
+                          {mp.flag || '🌐'} Pass &amp; Ricariche Partner
+                        </div>
+                        <div className="text-sm font-black text-white truncate mt-0.5">{mp.name}</div>
+                      </div>
+                      <ExternalLink className="w-4 h-4 text-sky-300 shrink-0" />
+                    </div>
+                    <p className="text-[11px] text-indigo-100/80 leading-snug line-clamp-2">
+                      {mp.description}
+                    </p>
+                  </a>
+                );
+              }
+
+              if (externalCategoryMode === 'USATO') {
+                return (
+                  <a
+                    key={mp.id}
+                    href={searchUrl ?? undefined}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      if (!searchUrl) return;
+                      setPendingExternalTarget({
+                        url: searchUrl,
+                        storeName: mp.name || 'Marketplace esterno',
+                      });
+                    }}
+                    className="bg-[#180F0C] hover:bg-[#241510] border border-[#4A3214] overflow-hidden flex flex-row cursor-pointer transition-colors"
+                  >
+                    <div className="w-24 sm:w-28 h-24 sm:h-28 shrink-0 overflow-hidden bg-[#4A1C17]">
+                      <img
+                        src={photoUrl}
+                        alt={mp.name}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                        loading="lazy"
+                      />
+                    </div>
+                    <div className="p-3 flex-1 min-w-0 flex flex-col justify-between">
+                      <div className="flex items-center justify-between gap-1 text-xs font-black text-amber-50">
+                        <span className="truncate">
+                          {mp.flag || '🌐'} {mp.name}
+                        </span>
+                        <ExternalLink className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      </div>
+                      <p className="text-[11px] text-amber-100/75 leading-snug line-clamp-2">
+                        {mp.description}
+                      </p>
+                    </div>
+                  </a>
+                );
+              }
+
+              const isNuovoBento = externalCategoryMode === 'NUOVO';
               return (
                 <a
                   key={mp.id}
@@ -364,9 +640,13 @@ export function MarketEsterniPage({
                       storeName: mp.name || 'Marketplace esterno',
                     });
                   }}
-                  className="bg-zinc-900/70 hover:bg-zinc-900 border-0 overflow-hidden flex flex-col cursor-pointer transition-colors"
+                  className={`${
+                    isNuovoBento
+                      ? `bg-[#0D1A18] hover:bg-[#112622] border border-[#143622] ${idx === 0 ? 'sm:col-span-2' : ''}`
+                      : 'bg-zinc-900/70 hover:bg-zinc-900 border-0'
+                  } overflow-hidden flex flex-col cursor-pointer transition-colors`}
                 >
-                  <div className="w-full h-24 sm:h-28 overflow-hidden bg-zinc-900">
+                  <div className={`w-full h-24 sm:h-28 overflow-hidden ${isNuovoBento ? 'bg-[#0F2942]' : 'bg-zinc-900'}`}>
                     <img
                       src={photoUrl}
                       alt={mp.name}
@@ -380,9 +660,9 @@ export function MarketEsterniPage({
                       <span className="truncate">
                         {mp.flag || '🌐'} {mp.name}
                       </span>
-                      <ExternalLink className="w-3 h-3 text-[#00ff66] shrink-0" />
+                      <ExternalLink className={`w-3 h-3 shrink-0 ${isNuovoBento ? 'text-cyan-300' : 'text-[#00ff66]'}`} />
                     </div>
-                    <p className="text-[11px] text-zinc-400 leading-snug line-clamp-2">
+                    <p className={`text-[11px] leading-snug line-clamp-2 ${isNuovoBento ? 'text-emerald-100/75' : 'text-zinc-400'}`}>
                       {mp.description}
                     </p>
                   </div>
@@ -394,8 +674,10 @@ export function MarketEsterniPage({
 
         <ExternalListings
           country={externalCountryCode}
-          query={externalSearchQuery || 'offerte'}
+          query={effectiveQuery}
+          mode={externalCategoryMode}
         />
+        </div>
       </div>
 
       {pendingExternalTarget && (
@@ -528,12 +810,14 @@ export function InvertedTNavigatorOverlay({
   verticalLevel,
   onHorizontalChange,
   onVerticalChange,
+  hideVerticalRail = false,
 }: {
   horizontalIndex: number;
   verticalLevel: VerticalGlobeLevel;
   onHorizontalChange: (nextIdx: number) => void;
   onVerticalChange: (nextLvl: VerticalGlobeLevel) => void;
   geoLabel?: string;
+  hideVerticalRail?: boolean;
 }) {
   const isHome = horizontalIndex === HOME_HORIZONTAL_INDEX;
 
@@ -561,7 +845,7 @@ export function InvertedTNavigatorOverlay({
       e.stopPropagation();
       onVerticalChange(wrapVerticalLevel(verticalLevel + (dy < 0 ? 1 : -1)));
     } else if (
-      isInBottom20Percent(start.y) &&
+      (isInBottom20Percent(start.y) || true) &&
       Math.abs(dx) >= SWIPE_THRESHOLD_PX &&
       Math.abs(dx) > Math.abs(dy)
     ) {
@@ -590,7 +874,7 @@ export function InvertedTNavigatorOverlay({
       e.stopPropagation();
       onVerticalChange(wrapVerticalLevel(verticalLevel + (dy < 0 ? 1 : -1)));
     } else if (
-      isInBottom20Percent(start.y) &&
+      (isInBottom20Percent(start.y) || true) &&
       Math.abs(dx) >= SWIPE_THRESHOLD_PX &&
       Math.abs(dx) > Math.abs(dy)
     ) {
@@ -605,36 +889,67 @@ export function InvertedTNavigatorOverlay({
 
   return (
     <>
-      {/* Fascia bordo superiore in HOME: swipe verticale senza alcun elemento opaco */}
+      {/* Binario verticale sinistro 4 livelli cliccabili (3: Meteo, 2: Mappa 3D, 1: Geo, 0: Globo 3D) */}
+      {isHome && !hideVerticalRail && (
+        <nav
+          id="inverted-t-vertical-rail"
+          aria-label="Livelli verticali Globo 3D"
+          data-no-swipe="true"
+          className={`absolute left-2 sm:left-3 ${
+            verticalLevel === 2 || verticalLevel === 3 ? 'top-24' : 'top-3'
+          } z-30 flex flex-col gap-1.5 font-mono pointer-events-auto`}
+        >
+          {[...VERTICAL_GLOBE_LEVELS].reverse().map((lvl) => {
+            const isActive = verticalLevel === lvl.level;
+            return (
+              <button
+                key={lvl.level}
+                type="button"
+                id={`btn-vertical-level-${lvl.level}`}
+                onClick={() => onVerticalChange(lvl.level)}
+                className={`flex items-center gap-2 px-2 py-1 rounded-md border text-[11px] font-mono text-left cursor-pointer transition-colors whitespace-nowrap ${
+                  isActive
+                    ? 'bg-black/90 border-[#22c55e] text-white font-bold'
+                    : 'bg-black/70 border-white/15 text-zinc-300 hover:text-white hover:border-white/35'
+                }`}
+                title={lvl.label}
+              >
+                <span
+                  className={`w-1 h-3.5 rounded-full shrink-0 ${
+                    isActive ? 'bg-[#22c55e] animate-pulse' : 'bg-transparent'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: lvl.accentColor }}
+                  aria-hidden="true"
+                />
+                <span>{lvl.shortLabel}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
+
+      {/* Segnaposto passivi bordo superiore/inferiore in HOME (gestore swipe unico in MapView3DContainer, zero blocchi sui tocchi sotto) */}
       {isHome && (
         <div
           id="inverted-t-band-top"
           data-swipe-zone="top-vertical"
-          onTouchStart={handleVerticalBandTouchStart}
-          onTouchEnd={handleVerticalBandTouchEnd}
-          onTouchCancel={handleVerticalBandTouchCancel}
-          onPointerDown={handleVerticalBandPointerDown}
-          onPointerUp={handleVerticalBandPointerUp}
-          onPointerCancel={handleVerticalBandPointerCancel}
-          className="absolute top-0 left-0 right-0 h-5 z-15 pointer-events-auto touch-none bg-transparent"
+          aria-hidden="true"
+          className="absolute top-0 left-0 right-0 h-5 z-10 pointer-events-none bg-transparent"
         />
       )}
 
-      {/* Fascia bordo inferiore in HOME: swipe verticale/orizzontale senza alcun elemento opaco */}
       {isHome && (
         <div
           id="inverted-t-band-bottom"
           data-swipe-zone="bottom-20-swipe"
-          onTouchStart={handleVerticalBandTouchStart}
-          onTouchEnd={handleVerticalBandTouchEnd}
-          onTouchCancel={handleVerticalBandTouchCancel}
-          onPointerDown={handleVerticalBandPointerDown}
-          onPointerUp={handleVerticalBandPointerUp}
-          onPointerCancel={handleVerticalBandPointerCancel}
-          className="absolute bottom-0 left-0 right-0 h-6 z-15 pointer-events-auto touch-none bg-transparent"
+          aria-hidden="true"
+          className="absolute bottom-0 left-0 right-0 h-[20%] z-10 pointer-events-none bg-transparent"
         />
       )}
-
     </>
   );
 }

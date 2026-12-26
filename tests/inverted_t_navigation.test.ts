@@ -213,7 +213,7 @@ describe('HAVE2WANT PLUS — Inverted-T (⊥) Navigation Architecture', () => {
 
     expect(pagesSrc).not.toContain('id="inverted-t-hud"');
     expect(pagesSrc).not.toContain('isClassicMode');
-    expect(pagesSrc).not.toContain('id="inverted-t-vertical-rail"');
+    expect(pagesSrc).toContain('id="inverted-t-vertical-rail"');
 
     expect(appSrc).toContain('HOME');
     expect(appSrc).not.toContain('HomeFeedView');

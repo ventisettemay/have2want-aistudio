@@ -324,3 +324,201 @@ describe('Firebase Security Blueprint & Rules Hardening (Test Positivi & Negativ
     ).toBe(true);
   });
 });
+
+const EXCLUSIVE_CATEGORIES = new Set([
+  'artigianato',
+  'ristorazione',
+  'bio_agricoltura',
+  'tecnologia',
+  'ospitalita',
+]);
+
+function canAccessExclusiveCategoryFounder(
+  op: 'get' | 'list' | 'create' | 'update' | 'delete',
+  auth: AuthContextSim | null,
+  category: string,
+  incoming?: Record<string, any>,
+  alreadyExists = false,
+  linkedShopOwnerUid?: string
+): boolean {
+  if (op === 'get' || op === 'list') return true;
+  if (op === 'update' || op === 'delete') return false;
+  if (!auth?.uid || !isValidId(category) || !EXCLUSIVE_CATEGORIES.has(category)) return false;
+  if (alreadyExists || !incoming) return false;
+
+  const allowedKeys = new Set([
+    'category',
+    'shopId',
+    'ownerUid',
+    'businessName',
+    'activityType',
+    'city',
+    'extraDiscountPercent',
+    'trialDays',
+    'trialStartedAt',
+    'trialEndsAt',
+    'createdAt',
+    'serverTimestamp',
+  ]);
+  const requiredKeys = [
+    'category',
+    'shopId',
+    'ownerUid',
+    'extraDiscountPercent',
+    'trialDays',
+    'trialStartedAt',
+    'trialEndsAt',
+  ];
+  if (!requiredKeys.every((k) => Object.prototype.hasOwnProperty.call(incoming, k))) return false;
+  if (!Object.keys(incoming).every((k) => allowedKeys.has(k))) return false;
+  if (incoming.category !== category) return false;
+  if (!isValidId(incoming.shopId) || !isValidId(incoming.ownerUid)) return false;
+  if (incoming.ownerUid !== auth.uid) return false;
+  if (incoming.extraDiscountPercent !== 50 || incoming.trialDays !== 30) return false;
+  if (typeof incoming.trialStartedAt !== 'string' || typeof incoming.trialEndsAt !== 'string') return false;
+  if (linkedShopOwnerUid !== auth.uid) return false;
+  return true;
+}
+
+describe('Exclusive Category #1 Founder Lock Security (Positive & Negative)', () => {
+  const validFounderPayload = {
+    category: 'artigianato',
+    shopId: 'biz_founder_1',
+    ownerUid: 'pi_alice',
+    businessName: 'Bottega Alice',
+    activityType: 'artigiano',
+    city: 'Roma',
+    extraDiscountPercent: 50,
+    trialDays: 30,
+    trialStartedAt: '2026-12-24T10:00:00.000Z',
+    trialEndsAt: '2027-01-23T10:00:00.000Z',
+  };
+
+  it('Verifica presenza regole immutabili e vincoli 50%/30gg in firestore.rules e firebase-blueprint.json', () => {
+    const rulesText = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf-8');
+    const blueprint = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'firebase-blueprint.json'), 'utf-8')
+    );
+
+    expect(rulesText).toContain('match /exclusive_category_founders/{category}');
+    expect(rulesText).toContain('!exists(/databases/$(database)/documents/exclusive_category_founders/$(category))');
+    expect(rulesText).toContain('data.extraDiscountPercent == 50');
+    expect(rulesText).toContain('data.trialDays == 30');
+    expect(rulesText).toContain('hasValidExclusiveFounderClaim(incoming(), shopId)');
+    expect(blueprint.firestore['/exclusive_category_founders/{category}']).toBeDefined();
+    expect(blueprint.entities.ExclusiveCategoryFounder).toBeDefined();
+  });
+
+  it('POSITIVO: consente al 1° commerciante autenticato di bloccare la categoria con -50% e 30 giorni prova', () => {
+    expect(
+      canAccessExclusiveCategoryFounder(
+        'create',
+        { uid: 'pi_alice' },
+        'artigianato',
+        validFounderPayload,
+        false,
+        'pi_alice'
+      )
+    ).toBe(true);
+  });
+
+  it('NEGATIVO (Dirty Dozen): blocca secondo utente, categorie invalide, manomissione sconto/giorni, ghost fields e update/delete', () => {
+    // 1. Anonimo
+    expect(
+      canAccessExclusiveCategoryFounder('create', null, 'artigianato', validFounderPayload, false, 'pi_alice')
+    ).toBe(false);
+
+    // 2. Categoria già rivendicata da un altro utente -> BLOCCATO
+    expect(
+      canAccessExclusiveCategoryFounder(
+        'create',
+        { uid: 'pi_bob' },
+        'artigianato',
+        { ...validFounderPayload, ownerUid: 'pi_bob', shopId: 'biz_bob' },
+        true,
+        'pi_bob'
+      )
+    ).toBe(false);
+
+    // 3. Categoria arbitraria fuori enum (bypass limit 5 categorie) -> BLOCCATO
+    expect(
+      canAccessExclusiveCategoryFounder(
+        'create',
+        { uid: 'pi_bob' },
+        'categoria_inventata',
+        { ...validFounderPayload, category: 'categoria_inventata', ownerUid: 'pi_bob' },
+        false,
+        'pi_bob'
+      )
+    ).toBe(false);
+
+    // 4. Sconto manomesso (!= 50) -> BLOCCATO
+    expect(
+      canAccessExclusiveCategoryFounder(
+        'create',
+        { uid: 'pi_alice' },
+        'artigianato',
+        { ...validFounderPayload, extraDiscountPercent: 99 },
+        false,
+        'pi_alice'
+      )
+    ).toBe(false);
+
+    // 5. Giorni prova manomessi (!= 30) -> BLOCCATO
+    expect(
+      canAccessExclusiveCategoryFounder(
+        'create',
+        { uid: 'pi_alice' },
+        'artigianato',
+        { ...validFounderPayload, trialDays: 3650 },
+        false,
+        'pi_alice'
+      )
+    ).toBe(false);
+
+    // 6. Identity spoofing (ownerUid diverso da auth.uid) -> BLOCCATO
+    expect(
+      canAccessExclusiveCategoryFounder(
+        'create',
+        { uid: 'pi_bob' },
+        'artigianato',
+        validFounderPayload,
+        false,
+        'pi_bob'
+      )
+    ).toBe(false);
+
+    // 7. Shop collegato ad altro ownerUid -> BLOCCATO
+    expect(
+      canAccessExclusiveCategoryFounder(
+        'create',
+        { uid: 'pi_alice' },
+        'artigianato',
+        validFounderPayload,
+        false,
+        'pi_bob'
+      )
+    ).toBe(false);
+
+    // 8. Ghost field (shadow update) -> BLOCCATO
+    expect(
+      canAccessExclusiveCategoryFounder(
+        'create',
+        { uid: 'pi_alice' },
+        'artigianato',
+        { ...validFounderPayload, isAdminApproved: true },
+        false,
+        'pi_alice'
+      )
+    ).toBe(false);
+
+    // 9. Update & Delete vietati (slot immutabile) -> BLOCCATO
+    expect(
+      canAccessExclusiveCategoryFounder('update', { uid: 'pi_alice' }, 'artigianato', validFounderPayload, true, 'pi_alice')
+    ).toBe(false);
+    expect(
+      canAccessExclusiveCategoryFounder('delete', { uid: 'pi_alice' }, 'artigianato', undefined, true, 'pi_alice')
+    ).toBe(false);
+  });
+});
+

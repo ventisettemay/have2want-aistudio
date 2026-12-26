@@ -23,7 +23,7 @@ function drawGeographicGraticule(ctx: CanvasRenderingContext2D, width: number, h
   if (typeof ctx.save === 'function') {
     ctx.save();
   }
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
+  ctx.strokeStyle = 'rgba(125, 211, 252, 0.22)';
   ctx.lineWidth = 1.5;
   if (typeof ctx.setLineDash === 'function') {
     ctx.setLineDash([8, 12]);
@@ -50,7 +50,7 @@ function drawGeographicGraticule(ctx: CanvasRenderingContext2D, width: number, h
   }
 
   // Linee di riferimento astronomico speciale: Tropici (23.44°) e Circoli Polari (66.56°)
-  ctx.strokeStyle = 'rgba(0, 255, 102, 0.22)';
+  ctx.strokeStyle = 'rgba(0, 255, 102, 0.28)';
   ctx.lineWidth = 2.0;
   if (typeof ctx.setLineDash === 'function') {
     ctx.setLineDash([12, 12]);
@@ -66,7 +66,7 @@ function drawGeographicGraticule(ctx: CanvasRenderingContext2D, width: number, h
   ctx.stroke();
 
   // Equatore (0°) e Meridiano Zero (Greenwich)
-  ctx.strokeStyle = 'rgba(0, 255, 102, 0.40)';
+  ctx.strokeStyle = 'rgba(0, 255, 102, 0.45)';
   ctx.lineWidth = 3.0;
   if (typeof ctx.setLineDash === 'function') {
     ctx.setLineDash([]);
@@ -78,7 +78,7 @@ function drawGeographicGraticule(ctx: CanvasRenderingContext2D, width: number, h
   ctx.stroke();
 
   const greenwichX = width / 2;
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.42)';
   ctx.beginPath();
   ctx.moveTo(greenwichX, 0);
   ctx.lineTo(greenwichX, height);
@@ -92,7 +92,7 @@ function drawGeographicGraticule(ctx: CanvasRenderingContext2D, width: number, h
 /**
  * Crea una texture geopolitica mondiale cartografica moderna e nitida (4096 x 2048):
  * - Confini vettoriali dei 177 Paesi sovrani
- * - Oceani blu notte profondo
+ * - Oceani blu zaffiro luminoso e ben leggibili
  * - Reticolo cartografico di coordinate
  */
 export function createPoliticalGlobeTexture(): THREE.Texture {
@@ -112,14 +112,14 @@ export function createPoliticalGlobeTexture(): THREE.Texture {
     if (!ctx) return;
     if (typeof ctx.createLinearGradient === 'function') {
       const grad = ctx.createLinearGradient(0, 0, 0, height);
-      grad.addColorStop(0, '#040b14');   // Polo Nord
-      grad.addColorStop(0.3, '#081728');
-      grad.addColorStop(0.5, '#0a1d33'); // Equatore
-      grad.addColorStop(0.7, '#081728');
-      grad.addColorStop(1, '#040b14');   // Polo Sud
+      grad.addColorStop(0, '#123c69');   // Polo Nord
+      grad.addColorStop(0.3, '#1b5694');
+      grad.addColorStop(0.5, '#2166ad'); // Equatore
+      grad.addColorStop(0.7, '#1b5694');
+      grad.addColorStop(1, '#123c69');   // Polo Sud
       ctx.fillStyle = grad;
     } else {
-      ctx.fillStyle = '#081728';
+      ctx.fillStyle = '#1b5694';
     }
     ctx.fillRect(0, 0, width, height);
     drawGeographicGraticule(ctx, width, height);
@@ -149,7 +149,15 @@ export function createPoliticalGlobeTexture(): THREE.Texture {
         }
         paintOceanAndGraticule();
         if (typeof ctx.drawImage === 'function') {
+          if (typeof ctx.save === 'function') ctx.save();
+          if ('filter' in ctx) {
+            ctx.filter = 'brightness(1.42) saturate(1.28) contrast(1.06)';
+          }
           ctx.drawImage(img, 0, 0, width, height);
+          if ('filter' in ctx) {
+            ctx.filter = 'none';
+          }
+          if (typeof ctx.restore === 'function') ctx.restore();
         }
         drawGeographicGraticule(ctx, width, height);
         texture.needsUpdate = true;

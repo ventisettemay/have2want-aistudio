@@ -415,11 +415,16 @@ export default function MeteoMapView({
           },
         ],
       },
-      center: hasCoords ? [activeLng, activeLat] : [12.49, 41.89],
-      zoom: 1.9,
+      center: hasCoords ? [activeLng, activeLat] : [12, 24],
+      zoom: (() => {
+        const w = mapContainerRef.current?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390);
+        const h = mapContainerRef.current?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 844);
+        const minDim = Math.max(Math.min(w, h), 180);
+        return Math.max(0.2, Math.min(1.8, Math.log2(minDim / 242) * 0.95));
+      })(),
       pitch: 0,
       bearing: 0,
-      minZoom: 1.1,
+      minZoom: 0.2,
       maxZoom: 18,
       antialias: true,
     });
@@ -491,7 +496,12 @@ export default function MeteoMapView({
   useEffect(() => {
     if (!mapRef.current) return;
     if (sheetState === 'hidden' && !hasCoords) {
-      mapRef.current.flyTo({ center: [12.49, 41.89], zoom: 1.9, duration: 800, essential: true });
+      const el = mapRef.current.getContainer?.();
+      const w = el?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390);
+      const h = el?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 844);
+      const minDim = Math.max(Math.min(w, h), 180);
+      const resetZoom = Math.max(0.2, Math.min(1.8, Math.log2(minDim / 242) * 0.95));
+      mapRef.current.flyTo({ center: [12, 24], zoom: resetZoom, duration: 800, essential: true });
       return;
     }
     if (!hasCoords) return;
@@ -780,8 +790,19 @@ export default function MeteoMapView({
 
       {/* Controlli essenziali fluttuanti senza testata duplicata */}
       <div className="absolute top-3 left-2.5 right-2.5 z-30 pointer-events-auto flex flex-col gap-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <div className="flex items-center gap-1.5 px-2 py-1 text-[11px] font-bold overflow-x-auto no-scrollbar max-w-full bg-black/55 backdrop-blur-sm">
+        <div className="flex flex-nowrap items-center justify-between gap-1.5 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1.5 px-2 py-1 text-[11px] font-bold overflow-x-auto no-scrollbar shrink-0 bg-black/55 backdrop-blur-sm">
+            {onBackToGlobe && (
+              <button
+                type="button"
+                id="btn-meteo-back-to-globe"
+                onClick={onBackToGlobe}
+                className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[10px] font-black cursor-pointer shrink-0"
+                title="Torna al Globo 3D"
+              >
+                Globo
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

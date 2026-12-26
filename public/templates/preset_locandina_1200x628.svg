@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 628" width="1200" height="628">
+  <defs>
+    <radialGradient id="goldBg" cx="30%" cy="30%" r="80%">
+      <stop offset="0%" stop-color="#291e0a"/>
+      <stop offset="60%" stop-color="#140f04"/>
+      <stop offset="100%" stop-color="#050505"/>
+    </radialGradient>
+    <linearGradient id="goldText" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="40%" stop-color="#facc15"/>
+      <stop offset="100%" stop-color="#ca8a04"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="628" fill="url(#goldBg)"/>
+  <rect x="24" y="24" width="1152" height="580" fill="none" stroke="#facc15" stroke-width="2" opacity="0.4" rx="16"/>
+
+  <!-- Left Column -->
+  <g transform="translate(80, 100)">
+    <!-- Badge -->
+    <rect width="260" height="40" rx="20" fill="#facc15" opacity="0.15"/>
+    <text x="24" y="26" fill="#facc15" font-family="system-ui, sans-serif" font-size="14" font-weight="900" letter-spacing="2">EDIZIONE ORO PIONEER</text>
+    
+    <!-- Title -->
+    <text x="0" y="110" fill="#ffffff" font-family="system-ui, sans-serif" font-size="52" font-weight="900" letter-spacing="-1">Vantaggi &amp; Scambi Esclusivi</text>
+    <text x="0" y="170" fill="url(#goldText)" font-family="system-ui, sans-serif" font-size="52" font-weight="900" letter-spacing="-1">Per la Comunità Pi Network</text>
+    
+    <!-- Subtitle -->
+    <text x="0" y="240" fill="#d4d4d8" font-family="system-ui, sans-serif" font-size="22" font-weight="500">
+      Trova botteghe, professionisti e artigiani verificati nella tua città.
+    </text>
+    <text x="0" y="274" fill="#a1a1aa" font-family="system-ui, sans-serif" font-size="19" font-weight="400">
+      Transazioni dirette peer-to-peer con ricezione e convalida su Have2Want.
+    </text>
+
+    <!-- CTA -->
+    <g transform="translate(0, 340)">
+      <rect width="320" height="64" rx="32" fill="url(#goldText)"/>
+      <text x="160" y="40" fill="#1c1917" font-family="system-ui, sans-serif" font-size="20" font-weight="900" text-anchor="middle" letter-spacing="1">PARTECIPA SUBITO</text>
+      
+      <text x="360" y="38" fill="#fef08a" font-family="system-ui, sans-serif" font-size="16" font-weight="700">100% Circuito Pi Coin</text>
+    </g>
+  </g>
+
+  <!-- Right Visual Symbol -->
+  <g transform="translate(940, 290)">
+    <circle cx="0" cy="0" r="140" fill="#1a1306" stroke="url(#goldText)" stroke-width="4" opacity="0.9"/>
+    <circle cx="0" cy="0" r="120" fill="none" stroke="#facc15" stroke-dasharray="8 8" opacity="0.4"/>
+    <text x="0" y="30" fill="url(#goldText)" font-family="system-ui, sans-serif" font-size="110" font-weight="900" text-anchor="middle">π</text>
+  </g>
+
+  <text x="1150" y="580" fill="#ca8a04" opacity="0.5" font-family="monospace" font-size="14" text-anchor="end">1200×628 PX · ORO PI</text>
+</svg>

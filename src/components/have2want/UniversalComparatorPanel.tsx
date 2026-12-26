@@ -49,12 +49,14 @@ import { MarketplaceOrderTarget } from './MarketplaceOrderModal';
 import CommercialPlansModal from './CommercialPlansModal';
 import VerifiedReviewModal from './VerifiedReviewModal';
 import DisappearingAdBanner from './DisappearingAdBanner';
-import { pickPhoto } from '@/lib/categoryPhotos';
+import extImg1 from '@/assets/images/nuovo_tech_device_1798276945895.jpg';
+import extImg2 from '@/assets/images/usato_tech_vintage_1798276945995.jpg';
+import extImg3 from '@/assets/images/card_ricariche_digital_1798276947329.jpg';
 
 const COMPARATOR_EXT_PHOTOS = [
-  'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?w=500&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1472851294608-062f824d29cc?w=500&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=500&auto=format&fit=crop&q=80',
+  extImg1,
+  extImg2,
+  extImg3,
 ];
 
 interface UniversalComparatorPanelProps {
@@ -774,7 +776,7 @@ export default function UniversalComparatorPanel({
               >
                 <div className="w-full h-24 bg-zinc-900 overflow-hidden">
                   <img
-                    src={pickPhoto(ext.id || ext.marketplaceName || 'ext', COMPARATOR_EXT_PHOTOS)}
+                    src={COMPARATOR_EXT_PHOTOS[idx % COMPARATOR_EXT_PHOTOS.length]}
                     alt={ext.marketplaceName}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"

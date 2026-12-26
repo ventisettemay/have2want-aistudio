@@ -3,7 +3,7 @@
 - **Nome Applicazione (fisso):** `HAVE2WANT PLUS`
 - **Versione Ufficiale:** `Versione 2.0 (v2.0)`
 - **Data Snapshot & Verifica:** `2026-12-16` (sincronizzato con i sorgenti live verificati)
-- **Totale File Archiviati in questa Cartella:** `250` (+ `00_INDICE...md` e `MANIFEST_v2.0_2026-12-16.sha256`)
+- **Totale File Archiviati in questa Cartella:** `271` (+ `00_INDICE...md` e `MANIFEST_v2.0_2026-12-16.sha256`)
 - **Stato Pulizia & Verifica:** Errori TypeScript (`tsc --noEmit`), UI e regressioni risolti alla causa reale senza rimozione di funzioni; suite Vitest e build verificate prima del salvataggio.
 
 ## REGOLA TASSATIVA ANTI-REGRESSIONE & INTEGRITÀ FUNZIONALE (OBBLIGATORIA)
@@ -32,27 +32,28 @@
 
 ## Riepilogo Cartelle Suddivise (Versione 2.0 · 2026-12-16)
 
-- **`01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/`** (19 file): Entry point applicazione, App principale, contesto stato, motore navigazione T rovesciata (13 pagine x 4 livelli verticali), header, UI base e tipi TypeScript.
+- **`01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/`** (20 file): Entry point applicazione, App principale, contesto stato, motore navigazione T rovesciata (13 pagine x 4 livelli verticali), header, UI base e tipi TypeScript.
 - **`02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/`** (27 file): Globo 3D interattivo (195 Paesi, zero PIN commerciali su HOME neutro), Mappa Urbana 3D MapLibre/Urbano3D, Meteo Live & Radar DWD/MET Norway (solo meteo senza PIN commerciali o dock), tracciamento reale 13 satelliti orbitali.
-- **`03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/`** (39 file): Moduli operativi e pagine verticali/orizzontali: TrackTrick AI, ActionFlow, DefiancePulse, Creative Studio, Video Creator, Chat/Video/Voce P2P, PuntoIncontro, Km0, Lavoro P2P, Carpool, Soccorso, AppTutorModal/AutoTutorPill (off di default), Shield Legale, urlSafety e Certificato Paternità.
-- **`04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/`** (45 file): Separazione netta economie: Pi Network (π) interno e Testnet, Prodotti del Mondo, PriceLockCheckout, Comparatore Universale & PriceComparator (trasparenza neutrale commercianti), Recensioni verificate/OrderReviewModal, Piani commerciali, Vetrina PIN, Market Esterni e quote pubblicitarie locali (-50% su Pi/Fiat live).
+- **`03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/`** (40 file): Moduli operativi e pagine verticali/orizzontali: TrackTrick AI, ActionFlow, DefiancePulse, Creative Studio, Video Creator, Chat/Video/Voce P2P, PuntoIncontro, Km0, Lavoro P2P, Carpool, Soccorso, AppTutorModal/AutoTutorPill (off di default), Shield Legale, urlSafety e Certificato Paternità.
+- **`04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/`** (47 file): Separazione netta economie: Pi Network (π) interno e Testnet, Prodotti del Mondo, PriceLockCheckout, Comparatore Universale & PriceComparator (trasparenza neutrale commercianti), Recensioni verificate/OrderReviewModal, Piani commerciali, Vetrina PIN, Market Esterni e quote pubblicitarie locali (-50% su Pi/Fiat live).
 - **`05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/`** (36 file): Backend Express (server.ts), moduli server (pricing live CoinGecko/Frankfurter + Price Lock D1/Node, A2U reconciliation/store, adsStore, handshakeService, mediaStore, securityHeaders, AI multi-provider gratuita, testnet Pi, DB flat), Cloudflare Worker (worker.ts), wrangler.toml e contratto OpenAPI.
 - **`06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/`** (24 file): Configurazione build/test/Firebase/Firestore, regole sicurezza firestore.rules, connettori API, variabili .env.example e script build asset.
-- **`07_TEST_SUITE_v2.0_2026-12-16/`** (39 file): Suite completa Vitest di verifica unità, integrazione API, pricing internazionale & Price Lock, sicurezza Firestore/headers, navigazione ⊥, 13 satelliti 3D, comparatore universale e completamento piattaforma.
-- **`08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/`** (21 file): Asset pubblici statici (modelli GLB 3D, texture globo, validation-key Pi Network, note legali) e documentazione architetturale, paternità e Regola Tassativa Anti-Regressione.
+- **`07_TEST_SUITE_v2.0_2026-12-16/`** (42 file): Suite completa Vitest di verifica unità, integrazione API, pricing internazionale & Price Lock, sicurezza Firestore/headers, navigazione ⊥, 13 satelliti 3D, comparatore universale e completamento piattaforma.
+- **`08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/`** (37 file): Asset pubblici statici (modelli GLB 3D, texture globo, validation-key Pi Network, note legali) e documentazione architetturale, paternità e Regola Tassativa Anti-Regressione.
 
 ## Mappa Completa File per File (Originale -> Snapshot v2.0)
 
-### 01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16 (19 file)
+### 01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16 (20 file)
 
 _Entry point applicazione, App principale, contesto stato, motore navigazione T rovesciata (13 pagine x 4 livelli verticali), header, UI base e tipi TypeScript._
 
 | # | File Originale nel Workspace | File Identificato in Versione 2.0 | Dimensione (byte) |
 |---:|---|---|---:|
-| 1 | `src/App.jsx` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/App_v2.0_2026-12-16.jsx` | 71093 |
+
+| 1 | `src/App.jsx` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/App_v2.0_2026-12-16.jsx` | 65419 |
 | 2 | `src/index.css` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/index_v2.0_2026-12-16.css` | 2368 |
 | 3 | `index.html` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/index_v2.0_2026-12-16.html` | 1406 |
-| 4 | `src/components/have2want/InvertedTPages.tsx` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/InvertedTPages_v2.0_2026-12-16.tsx` | 27151 |
+| 4 | `src/components/have2want/InvertedTPages.tsx` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/InvertedTPages_v2.0_2026-12-16.tsx` | 34163 |
 | 5 | `src/lib/AuthContext.jsx` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/lib/AuthContext_v2.0_2026-12-16.jsx` | 3712 |
 | 6 | `src/lib/clientAuthHeaders.ts` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/lib/clientAuthHeaders_v2.0_2026-12-16.ts` | 1034 |
 | 7 | `src/lib/cloudinaryUpload.ts` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/lib/cloudinaryUpload_v2.0_2026-12-16.ts` | 1797 |
@@ -60,7 +61,7 @@ _Entry point applicazione, App principale, contesto stato, motore navigazione T 
 | 9 | `src/lib/h2wContext.tsx` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/lib/h2wContext_v2.0_2026-12-16.tsx` | 10354 |
 | 10 | `src/lib/invertedTNavigation.ts` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/lib/invertedTNavigation_v2.0_2026-12-16.ts` | 10284 |
 | 11 | `src/main.tsx` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/main_v2.0_2026-12-16.tsx` | 1088 |
-| 12 | `src/components/have2want/MapView3DContainer.jsx` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/MapView3DContainer_v2.0_2026-12-16.jsx` | 74932 |
+| 12 | `src/components/have2want/MapView3DContainer.jsx` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/MapView3DContainer_v2.0_2026-12-16.jsx` | 78182 |
 | 13 | `src/components/have2want/PageHeader.tsx` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/PageHeader_v2.0_2026-12-16.tsx` | 876 |
 | 14 | `src/types.ts` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/types_v2.0_2026-12-16.ts` | 16892 |
 | 15 | `src/types/global.d.ts` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/types/global_v2.0_2026-12-16.d.ts` | 988 |
@@ -68,6 +69,7 @@ _Entry point applicazione, App principale, contesto stato, motore navigazione T 
 | 17 | `src/components/ui/button.jsx` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/ui/button_v2.0_2026-12-16.jsx` | 477 |
 | 18 | `src/components/ui/input.jsx` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/ui/input_v2.0_2026-12-16.jsx` | 469 |
 | 19 | `src/components/ui/switch.jsx` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/ui/switch_v2.0_2026-12-16.jsx` | 1009 |
+| 20 | `src/components/have2want/AutoRotatingBar.tsx` | `01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/AutoRotatingBar_v2.0_2026-12-16.tsx` | 687 |
 
 ### 02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16 (27 file)
 
@@ -75,18 +77,19 @@ _Globo 3D interattivo (195 Paesi, zero PIN commerciali su HOME neutro), Mappa Ur
 
 | # | File Originale nel Workspace | File Identificato in Versione 2.0 | Dimensione (byte) |
 |---:|---|---|---:|
-| 1 | `src/components/have2want/Globo3D.jsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/Globo3D_v2.0_2026-12-16.jsx` | 146753 |
+
+| 1 | `src/components/have2want/Globo3D.jsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/Globo3D_v2.0_2026-12-16.jsx` | 131578 |
 | 2 | `src/components/have2want/Google3DUrbanLayer.tsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/Google3DUrbanLayer_v2.0_2026-12-16.tsx` | 6281 |
-| 3 | `src/lib/confirmedSatellites.ts` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/confirmedSatellites_v2.0_2026-12-16.ts` | 6985 |
+| 3 | `src/lib/confirmedSatellites.ts` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/confirmedSatellites_v2.0_2026-12-16.ts` | 6965 |
 | 4 | `src/lib/geoPrivacy.js` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/geoPrivacy_v2.0_2026-12-16.js` | 14224 |
 | 5 | `src/lib/globalMapServices.ts` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/globalMapServices_v2.0_2026-12-16.ts` | 7390 |
 | 6 | `src/lib/ipGeoService.ts` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/ipGeoService_v2.0_2026-12-16.ts` | 2469 |
 | 7 | `src/lib/modelAssetService.ts` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/modelAssetService_v2.0_2026-12-16.ts` | 8924 |
 | 8 | `src/lib/osmBuildingEnhancer.ts` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/osmBuildingEnhancer_v2.0_2026-12-16.ts` | 6572 |
-| 9 | `src/lib/politicalGlobeTexture.ts` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/politicalGlobeTexture_v2.0_2026-12-16.ts` | 5389 |
-| 10 | `src/lib/rainViewerGlobeLayer.ts` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/rainViewerGlobeLayer_v2.0_2026-12-16.ts` | 11613 |
+| 9 | `src/lib/politicalGlobeTexture.ts` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/politicalGlobeTexture_v2.0_2026-12-16.ts` | 5445 |
+| 10 | `src/lib/rainViewerGlobeLayer.ts` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/rainViewerGlobeLayer_v2.0_2026-12-16.ts` | 13096 |
 | 11 | `src/lib/routingService.ts` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/routingService_v2.0_2026-12-16.ts` | 11332 |
-| 12 | `src/lib/satelliteModularEngine.ts` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/satelliteModularEngine_v2.0_2026-12-16.ts` | 15207 |
+| 12 | `src/lib/satelliteModularEngine.ts` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/satelliteModularEngine_v2.0_2026-12-16.ts` | 15429 |
 | 13 | `src/lib/territoryHierarchy.ts` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/territoryHierarchy_v2.0_2026-12-16.ts` | 45823 |
 | 14 | `src/lib/urbanoThreeLayer.ts` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/urbanoThreeLayer_v2.0_2026-12-16.ts` | 9330 |
 | 15 | `src/lib/weatherService.js` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/weatherService_v2.0_2026-12-16.js` | 29641 |
@@ -94,33 +97,34 @@ _Globo 3D interattivo (195 Paesi, zero PIN commerciali su HOME neutro), Mappa Ur
 | 17 | `src/lib/worldAtlas.ts` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/lib/worldAtlas_v2.0_2026-12-16.ts` | 163479 |
 | 18 | `src/components/have2want/LiveWeatherModal.jsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/LiveWeatherModal_v2.0_2026-12-16.jsx` | 24094 |
 | 19 | `src/components/have2want/LiveWebcamsModal.tsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/LiveWebcamsModal_v2.0_2026-12-16.tsx` | 7060 |
-| 20 | `src/components/have2want/MeteoMapView.jsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/MeteoMapView_v2.0_2026-12-16.jsx` | 47082 |
-| 21 | `src/components/have2want/OrbitalSatellitesHub.tsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/OrbitalSatellitesHub_v2.0_2026-12-16.tsx` | 2645 |
+| 20 | `src/components/have2want/MeteoMapView.jsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/MeteoMapView_v2.0_2026-12-16.jsx` | 48714 |
+| 21 | `src/components/have2want/OrbitalSatellitesHub.tsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/OrbitalSatellitesHub_v2.0_2026-12-16.tsx` | 3775 |
 | 22 | `src/components/have2want/spacecraft3D/SpacecraftModelsBuilder.ts` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/spacecraft3D/SpacecraftModelsBuilder_v2.0_2026-12-16.ts` | 37856 |
-| 23 | `src/components/have2want/SpacecraftInspectorModal.tsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/SpacecraftInspectorModal_v2.0_2026-12-16.tsx` | 19869 |
+| 23 | `src/components/have2want/SpacecraftInspectorModal.tsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/SpacecraftInspectorModal_v2.0_2026-12-16.tsx` | 20218 |
 | 24 | `src/components/have2want/StreetView360Modal.tsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/StreetView360Modal_v2.0_2026-12-16.tsx` | 21482 |
-| 25 | `src/components/have2want/Urbano3D.jsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/Urbano3D_v2.0_2026-12-16.jsx` | 104519 |
+| 25 | `src/components/have2want/Urbano3D.jsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/Urbano3D_v2.0_2026-12-16.jsx` | 104499 |
 | 26 | `src/components/have2want/WeatherAtmosphereOverlay.jsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/WeatherAtmosphereOverlay_v2.0_2026-12-16.jsx` | 5053 |
 | 27 | `src/components/have2want/WorldNavigatorModal.jsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/WorldNavigatorModal_v2.0_2026-12-16.jsx` | 45194 |
 
-### 03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16 (39 file)
+### 03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16 (40 file)
 
 _Moduli operativi e pagine verticali/orizzontali: TrackTrick AI, ActionFlow, DefiancePulse, Creative Studio, Video Creator, Chat/Video/Voce P2P, PuntoIncontro, Km0, Lavoro P2P, Carpool, Soccorso, AppTutorModal/AutoTutorPill (off di default), Shield Legale, urlSafety e Certificato Paternità._
 
 | # | File Originale nel Workspace | File Identificato in Versione 2.0 | Dimensione (byte) |
 |---:|---|---|---:|
+
 | 1 | `.runtime-audit.json` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/.runtime-audit_v2.0_2026-12-16.json` | 620 |
-| 2 | `src/components/have2want/ActionFlowHubModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/ActionFlowHubModal_v2.0_2026-12-16.tsx` | 11281 |
+| 2 | `src/components/have2want/ActionFlowHubModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/ActionFlowHubModal_v2.0_2026-12-16.tsx` | 11357 |
 | 3 | `src/components/have2want/AppTutorModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/AppTutorModal_v2.0_2026-12-16.tsx` | 22455 |
 | 4 | `src/components/AuthorshipCertificateModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/AuthorshipCertificateModal_v2.0_2026-12-16.tsx` | 39256 |
 | 5 | `src/components/have2want/AutoTutorPill.jsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/AutoTutorPill_v2.0_2026-12-16.jsx` | 9238 |
-| 6 | `src/components/have2want/BachecaLavoroP2P.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/BachecaLavoroP2P_v2.0_2026-12-16.tsx` | 14446 |
+| 6 | `src/components/have2want/BachecaLavoroP2P.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/BachecaLavoroP2P_v2.0_2026-12-16.tsx` | 14672 |
 | 7 | `src/categories.ts` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/categories_v2.0_2026-12-16.ts` | 16696 |
 | 8 | `src/components/CertifiedMeetingPointsModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/CertifiedMeetingPointsModal_v2.0_2026-12-16.tsx` | 20177 |
 | 9 | `src/components/CountrySelectorModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/CountrySelectorModal_v2.0_2026-12-16.tsx` | 15751 |
 | 10 | `src/components/CreateListingModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/CreateListingModal_v2.0_2026-12-16.tsx` | 29084 |
-| 11 | `src/components/have2want/CreativeStudio.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/CreativeStudio_v2.0_2026-12-16.tsx` | 36823 |
-| 12 | `src/components/have2want/DefiancePulseHub.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/DefiancePulseHub_v2.0_2026-12-16.tsx` | 57000 |
+| 11 | `src/components/have2want/CreativeStudio.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/CreativeStudio_v2.0_2026-12-16.tsx` | 45127 |
+| 12 | `src/components/have2want/DefiancePulseHub.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/DefiancePulseHub_v2.0_2026-12-16.tsx` | 56015 |
 | 13 | `src/components/have2want/DisappearingAdBanner.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/DisappearingAdBanner_v2.0_2026-12-16.tsx` | 18702 |
 | 14 | `src/components/DiscreetAIAssistant.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/DiscreetAIAssistant_v2.0_2026-12-16.tsx` | 22823 |
 | 15 | `src/components/DriveExporter.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/DriveExporter_v2.0_2026-12-16.tsx` | 17797 |
@@ -129,34 +133,36 @@ _Moduli operativi e pagine verticali/orizzontali: TrackTrick AI, ActionFlow, Def
 | 18 | `src/components/have2want/InterruttoriRapidiModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/InterruttoriRapidiModal_v2.0_2026-12-16.tsx` | 14793 |
 | 19 | `src/components/LegalWelcomeShield.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/LegalWelcomeShield_v2.0_2026-12-16.tsx` | 64677 |
 | 20 | `src/lib/dataOrigin.ts` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/lib/dataOrigin_v2.0_2026-12-16.ts` | 2309 |
-| 21 | `src/lib/satelliteTrackingService.ts` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/lib/satelliteTrackingService_v2.0_2026-12-16.ts` | 21044 |
+| 21 | `src/lib/satelliteTrackingService.ts` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/lib/satelliteTrackingService_v2.0_2026-12-16.ts` | 21234 |
 | 22 | `src/lib/urlSafety.ts` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/lib/urlSafety_v2.0_2026-12-16.ts` | 1374 |
 | 23 | `src/components/have2want/ListingDetailModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/ListingDetailModal_v2.0_2026-12-16.tsx` | 18354 |
 | 24 | `src/components/have2want/LocalCurrencyModal.jsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/LocalCurrencyModal_v2.0_2026-12-16.jsx` | 10369 |
-| 25 | `src/components/have2want/PiChatUnifiedHub.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/PiChatUnifiedHub_v2.0_2026-12-16.tsx` | 4858 |
+| 25 | `src/components/have2want/PiChatUnifiedHub.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/PiChatUnifiedHub_v2.0_2026-12-16.tsx` | 4883 |
 | 26 | `src/components/PiVerificationModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/PiVerificationModal_v2.0_2026-12-16.tsx` | 16364 |
 | 27 | `src/components/have2want/PuntoIncontro.jsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/PuntoIncontro_v2.0_2026-12-16.jsx` | 15372 |
 | 28 | `src/components/have2want/RadarProximityModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/RadarProximityModal_v2.0_2026-12-16.tsx` | 6982 |
 | 29 | `src/components/SalvavatuttoArchive.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/SalvavatuttoArchive_v2.0_2026-12-16.tsx` | 21740 |
 | 30 | `src/components/have2want/TerritorialAdBanner.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/TerritorialAdBanner_v2.0_2026-12-16.tsx` | 2744 |
 | 31 | `src/components/have2want/TextTailsBackdrop.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/TextTailsBackdrop_v2.0_2026-12-16.tsx` | 1969 |
-| 32 | `src/components/have2want/TrackTrickPage.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/TrackTrickPage_v2.0_2026-12-16.tsx` | 26000 |
-| 33 | `src/components/have2want/VetrinaKmZero.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/VetrinaKmZero_v2.0_2026-12-16.tsx` | 26367 |
+| 32 | `src/components/have2want/TrackTrickPage.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/TrackTrickPage_v2.0_2026-12-16.tsx` | 69668 |
+| 33 | `src/components/have2want/VetrinaKmZero.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/VetrinaKmZero_v2.0_2026-12-16.tsx` | 74168 |
 | 34 | `src/components/have2want/VideoBannerAndPin.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/VideoBannerAndPin_v2.0_2026-12-16.tsx` | 8581 |
-| 35 | `src/components/have2want/VideoChatModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/VideoChatModal_v2.0_2026-12-16.tsx` | 17879 |
-| 36 | `src/components/have2want/VideoCreator.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/VideoCreator_v2.0_2026-12-16.tsx` | 37687 |
+| 35 | `src/components/have2want/VideoChatModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/VideoChatModal_v2.0_2026-12-16.tsx` | 17944 |
+| 36 | `src/components/have2want/VideoCreator.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/VideoCreator_v2.0_2026-12-16.tsx` | 41982 |
 | 37 | `src/vite-env.d.ts` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/vite-env_v2.0_2026-12-16.d.ts` | 355 |
-| 38 | `src/components/have2want/VoiceNoteChat.jsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/VoiceNoteChat_v2.0_2026-12-16.jsx` | 24541 |
-| 39 | `src/components/have2want/WorldEmergencyModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/WorldEmergencyModal_v2.0_2026-12-16.tsx` | 10455 |
+| 38 | `src/components/have2want/VoiceNoteChat.jsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/VoiceNoteChat_v2.0_2026-12-16.jsx` | 24607 |
+| 39 | `src/components/have2want/WorldEmergencyModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/WorldEmergencyModal_v2.0_2026-12-16.tsx` | 10499 |
+| 40 | `src/components/have2want/TrackTrickCollageBackdrop.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/TrackTrickCollageBackdrop_v2.0_2026-12-16.tsx` | 11450 |
 
-### 04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16 (45 file)
+### 04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16 (47 file)
 
 _Separazione netta economie: Pi Network (π) interno e Testnet, Prodotti del Mondo, PriceLockCheckout, Comparatore Universale & PriceComparator (trasparenza neutrale commercianti), Recensioni verificate/OrderReviewModal, Piani commerciali, Vetrina PIN, Market Esterni e quote pubblicitarie locali (-50% su Pi/Fiat live)._
 
 | # | File Originale nel Workspace | File Identificato in Versione 2.0 | Dimensione (byte) |
 |---:|---|---|---:|
+
 | 1 | `src/components/have2want/AdRewardHub.jsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/AdRewardHub_v2.0_2026-12-16.jsx` | 5331 |
-| 2 | `src/components/have2want/BusinessSponsorModal.jsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/BusinessSponsorModal_v2.0_2026-12-16.jsx` | 27916 |
+| 2 | `src/components/have2want/BusinessSponsorModal.jsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/BusinessSponsorModal_v2.0_2026-12-16.jsx` | 39705 |
 | 3 | `src/components/have2want/CommercialPlansModal.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/CommercialPlansModal_v2.0_2026-12-16.tsx` | 12337 |
 | 4 | `src/data.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/data_v2.0_2026-12-16.ts` | 66083 |
 | 5 | `src/data/carpoolTrips.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/data/carpoolTrips_v2.0_2026-12-16.ts` | 2239 |
@@ -165,41 +171,43 @@ _Separazione netta economie: Pi Network (π) interno e Testnet, Prodotti del Mon
 | 8 | `src/data/countries.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/data/countries_v2.0_2026-12-16.ts` | 5774 |
 | 9 | `src/data/internationalCompliance.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/data/internationalCompliance_v2.0_2026-12-16.ts` | 19678 |
 | 10 | `src/data/regions.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/data/regions_v2.0_2026-12-16.ts` | 14539 |
-| 11 | `src/components/have2want/ExternalListings.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/ExternalListings_v2.0_2026-12-16.tsx` | 7580 |
+| 11 | `src/components/have2want/ExternalListings.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/ExternalListings_v2.0_2026-12-16.tsx` | 14500 |
 | 12 | `src/components/have2want/ExternalPlaceDetailModal.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/ExternalPlaceDetailModal_v2.0_2026-12-16.tsx` | 12249 |
-| 13 | `src/components/have2want/GlobalMarketplaceView.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/GlobalMarketplaceView_v2.0_2026-12-16.tsx` | 41837 |
+| 13 | `src/components/have2want/GlobalMarketplaceView.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/GlobalMarketplaceView_v2.0_2026-12-16.tsx` | 50347 |
 | 14 | `src/lib/commercialPlansService.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/commercialPlansService_v2.0_2026-12-16.ts` | 15423 |
 | 15 | `src/lib/communityRewardsService.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/communityRewardsService_v2.0_2026-12-16.ts` | 9607 |
-| 16 | `src/lib/countryAdvertisingPricing.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/countryAdvertisingPricing_v2.0_2026-12-16.ts` | 9197 |
+| 16 | `src/lib/countryAdvertisingPricing.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/countryAdvertisingPricing_v2.0_2026-12-16.ts` | 9498 |
 | 17 | `src/lib/externalGatewayServices.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/externalGatewayServices_v2.0_2026-12-16.ts` | 28022 |
 | 18 | `src/lib/externalMarketplaces.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/externalMarketplaces_v2.0_2026-12-16.ts` | 16329 |
 | 19 | `src/lib/forexService.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/forexService_v2.0_2026-12-16.ts` | 4050 |
-| 20 | `src/lib/globalProductsCatalog.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/globalProductsCatalog_v2.0_2026-12-16.ts` | 15237 |
+| 20 | `src/lib/globalProductsCatalog.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/globalProductsCatalog_v2.0_2026-12-16.ts` | 15250 |
 | 21 | `src/lib/marketplaceOrdersService.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/marketplaceOrdersService_v2.0_2026-12-16.ts` | 11462 |
 | 22 | `src/lib/merchantPinClassifier.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/merchantPinClassifier_v2.0_2026-12-16.ts` | 6235 |
 | 23 | `src/lib/piIdentityService.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/piIdentityService_v2.0_2026-12-16.ts` | 8540 |
 | 24 | `src/lib/piRealPriceService.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/piRealPriceService_v2.0_2026-12-16.ts` | 6554 |
 | 25 | `src/lib/piSdkService.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/piSdkService_v2.0_2026-12-16.ts` | 13839 |
 | 26 | `src/lib/priceComparator.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/priceComparator_v2.0_2026-12-16.ts` | 9101 |
-| 27 | `src/lib/priceLockClient.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/priceLockClient_v2.0_2026-12-16.ts` | 5136 |
+| 27 | `src/lib/priceLockClient.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/priceLockClient_v2.0_2026-12-16.ts` | 10117 |
 | 28 | `src/lib/reviewsService.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/reviewsService_v2.0_2026-12-16.ts` | 12164 |
 | 29 | `src/lib/solidarityEconomy.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/solidarityEconomy_v2.0_2026-12-16.ts` | 7087 |
 | 30 | `src/lib/universalComparator.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/universalComparator_v2.0_2026-12-16.ts` | 52206 |
-| 31 | `src/lib/universalComparatorLegacy.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/universalComparatorLegacy_v2.0_2026-12-16.ts` | 12123 |
-| 32 | `src/lib/useRewardedAd.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/useRewardedAd_v2.0_2026-12-16.ts` | 2997 |
-| 33 | `src/lib/verifiedReviewsService.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/verifiedReviewsService_v2.0_2026-12-16.ts` | 25831 |
-| 34 | `src/components/have2want/MarketplaceOrderModal.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/MarketplaceOrderModal_v2.0_2026-12-16.tsx` | 27511 |
-| 35 | `src/components/have2want/MerchantDetailModal.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/MerchantDetailModal_v2.0_2026-12-16.tsx` | 23334 |
-| 36 | `src/components/have2want/OrderReviewModal.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/OrderReviewModal_v2.0_2026-12-16.tsx` | 9547 |
-| 37 | `src/components/have2want/PiNetworkHub.jsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/PiNetworkHub_v2.0_2026-12-16.jsx` | 6986 |
-| 38 | `src/components/have2want/PioneerRewardsHubModal.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/PioneerRewardsHubModal_v2.0_2026-12-16.tsx` | 23826 |
-| 39 | `src/components/have2want/PiWalletPanel.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/PiWalletPanel_v2.0_2026-12-16.tsx` | 2814 |
-| 40 | `src/components/have2want/PriceComparator.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/PriceComparator_v2.0_2026-12-16.tsx` | 10876 |
-| 41 | `src/components/have2want/PriceLockCheckout.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/PriceLockCheckout_v2.0_2026-12-16.tsx` | 10859 |
-| 42 | `src/components/have2want/ProdottiMondoPage.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/ProdottiMondoPage_v2.0_2026-12-16.tsx` | 17489 |
-| 43 | `src/components/have2want/ProfileWalletModal.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/ProfileWalletModal_v2.0_2026-12-16.tsx` | 27125 |
-| 44 | `src/components/have2want/UniversalComparatorPanel.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/UniversalComparatorPanel_v2.0_2026-12-16.tsx` | 39332 |
-| 45 | `src/components/have2want/VerifiedReviewModal.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/VerifiedReviewModal_v2.0_2026-12-16.tsx` | 22268 |
+| 31 | `src/lib/useRewardedAd.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/useRewardedAd_v2.0_2026-12-16.ts` | 2997 |
+| 32 | `src/lib/verifiedReviewsService.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/verifiedReviewsService_v2.0_2026-12-16.ts` | 25831 |
+| 33 | `src/components/have2want/MarketplaceOrderModal.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/MarketplaceOrderModal_v2.0_2026-12-16.tsx` | 27511 |
+| 34 | `src/components/have2want/MerchantDetailModal.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/MerchantDetailModal_v2.0_2026-12-16.tsx` | 33429 |
+| 35 | `src/components/have2want/OrderReviewModal.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/OrderReviewModal_v2.0_2026-12-16.tsx` | 9547 |
+| 36 | `src/components/have2want/PiNetworkHub.jsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/PiNetworkHub_v2.0_2026-12-16.jsx` | 6986 |
+| 37 | `src/components/have2want/PioneerRewardsHubModal.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/PioneerRewardsHubModal_v2.0_2026-12-16.tsx` | 23826 |
+| 38 | `src/components/have2want/PiWalletPanel.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/PiWalletPanel_v2.0_2026-12-16.tsx` | 2814 |
+| 39 | `src/components/have2want/PriceComparator.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/PriceComparator_v2.0_2026-12-16.tsx` | 13473 |
+| 40 | `src/components/have2want/PriceLockCheckout.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/PriceLockCheckout_v2.0_2026-12-16.tsx` | 10984 |
+| 41 | `src/components/have2want/ProdottiMondoPage.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/ProdottiMondoPage_v2.0_2026-12-16.tsx` | 38336 |
+| 42 | `src/components/have2want/ProfileWalletModal.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/ProfileWalletModal_v2.0_2026-12-16.tsx` | 27370 |
+| 43 | `src/components/have2want/UniversalComparatorPanel.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/UniversalComparatorPanel_v2.0_2026-12-16.tsx` | 39340 |
+| 44 | `src/components/have2want/VerifiedReviewModal.tsx` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/VerifiedReviewModal_v2.0_2026-12-16.tsx` | 22268 |
+| 45 | `src/lib/barcodeProductService.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/barcodeProductService_v2.0_2026-12-16.ts` | 3964 |
+| 46 | `src/lib/creativeImageGenerator.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/creativeImageGenerator_v2.0_2026-12-16.ts` | 8086 |
+| 47 | `src/lib/globalIntelligenceNetwork.ts` | `04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/lib/globalIntelligenceNetwork_v2.0_2026-12-16.ts` | 104737 |
 
 ### 05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16 (36 file)
 
@@ -207,8 +215,9 @@ _Backend Express (server.ts), moduli server (pricing live CoinGecko/Frankfurter 
 
 | # | File Originale nel Workspace | File Identificato in Versione 2.0 | Dimensione (byte) |
 |---:|---|---|---:|
+
 | 1 | `openapi.yaml` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/openapi_v2.0_2026-12-16.yaml` | 28603 |
-| 2 | `server.ts` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/server_v2.0_2026-12-16.ts` | 205033 |
+| 2 | `server.ts` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/server_v2.0_2026-12-16.ts` | 213749 |
 | 3 | `server/a2uReconciliation.ts` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/server/a2uReconciliation_v2.0_2026-12-16.ts` | 6213 |
 | 4 | `server/a2uStore.ts` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/server/a2uStore_v2.0_2026-12-16.ts` | 5665 |
 | 5 | `server/adCreativeStore.ts` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/server/adCreativeStore_v2.0_2026-12-16.ts` | 13710 |
@@ -220,7 +229,7 @@ _Backend Express (server.ts), moduli server (pricing live CoinGecko/Frankfurter 
 | 11 | `server/adsStore.ts` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/server/adsStore_v2.0_2026-12-16.ts` | 3805 |
 | 12 | `server/adStore.ts` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/server/adStore_v2.0_2026-12-16.ts` | 13271 |
 | 13 | `server/adTypes.ts` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/server/adTypes_v2.0_2026-12-16.ts` | 5256 |
-| 14 | `server/aiAssist.ts` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/server/aiAssist_v2.0_2026-12-16.ts` | 20907 |
+| 14 | `server/aiAssist.ts` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/server/aiAssist_v2.0_2026-12-16.ts` | 24984 |
 | 15 | `server/data/iso3166-countries.json` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/server/data/iso3166-countries_v2.0_2026-12-16.json` | 73655 |
 | 16 | `server/firebaseAuthToken.ts` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/server/firebaseAuthToken_v2.0_2026-12-16.ts` | 7227 |
 | 17 | `server/firestoreWalletSync.ts` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/server/firestoreWalletSync_v2.0_2026-12-16.ts` | 38875 |
@@ -241,7 +250,7 @@ _Backend Express (server.ts), moduli server (pricing live CoinGecko/Frankfurter 
 | 32 | `server/pricing/priceLockNode.ts` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/server/pricing/priceLockNode_v2.0_2026-12-16.ts` | 2854 |
 | 33 | `server/securityHeaders.ts` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/server/securityHeaders_v2.0_2026-12-16.ts` | 1424 |
 | 34 | `server/testnetFlatDb.ts` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/server/testnetFlatDb_v2.0_2026-12-16.ts` | 10195 |
-| 35 | `worker.ts` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/worker_v2.0_2026-12-16.ts` | 137191 |
+| 35 | `worker.ts` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/worker_v2.0_2026-12-16.ts` | 141624 |
 | 36 | `wrangler.toml` | `05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/wrangler_v2.0_2026-12-16.toml` | 1252 |
 
 ### 06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16 (24 file)
@@ -250,12 +259,13 @@ _Configurazione build/test/Firebase/Firestore, regole sicurezza firestore.rules,
 
 | # | File Originale nel Workspace | File Identificato in Versione 2.0 | Dimensione (byte) |
 |---:|---|---|---:|
+
 | 1 | `.env.example` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/.env_v2.0_2026-12-16.example` | 2943 |
 | 2 | `.gitignore` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/.gitignore_v2.0_2026-12-16` | 142 |
-| 3 | `bun.lock` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/bun_v2.0_2026-12-16.lock` | 167887 |
+| 3 | `bun.lock` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/bun_v2.0_2026-12-16.lock` | 168085 |
 | 4 | `firebase-applet-config.json` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/firebase-applet-config_v2.0_2026-12-16.json` | 557 |
-| 5 | `firebase-blueprint.json` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/firebase-blueprint_v2.0_2026-12-16.json` | 30264 |
-| 6 | `firestore.rules` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/firestore_v2.0_2026-12-16.rules` | 43880 |
+| 5 | `firebase-blueprint.json` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/firebase-blueprint_v2.0_2026-12-16.json` | 32489 |
+| 6 | `firestore.rules` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/firestore_v2.0_2026-12-16.rules` | 49698 |
 | 7 | `flat_database.json` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/flat_database_v2.0_2026-12-16.json` | 810 |
 | 8 | `src/lib/actionFlowAppsConfig.ts` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/lib/actionFlowAppsConfig_v2.0_2026-12-16.ts` | 3007 |
 | 9 | `src/lib/apiConfig.ts` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/lib/apiConfig_v2.0_2026-12-16.ts` | 7416 |
@@ -268,19 +278,20 @@ _Configurazione build/test/Firebase/Firestore, regole sicurezza firestore.rules,
 | 16 | `src/lib/testnetEngine.ts` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/lib/testnetEngine_v2.0_2026-12-16.ts` | 11111 |
 | 17 | `src/lib/turnService.ts` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/lib/turnService_v2.0_2026-12-16.ts` | 2063 |
 | 18 | `metadata.json` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/metadata_v2.0_2026-12-16.json` | 355 |
-| 19 | `package.json` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/package_v2.0_2026-12-16.json` | 1566 |
+| 19 | `package.json` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/package_v2.0_2026-12-16.json` | 1600 |
 | 20 | `scripts/buildArchitecturalGlbs.mjs` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/scripts/buildArchitecturalGlbs_v2.0_2026-12-16.mjs` | 14582 |
 | 21 | `scripts/generate_political_svg.cjs` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/scripts/generate_political_svg_v2.0_2026-12-16.cjs` | 6869 |
 | 22 | `tsconfig.json` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/tsconfig_v2.0_2026-12-16.json` | 684 |
 | 23 | `vite.config.ts` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/vite.config_v2.0_2026-12-16.ts` | 9926 |
-| 24 | `vitest.config.ts` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/vitest.config_v2.0_2026-12-16.ts` | 773 |
+| 24 | `vitest.config.ts` | `06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/vitest.config_v2.0_2026-12-16.ts` | 842 |
 
-### 07_TEST_SUITE_v2.0_2026-12-16 (39 file)
+### 07_TEST_SUITE_v2.0_2026-12-16 (42 file)
 
 _Suite completa Vitest di verifica unità, integrazione API, pricing internazionale & Price Lock, sicurezza Firestore/headers, navigazione ⊥, 13 satelliti 3D, comparatore universale e completamento piattaforma._
 
 | # | File Originale nel Workspace | File Identificato in Versione 2.0 | Dimensione (byte) |
 |---:|---|---|---:|
+
 | 1 | `tests/a2u_xdr_and_wallet_sync.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/a2u_xdr_and_wallet_sync.test_v2.0_2026-12-16.ts` | 10295 |
 | 2 | `tests/advertising_engine.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/advertising_engine.test_v2.0_2026-12-16.ts` | 27266 |
 | 3 | `tests/advertising_orders_security.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/advertising_orders_security.test_v2.0_2026-12-16.ts` | 22028 |
@@ -293,7 +304,7 @@ _Suite completa Vitest di verifica unità, integrazione API, pricing internazion
 | 10 | `tests/commercial_charter.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/commercial_charter.test_v2.0_2026-12-16.ts` | 3142 |
 | 11 | `tests/data_origin_and_reviews.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/data_origin_and_reviews.test_v2.0_2026-12-16.ts` | 4287 |
 | 12 | `tests/expiry_and_multinode.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/expiry_and_multinode.test_v2.0_2026-12-16.ts` | 3539 |
-| 13 | `tests/firestore_security.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/firestore_security.test_v2.0_2026-12-16.ts` | 10935 |
+| 13 | `tests/firestore_security.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/firestore_security.test_v2.0_2026-12-16.ts` | 17102 |
 | 14 | `tests/forex_and_pi_pricing.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/forex_and_pi_pricing.test_v2.0_2026-12-16.ts` | 3383 |
 | 15 | `tests/globo3d_political.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/globo3d_political.test_v2.0_2026-12-16.ts` | 13990 |
 | 16 | `tests/inverted_t_navigation.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/inverted_t_navigation.test_v2.0_2026-12-16.ts` | 8894 |
@@ -302,7 +313,7 @@ _Suite completa Vitest di verifica unità, integrazione API, pricing internazion
 | 19 | `tests/marketplace_orders.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/marketplace_orders.test_v2.0_2026-12-16.ts` | 3575 |
 | 20 | `tests/merchant_pins_and_channels.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/merchant_pins_and_channels.test_v2.0_2026-12-16.ts` | 5286 |
 | 21 | `tests/meteo_navigazione.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/meteo_navigazione.test_v2.0_2026-12-16.ts` | 3962 |
-| 22 | `src/components/have2want/__tests__/newModules.test.tsx` | `07_TEST_SUITE_v2.0_2026-12-16/newModules.test_v2.0_2026-12-16.tsx` | 11397 |
+| 22 | `src/components/have2want/__tests__/newModules.test.tsx` | `07_TEST_SUITE_v2.0_2026-12-16/newModules.test_v2.0_2026-12-16.tsx` | 11814 |
 | 23 | `tests/pi_sdk_auth_payments.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/pi_sdk_auth_payments.test_v2.0_2026-12-16.ts` | 6094 |
 | 24 | `tests/platform_completion.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/platform_completion.test_v2.0_2026-12-16.ts` | 15270 |
 | 25 | `tests/price_lock.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/price_lock.test_v2.0_2026-12-16.ts` | 9487 |
@@ -312,7 +323,7 @@ _Suite completa Vitest di verifica unità, integrazione API, pricing internazion
 | 29 | `tests/routing_and_weather.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/routing_and_weather.test_v2.0_2026-12-16.ts` | 8931 |
 | 30 | `tests/satellite_and_marine_updates.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/satellite_and_marine_updates.test_v2.0_2026-12-16.ts` | 8061 |
 | 31 | `tests/satellite_modular_fleet.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/satellite_modular_fleet.test_v2.0_2026-12-16.ts` | 7436 |
-| 32 | `tests/satellite_real_tracking.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/satellite_real_tracking.test_v2.0_2026-12-16.ts` | 9118 |
+| 32 | `tests/satellite_real_tracking.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/satellite_real_tracking.test_v2.0_2026-12-16.ts` | 9981 |
 | 33 | `tests/security_alignment.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/security_alignment.test_v2.0_2026-12-16.ts` | 9448 |
 | 34 | `tests/setup.ts` | `07_TEST_SUITE_v2.0_2026-12-16/setup_v2.0_2026-12-16.ts` | 3358 |
 | 35 | `tests/unified_phase_refinements.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/unified_phase_refinements.test_v2.0_2026-12-16.ts` | 7028 |
@@ -320,8 +331,11 @@ _Suite completa Vitest di verifica unità, integrazione API, pricing internazion
 | 37 | `tests/universal_comparator.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/universal_comparator.test_v2.0_2026-12-16.ts` | 11888 |
 | 38 | `tests/urbano3d_architecture_assets.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/urbano3d_architecture_assets.test_v2.0_2026-12-16.ts` | 5109 |
 | 39 | `tests/urbano3d_merchants_nav.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/urbano3d_merchants_nav.test_v2.0_2026-12-16.ts` | 3157 |
+| 40 | `tests/global_intelligence_network.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/global_intelligence_network.test_v2.0_2026-12-16.ts` | 10859 |
+| 41 | `src/__tests__/guardiaNonRompere.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/guardiaNonRompere.test_v2.0_2026-12-16.ts` | 2862 |
+| 42 | `tests/tracktrick_comparator_ui.test.ts` | `07_TEST_SUITE_v2.0_2026-12-16/tracktrick_comparator_ui.test_v2.0_2026-12-16.ts` | 3001 |
 
-### 08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16 (21 file)
+### 08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16 (37 file)
 
 _Asset pubblici statici (modelli GLB 3D, texture globo, validation-key Pi Network, note legali) e documentazione architetturale, paternità e Regola Tassativa Anti-Regressione._
 
@@ -345,6 +359,22 @@ _Asset pubblici statici (modelli GLB 3D, texture globo, validation-key Pi Networ
 | 16 | `public/textures/earth_normal_2048.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/textures/earth_normal_2048_v2.0_2026-12-16.jpg` | 336774 |
 | 17 | `public/textures/earth_political.svg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/textures/earth_political_v2.0_2026-12-16.svg` | 203849 |
 | 18 | `public/textures/earth_specular_2048.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/textures/earth_specular_2048_v2.0_2026-12-16.jpg` | 223421 |
-| 19 | `public/.well-known/validation-key.txt` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/validation-key_v2.0_2026-12-16.txt` | 128 |
+| 19 | `public/.well-known/validation-key.txt` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/.well-known/validation-key_v2.0_2026-12-16.txt` | 128 |
 | 20 | `public/validation-key.txt` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/validation-key_v2.0_2026-12-16.txt` | 128 |
 | 21 | `HAVE2WANT-PLUS_v2.0_2026-12-16/08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/REGOLA_TASSATIVA_ANTI_REGRESSIONE_v2.0_2026-12-16.md` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/REGOLA_TASSATIVA_ANTI_REGRESSIONE_v2.0_2026-12-16.md` | 5375 |
+| 22 | `public/track-trick/alimentari.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/track-trick/alimentari.jpg` | 79159 |
+| 23 | `public/track-trick/animali.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/track-trick/animali.jpg` | 182814 |
+| 24 | `public/track-trick/arredo.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/track-trick/arredo.jpg` | 27318 |
+| 25 | `public/track-trick/assicurazioni.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/track-trick/assicurazioni.jpg` | 29480 |
+| 26 | `public/track-trick/attrezzi.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/track-trick/attrezzi.jpg` | 60634 |
+| 27 | `public/track-trick/auto.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/track-trick/auto.jpg` | 48355 |
+| 28 | `public/track-trick/avvocati.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/track-trick/avvocati.jpg` | 55302 |
+| 29 | `public/track-trick/energia.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/track-trick/energia.jpg` | 51521 |
+| 30 | `public/track-trick/geometri.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/track-trick/geometri.jpg` | 407391 |
+| 31 | `public/track-trick/immobili.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/track-trick/immobili.jpg` | 388194 |
+| 32 | `public/track-trick/libri.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/track-trick/libri.jpg` | 28689 |
+| 33 | `public/track-trick/moda.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/track-trick/moda.jpg` | 32585 |
+| 34 | `public/track-trick/salute.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/track-trick/salute.jpg` | 35352 |
+| 35 | `public/track-trick/servizi.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/track-trick/servizi.jpg` | 39621 |
+| 36 | `public/track-trick/tech.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/track-trick/tech.jpg` | 36670 |
+| 37 | `public/track-trick/voli.jpg` | `08_ASSET_PUBBLICI_E_DOCUMENTI_v2.0_2026-12-16/public/track-trick/voli.jpg` | 116292 |

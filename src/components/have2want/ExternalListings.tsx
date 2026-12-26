@@ -1,24 +1,34 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ExternalLink, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ExternalLink, ChevronLeft, ChevronRight, X, CreditCard, Layers, Tag } from 'lucide-react';
 import { fetchExternal, ExternalListing } from '@/lib/externalMarketplaces';
 import { toSafeExternalUrl } from '@/lib/urlSafety';
-import { pickPhoto } from '@/lib/categoryPhotos';
+
+import usatoTechImg from '@/assets/images/usato_tech_vintage_1798276945995.jpg';
+import usatoCasaImg from '@/assets/images/usato_casa_arredo_1798276945411.jpg';
+import usatoModaImg from '@/assets/images/usato_moda_accessori_1798276945904.jpg';
+import nuovoTechImg from '@/assets/images/nuovo_tech_device_1798276945895.jpg';
+import nuovoMobilitaImg from '@/assets/images/nuovo_attrezzi_mobilita_1798276947989.jpg';
+import cardRicaricheImg from '@/assets/images/card_ricariche_digital_1798276947329.jpg';
+
+export type ExternalCategoryMode = 'ALL' | 'USATO' | 'NUOVO' | 'CARD_RICARICHE';
 
 const EXTERNAL_LISTING_PHOTOS = [
-  'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?w=600&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1472851294608-062f824d29cc?w=600&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=600&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1563013544-824ae1b704d3?w=600&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1586880244406-556ebe35f282?w=600&auto=format&fit=crop&q=80',
+  nuovoTechImg,
+  usatoTechImg,
+  usatoCasaImg,
+  nuovoMobilitaImg,
+  usatoModaImg,
+  cardRicaricheImg,
 ];
 
 export function ExternalListings({
   country,
   query,
+  mode = 'ALL',
 }: {
   country: string;
   query: string;
+  mode?: ExternalCategoryMode;
 }) {
   const [list, setList] = useState<ExternalListing[]>([]);
   const [pendingExternalTarget, setPendingExternalTarget] = useState<{
@@ -38,84 +48,237 @@ export function ExternalListings({
   if (list.length === 0 || country === 'ALL') return null;
 
   const rotate = (dir: -1 | 1) => {
-    carouselRef.current?.scrollBy({ left: dir * 240, behavior: 'smooth' });
+    carouselRef.current?.scrollBy({ left: dir * 260, behavior: 'smooth' });
+  };
+
+  const isUsato = mode === 'USATO';
+  const isNuovo = mode === 'NUOVO';
+  const isCard = mode === 'CARD_RICARICHE';
+
+  const headingLabel = isUsato
+    ? `Esterni Usato · ${country}`
+    : isNuovo
+      ? `Esterni Nuovo · ${country}`
+      : isCard
+        ? `Esterni Card & Ricariche · ${country}`
+        : `Esterni · ${country}`;
+
+  const headingColor = isUsato
+    ? 'text-amber-300'
+    : isNuovo
+      ? 'text-cyan-300'
+      : isCard
+        ? 'text-violet-300'
+        : 'text-zinc-400';
+
+  const iconAccent = isUsato
+    ? 'text-amber-400'
+    : isNuovo
+      ? 'text-cyan-300'
+      : isCard
+        ? 'text-sky-300'
+        : 'text-[#00ff66]';
+
+  const openConfirm = (e: React.MouseEvent, l: ExternalListing, safeListingUrl: string | null) => {
+    e.preventDefault();
+    if (!safeListingUrl) return;
+    setPendingExternalTarget({
+      url: safeListingUrl,
+      storeName: l.marketplace || 'Marketplace esterno',
+    });
   };
 
   return (
     <div className="external-listings-section mt-3 pt-2 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-          Esterni · {country}
+        <h4 className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${headingColor}`}>
+          {isUsato && <Tag className="w-3.5 h-3.5" />}
+          {isNuovo && <Layers className="w-3.5 h-3.5" />}
+          {isCard && <CreditCard className="w-3.5 h-3.5" />}
+          <span>{headingLabel}</span>
         </h4>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => rotate(-1)}
-            aria-label="Precedenti"
-            className="p-1.5 bg-transparent border-0 text-zinc-300 hover:text-[#00ff66] cursor-pointer"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => rotate(1)}
-            aria-label="Successivi"
-            className="p-1.5 bg-transparent border-0 text-zinc-300 hover:text-[#00ff66] cursor-pointer"
-          >
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
+        {(mode === 'ALL' || isUsato) && (
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => rotate(-1)}
+              aria-label="Precedenti"
+              className={`p-1.5 bg-transparent border-0 text-zinc-300 hover:${iconAccent} cursor-pointer`}
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => rotate(1)}
+              aria-label="Successivi"
+              className={`p-1.5 bg-transparent border-0 text-zinc-300 hover:${iconAccent} cursor-pointer`}
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Layout fotografico senza cornici: solo immagine pura sopra e testo + spiegazione sotto */}
-      <div
-        ref={carouselRef}
-        data-no-swipe="true"
-        className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 no-scrollbar"
-      >
-        {list.map((l, idx) => {
-          const safeListingUrl = toSafeExternalUrl(l.url);
-          return (
-          <a
-            key={l.id}
-            href={safeListingUrl ?? undefined}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => {
-              e.preventDefault();
-              if (!safeListingUrl) return;
-              setPendingExternalTarget({
-                url: safeListingUrl,
-                storeName: l.marketplace || 'Marketplace esterno',
-              });
-            }}
-            className="w-52 shrink-0 snap-start bg-zinc-900/60 hover:bg-zinc-900 border-0 overflow-hidden flex flex-col justify-between transition-colors"
-          >
-            <div className="h-32 w-full bg-zinc-900 overflow-hidden">
-              <img
-                src={pickPhoto(l.id)}
-                alt={l.title}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-                loading="lazy"
-              />
-            </div>
-            <div className="p-2.5 space-y-1">
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="text-xs font-black text-white line-clamp-1">{l.title}</span>
-                <ExternalLink className="w-3.5 h-3.5 text-[#00ff66] shrink-0" />
-              </div>
-              <div className="text-[11px] font-semibold text-zinc-300 truncate">
-                {l.flag || '🌐'} {l.marketplace}
-              </div>
-              <p className="text-[10px] text-zinc-400 leading-snug line-clamp-2">
-                Ricerca diretta su {l.marketplace} per &ldquo;{query.trim()}&rdquo; ({country}). Conferma prima di uscire dall&apos;app.
-              </p>
-            </div>
-          </a>
-          );
-        })}
-      </div>
+      {isUsato ? (
+        /* USATO: card orizzontali calde terracotta/ocra */
+        <div
+          ref={carouselRef}
+          data-no-swipe="true"
+          className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 no-scrollbar"
+        >
+          {list.map((l, idx) => {
+            const safeListingUrl = toSafeExternalUrl(l.url);
+            return (
+              <a
+                key={l.id}
+                href={safeListingUrl ?? undefined}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => openConfirm(e, l, safeListingUrl)}
+                className="w-72 shrink-0 snap-start bg-[#180F0C] hover:bg-[#241510] border border-[#4A3214] overflow-hidden flex flex-row transition-colors"
+              >
+                <div className="w-24 h-24 shrink-0 bg-[#4A1C17] overflow-hidden">
+                  <img
+                    src={EXTERNAL_LISTING_PHOTOS[idx % EXTERNAL_LISTING_PHOTOS.length]}
+                    alt={l.title}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                    loading="lazy"
+                  />
+                </div>
+                <div className="p-2.5 flex-1 min-w-0 flex flex-col justify-between gap-1">
+                  <div className="flex items-start justify-between gap-1.5">
+                    <span className="text-xs font-black text-amber-50 line-clamp-1">{l.marketplace}</span>
+                    <ExternalLink className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  </div>
+                  <div className="text-[11px] font-semibold text-amber-200/90 truncate">
+                    {l.flag || '🌐'} Affiliazione esterna
+                  </div>
+                  <p className="text-[10px] text-amber-100/70 leading-snug line-clamp-2">
+                    Apri &ldquo;{query.trim()}&rdquo; su {l.marketplace} ({country}).
+                  </p>
+                </div>
+              </a>
+            );
+          })}
+        </div>
+      ) : isNuovo ? (
+        /* NUOVO: griglia Bento geometrica smeraldo/cobalto */
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          {list.map((l, idx) => {
+            const safeListingUrl = toSafeExternalUrl(l.url);
+            return (
+              <a
+                key={l.id}
+                href={safeListingUrl ?? undefined}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => openConfirm(e, l, safeListingUrl)}
+                className={`bg-[#0D1A18] hover:bg-[#112622] border border-[#143622] overflow-hidden flex flex-col justify-between transition-colors ${
+                  idx === 0 ? 'sm:col-span-2' : ''
+                }`}
+              >
+                <div className="h-24 w-full bg-[#0F2942] overflow-hidden">
+                  <img
+                    src={EXTERNAL_LISTING_PHOTOS[idx % EXTERNAL_LISTING_PHOTOS.length]}
+                    alt={l.title}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                    loading="lazy"
+                  />
+                </div>
+                <div className="p-2.5 space-y-1">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-xs font-black text-white line-clamp-1">{l.marketplace}</span>
+                    <ExternalLink className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                  </div>
+                  <div className="text-[10px] font-semibold text-emerald-200/80 truncate">
+                    {l.flag || '🌐'} Store esterno · {country}
+                  </div>
+                </div>
+              </a>
+            );
+          })}
+        </div>
+      ) : isCard ? (
+        /* CARD & RICARICHE: pass digitali indaco/viola */
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {list.map((l) => {
+            const safeListingUrl = toSafeExternalUrl(l.url);
+            return (
+              <a
+                key={l.id}
+                href={safeListingUrl ?? undefined}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => openConfirm(e, l, safeListingUrl)}
+                className="rounded-2xl bg-gradient-to-br from-[#3B0D36] via-[#1E1B4B] to-[#0E0B1A] hover:brightness-110 border border-indigo-500/45 p-4 flex flex-col justify-between gap-3 transition-all"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="space-y-0.5 min-w-0">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-violet-300">
+                      {l.flag || '🌐'} Partner Card &amp; Ricariche
+                    </span>
+                    <div className="text-sm font-black text-white truncate">{l.marketplace}</div>
+                  </div>
+                  <div className="w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+                    <CreditCard className="w-4 h-4 text-sky-300" />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+                  <span className="text-[11px] text-indigo-100/80 truncate">
+                    Cerca &ldquo;{query.trim()}&rdquo; ({country})
+                  </span>
+                  <ExternalLink className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                </div>
+              </a>
+            );
+          })}
+        </div>
+      ) : (
+        /* ALL: carosello fotografico pulito originale */
+        <div
+          ref={carouselRef}
+          data-no-swipe="true"
+          className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 no-scrollbar"
+        >
+          {list.map((l, idx) => {
+            const safeListingUrl = toSafeExternalUrl(l.url);
+            return (
+              <a
+                key={l.id}
+                href={safeListingUrl ?? undefined}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => openConfirm(e, l, safeListingUrl)}
+                className="w-52 shrink-0 snap-start bg-zinc-900/60 hover:bg-zinc-900 border-0 overflow-hidden flex flex-col justify-between transition-colors"
+              >
+                <div className="h-32 w-full bg-zinc-900 overflow-hidden">
+                  <img
+                    src={EXTERNAL_LISTING_PHOTOS[idx % EXTERNAL_LISTING_PHOTOS.length]}
+                    alt={l.title}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                    loading="lazy"
+                  />
+                </div>
+                <div className="p-2.5 space-y-1">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-xs font-black text-white line-clamp-1">{l.title}</span>
+                    <ExternalLink className="w-3.5 h-3.5 text-[#00ff66] shrink-0" />
+                  </div>
+                  <div className="text-[11px] font-semibold text-zinc-300 truncate">
+                    {l.flag || '🌐'} {l.marketplace}
+                  </div>
+                  <p className="text-[10px] text-zinc-400 leading-snug line-clamp-2">
+                    Ricerca diretta su {l.marketplace} per &ldquo;{query.trim()}&rdquo; ({country}). Conferma prima di uscire dall&apos;app.
+                  </p>
+                </div>
+              </a>
+            );
+          })}
+        </div>
+      )}
 
       {pendingExternalTarget && (
         <div

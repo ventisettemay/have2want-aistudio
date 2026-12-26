@@ -95,13 +95,63 @@ service cloud.firestore {
         ]);
     }
 
+    function isValidExclusiveCategory(cat) {
+      return cat in ['artigianato', 'ristorazione', 'bio_agricoltura', 'tecnologia', 'ospitalita'];
+    }
+
     function isValidShop(data) {
       return data.keys().hasAll(['id', 'ownerUid', 'name'])
         && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
         && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
         && (!data.keys().hasAny(['city']) || (data.city is string && data.city.size() <= 120))
-        && (!data.keys().hasAny(['category']) || (data.category is string && data.category.size() <= 100));
+        && (!data.keys().hasAny(['category']) || (data.category is string && data.category.size() <= 100))
+        && (!data.keys().hasAny(['exclusiveCategoryFounder']) || data.exclusiveCategoryFounder is bool)
+        && (!data.keys().hasAny(['exclusiveCategory']) || isValidExclusiveCategory(data.exclusiveCategory))
+        && (!data.keys().hasAny(['exclusiveDiscountPercent']) || (data.exclusiveDiscountPercent is number && data.exclusiveDiscountPercent == 50))
+        && (!data.keys().hasAny(['trialDays']) || (data.trialDays is number && data.trialDays == 30))
+        && (!data.keys().hasAny(['trialStartedAt']) || (data.trialStartedAt is string && data.trialStartedAt.size() <= 64))
+        && (!data.keys().hasAny(['trialEndsAt']) || (data.trialEndsAt is string && data.trialEndsAt.size() <= 64))
+        && (!data.keys().hasAny(['publicPageDisabled']) || data.publicPageDisabled is bool);
+    }
+
+    function isValidExclusiveCategoryFounder(data, category) {
+      return isValidExclusiveCategory(category)
+        && data.keys().hasAll([
+          'category', 'shopId', 'ownerUid', 'extraDiscountPercent',
+          'trialDays', 'trialStartedAt', 'trialEndsAt'
+        ])
+        && data.keys().hasOnly([
+          'category', 'shopId', 'ownerUid', 'businessName', 'activityType',
+          'city', 'extraDiscountPercent', 'trialDays', 'trialStartedAt',
+          'trialEndsAt', 'createdAt', 'serverTimestamp'
+        ])
+        && data.category == category
+        && isValidId(data.shopId)
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.extraDiscountPercent is number && data.extraDiscountPercent == 50
+        && data.trialDays is number && data.trialDays == 30
+        && data.trialStartedAt is string && data.trialStartedAt.size() >= 1 && data.trialStartedAt.size() <= 64
+        && data.trialEndsAt is string && data.trialEndsAt.size() >= 1 && data.trialEndsAt.size() <= 64
+        && (!data.keys().hasAny(['businessName']) || (data.businessName is string && data.businessName.size() <= 200))
+        && (!data.keys().hasAny(['activityType']) || (data.activityType is string && data.activityType.size() <= 64))
+        && (!data.keys().hasAny(['city']) || (data.city is string && data.city.size() <= 120))
+        && (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function hasValidExclusiveFounderClaim(data, shopId) {
+      return !data.get('exclusiveCategoryFounder', false)
+        || (
+          data.keys().hasAll([
+            'exclusiveCategory', 'exclusiveDiscountPercent',
+            'trialDays', 'trialStartedAt', 'trialEndsAt'
+          ])
+          && isValidExclusiveCategory(data.exclusiveCategory)
+          && existsAfter(/databases/$(database)/documents/exclusive_category_founders/$(data.exclusiveCategory))
+          && getAfter(/databases/$(database)/documents/exclusive_category_founders/$(data.exclusiveCategory)).data.ownerUid == request.auth.uid
+          && getAfter(/databases/$(database)/documents/exclusive_category_founders/$(data.exclusiveCategory)).data.shopId == shopId
+        );
     }
 
     function isValidInitialWallet(data, walletId) {
@@ -235,18 +285,34 @@ service cloud.firestore {
         && isValidId(shopId)
         && isValidShop(incoming())
         && incoming().id == shopId
-        && incoming().ownerUid == request.auth.uid;
+        && incoming().ownerUid == request.auth.uid
+        && hasValidExclusiveFounderClaim(incoming(), shopId);
 
       allow update: if isSignedIn()
         && isValidId(shopId)
         && isValidShop(incoming())
         && incoming().id == shopId
         && existing().ownerUid == request.auth.uid
-        && incoming().ownerUid == existing().ownerUid;
+        && incoming().ownerUid == existing().ownerUid
+        && hasValidExclusiveFounderClaim(incoming(), shopId);
 
       allow delete: if isSignedIn()
         && isValidId(shopId)
         && existing().ownerUid == request.auth.uid;
+    }
+
+    // Slot esclusivo #1 per categoria (max 5 globali: blocco automatico pulsante, -50% Premio Fiducia, prova 30 giorni)
+    match /exclusive_category_founders/{category} {
+      allow get, list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(category)
+        && isValidExclusiveCategoryFounder(incoming(), category)
+        && !exists(/databases/$(database)/documents/exclusive_category_founders/$(category))
+        && existsAfter(/databases/$(database)/documents/shops/$(incoming().shopId))
+        && getAfter(/databases/$(database)/documents/shops/$(incoming().shopId)).data.ownerUid == request.auth.uid;
+
+      allow update, delete: if false;
     }
 
     match /wallets/{walletId} {
@@ -570,7 +636,21 @@ service cloud.firestore {
         && (existing().buyerUid == request.auth.uid || existing().get('sellerUid', '') == request.auth.uid)
         && isValidMarketplaceOrder(incoming(), orderId)
         && incoming().buyerUid == existing().buyerUid
-        && incoming().id == existing().id;
+        && incoming().id == existing().id
+        && incoming().get('sellerUid', null) == existing().get('sellerUid', null)
+        && incoming().get('unitPricePi', null) == existing().get('unitPricePi', null)
+        && incoming().get('totalPi', null) == existing().get('totalPi', null)
+        && incoming().get('shippingFeePi', null) == existing().get('shippingFeePi', null)
+        && incoming().get('quantity', null) == existing().get('quantity', null)
+        && incoming().get('qrPickupCode', null) == existing().get('qrPickupCode', null)
+        && incoming().get('isKmZeroPickup', null) == existing().get('isKmZeroPickup', null)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'trackingNumber', 'qrPickupValidated', 'txId', 'handshakeTxId', 'updatedAt', 'serverTimestamp'
+        ])
+        && (
+          (!incoming().diff(existing()).affectedKeys().hasAny(['trackingNumber', 'qrPickupValidated']))
+          || existing().get('sellerUid', '') == request.auth.uid
+        );
 
       allow delete: if isSignedIn()
         && isValidId(orderId)
@@ -666,15 +746,8 @@ service cloud.firestore {
         && incoming().buyerUid == request.auth.uid
         && incoming().moderationStatus in ['pubblicata', 'richiesta_prove'];
 
-      allow update: if isSignedIn()
-        && isValidId(reviewId)
-        && isValidVerifiedReview(incoming(), reviewId)
-        && existing().moderationStatus != 'sospesa_abuso'
-        && incoming().id == existing().id
-        && incoming().orderId == existing().orderId
-        && incoming().buyerUid == existing().buyerUid
-        && incoming().rating == existing().rating
-        && incoming().diff(existing()).affectedKeys().hasOnly(['moderationStatus', 'updatedAt', 'serverTimestamp']);
+      // Moderazione riservata esclusivamente a backend/Worker tramite Service Account
+      allow update: if false;
 
       allow delete: if false;
     }
@@ -710,15 +783,18 @@ service cloud.firestore {
         && incoming().openedByUid == request.auth.uid
         && incoming().status in ['aperta', 'richiesta_prove'];
 
+      // Risoluzione stato contestazione riservata a backend/Worker; il segnalante può solo integrare proofNote
       allow update: if isSignedIn()
         && isValidId(disputeId)
         && isValidReviewDispute(incoming(), disputeId)
+        && existing().openedByUid == request.auth.uid
         && existing().status in ['aperta', 'richiesta_prove']
         && incoming().id == existing().id
         && incoming().reviewId == existing().reviewId
         && incoming().orderId == existing().orderId
         && incoming().openedByUid == existing().openedByUid
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionNote', 'updatedAt', 'serverTimestamp']);
+        && incoming().status == existing().status
+        && incoming().diff(existing()).affectedKeys().hasOnly(['proofNote', 'updatedAt', 'serverTimestamp']);
 
       allow delete: if false;
     }
@@ -768,7 +844,7 @@ service cloud.firestore {
         && data.ownerUid == uid
         && data.ownerUid == request.auth.uid
         && data.piAccountAuthenticated is bool
-        && data.kycAttestationStatus in ['non_disponibile_via_api', 'non_verificato_preview', 'verificato_pi_api']
+        && data.kycAttestationStatus in ['non_disponibile_via_api', 'non_verificato_preview']
         && (!data.keys().hasAny(['piUid']) || (data.piUid is string && data.piUid.size() <= 128))
         && (!data.keys().hasAny(['username']) || (data.username is string && data.username.size() <= 120))
         && (!data.keys().hasAny(['transactionsVerifiedCount']) || (data.transactionsVerifiedCount is number && data.transactionsVerifiedCount >= 0))
@@ -781,10 +857,19 @@ service cloud.firestore {
       allow list: if false;
       allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
 
-      allow create, update: if isSignedIn()
+      // Attestazioni KYC verificate e contatori transazioni restano gestibili solo server-side
+      allow create: if isSignedIn()
         && isValidId(uid)
         && request.auth.uid == uid
-        && isValidPiIdentity(incoming(), uid);
+        && isValidPiIdentity(incoming(), uid)
+        && (!incoming().keys().hasAny(['transactionsVerifiedCount']) || incoming().transactionsVerifiedCount == 0);
+
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidPiIdentity(incoming(), uid)
+        && incoming().get('transactionsVerifiedCount', 0) == existing().get('transactionsVerifiedCount', 0)
+        && incoming().get('antiDuplicateStatus', '') == existing().get('antiDuplicateStatus', '');
 
       allow delete: if false;
     }
@@ -813,10 +898,19 @@ service cloud.firestore {
       allow list: if false;
       allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
 
-      allow create, update: if isSignedIn()
+      // Attivazione e upgrade dei piani a pagamento riservati esclusivamente a backend/Worker verificato
+      allow create: if isSignedIn()
         && isValidId(uid)
         && request.auth.uid == uid
-        && isValidUserEntitlement(incoming(), uid);
+        && isValidUserEntitlement(incoming(), uid)
+        && incoming().activePlan == 'FREE';
+
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidUserEntitlement(incoming(), uid)
+        && incoming().activePlan == existing().activePlan
+        && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'updatedAt', 'serverTimestamp']);
 
       allow delete: if false;
     }
@@ -848,16 +942,14 @@ service cloud.firestore {
     match /plan_purchases/{purchaseId} {
       allow get, list: if isSignedIn() && resource.data.userUid == request.auth.uid;
 
+      // Conferma acquisti e verificationMode riservati a backend/Worker; dal client solo stato pendente
       allow create: if isSignedIn()
         && isValidId(purchaseId)
-        && isValidPlanPurchase(incoming(), purchaseId);
-
-      allow update: if isSignedIn()
-        && isValidId(purchaseId)
         && isValidPlanPurchase(incoming(), purchaseId)
-        && existing().userUid == request.auth.uid
-        && incoming().userUid == existing().userUid
-        && incoming().id == existing().id;
+        && incoming().status == 'in_sospeso_recupero'
+        && (!incoming().keys().hasAny(['verificationMode']) || incoming().verificationMode == 'pending_server_check');
+
+      allow update: if false;
 
       allow delete: if false;
     }

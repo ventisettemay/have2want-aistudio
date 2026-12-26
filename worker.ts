@@ -70,6 +70,19 @@ import {
   getMedia,
   putMedia,
 } from './server/mediaStore';
+import {
+  buildPublicShopUrl,
+  generateShopQrSvg,
+  isValidPublicShopId,
+  normalizeOrigin,
+} from './server/shopQr';
+import {
+  buildShopPwaManifest,
+  buildShopServiceWorkerJs,
+  fetchPublicShopFromFirestore,
+  renderPublicShopHtml,
+  renderPublicShopNotFoundHtml,
+} from './server/shopPublicPage';
 
 export interface WorkerEnv
   extends FirebaseTokenEnv,
@@ -621,6 +634,107 @@ export async function handleWorkerRequest(
         ...NO_CACHE_HEADERS,
       },
     });
+  }
+
+  // 0. Public Store Web Page, QR SVG & Installable PWA routes (Firestore shops/{shopId})
+  if (method === 'GET' && pathname.startsWith('/api/shop/public/')) {
+    const subPath = pathname.slice('/api/shop/public/'.length);
+    const isQr = subPath.endsWith('/qr.svg');
+    const rawId = isQr ? subPath.slice(0, -'/qr.svg'.length) : subPath;
+    const shopId = decodeURIComponent(rawId || '').trim();
+    if (!shopId || shopId.includes('/') || !isValidPublicShopId(shopId)) {
+      return jsonResponse({ success: false, error: 'ID attività non valido.' }, 400, NO_CACHE_HEADERS);
+    }
+    const shop = await fetchPublicShopFromFirestore(shopId, env);
+    if (!shop) {
+      return jsonResponse({ success: false, error: 'Attività non trovata.' }, 404, NO_CACHE_HEADERS);
+    }
+    const origin = normalizeOrigin(url.origin);
+    if (isQr) {
+      const svg = generateShopQrSvg(buildPublicShopUrl(origin, shop.id), shop.name);
+      return new Response(svg, {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/svg+xml; charset=utf-8',
+          ...PUBLIC_CORS_HEADERS,
+          ...NO_CACHE_HEADERS,
+        },
+      });
+    }
+    return jsonResponse(
+      {
+        success: true,
+        publicUrl: buildPublicShopUrl(origin, shop.id),
+        manifestUrl: `/negozio/${encodeURIComponent(shop.id)}/manifest.webmanifest`,
+        qrUrl: `/api/shop/public/${encodeURIComponent(shop.id)}/qr.svg`,
+        shop,
+      },
+      200,
+      NO_CACHE_HEADERS
+    );
+  }
+
+  if (method === 'GET' && pathname.startsWith('/negozio/')) {
+    const rest = pathname.slice('/negozio/'.length);
+    if (rest.endsWith('/manifest.webmanifest')) {
+      const shopId = decodeURIComponent(rest.slice(0, -'/manifest.webmanifest'.length)).trim();
+      if (!shopId || shopId.includes('/') || !isValidPublicShopId(shopId)) {
+        return jsonResponse({ success: false, error: 'Attività non trovata.' }, 404, NO_CACHE_HEADERS);
+      }
+      const shop = await fetchPublicShopFromFirestore(shopId, env);
+      if (!shop) {
+        return jsonResponse({ success: false, error: 'Attività non trovata.' }, 404, NO_CACHE_HEADERS);
+      }
+      const origin = normalizeOrigin(url.origin);
+      return new Response(JSON.stringify(buildShopPwaManifest(shop, origin), null, 2), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/manifest+json; charset=utf-8',
+          ...PUBLIC_CORS_HEADERS,
+          ...NO_CACHE_HEADERS,
+        },
+      });
+    }
+    if (rest.endsWith('/sw.js')) {
+      const shopId = decodeURIComponent(rest.slice(0, -'/sw.js'.length)).trim();
+      if (!shopId || shopId.includes('/') || !isValidPublicShopId(shopId)) {
+        return new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain', ...NO_CACHE_HEADERS } });
+      }
+      return new Response(buildShopServiceWorkerJs(shopId), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Service-Worker-Allowed': `/negozio/${encodeURIComponent(shopId)}`,
+          ...NO_CACHE_HEADERS,
+        },
+      });
+    }
+    if (rest && !rest.includes('/')) {
+      const shopId = decodeURIComponent(rest).trim();
+      if (!isValidPublicShopId(shopId)) {
+        return new Response(renderPublicShopNotFoundHtml(shopId), {
+          status: 404,
+          headers: { 'Content-Type': 'text/html; charset=utf-8', ...NO_CACHE_HEADERS },
+        });
+      }
+      const shop = await fetchPublicShopFromFirestore(shopId, env);
+      if (!shop) {
+        return new Response(renderPublicShopNotFoundHtml(shopId), {
+          status: 404,
+          headers: { 'Content-Type': 'text/html; charset=utf-8', ...NO_CACHE_HEADERS },
+        });
+      }
+      const origin = normalizeOrigin(url.origin);
+      const qrSvg = generateShopQrSvg(buildPublicShopUrl(origin, shop.id), shop.name);
+      return new Response(renderPublicShopHtml(shop, origin, qrSvg), {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          ...PUBLIC_CORS_HEADERS,
+          ...NO_CACHE_HEADERS,
+        },
+      });
+    }
   }
 
   // 1. GET /api/health

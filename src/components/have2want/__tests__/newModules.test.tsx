@@ -28,7 +28,7 @@ import ActionFlowHubModal from '@/components/have2want/ActionFlowHubModal';
 import MerchantDetailModal from '@/components/have2want/MerchantDetailModal';
 import { SalvavatuttoArchive } from '@/components/SalvavatuttoArchive';
 
-describe('Zero-Cost Client Services & 11 Confirmed Satellites Suite', () => {
+describe('Zero-Cost Client Services & 13 Confirmed Satellites Suite', () => {
   beforeEach(() => {
     clearTurnCache();
     vi.restoreAllMocks();
@@ -82,14 +82,16 @@ describe('Zero-Cost Client Services & 11 Confirmed Satellites Suite', () => {
     expect(dynamicFallback.some((s) => String(s.urls).includes('stun.l.google.com'))).toBe(true);
   });
 
-  it('mappa tutti gli 11 satelliti confermati e instrada SOCCORSO_SAT, CREATOR_ADS_SAT e PUBLISH_STORE_SAT', () => {
-    expect(CONFIRMED_SATELLITES).toHaveLength(11);
+  it('mappa tutti i 13 satelliti confermati e instrada SOCCORSO_SAT, CREATOR_ADS_SAT, PUBLISH_STORE_SAT, WORLD_PRODUCTS_SAT e TRACKTRICK_SAT', () => {
+    expect(CONFIRMED_SATELLITES).toHaveLength(13);
 
     const expectedIds = [
       'MAP_SAT',
       'METEO_SAT',
       'KM0_SAT',
       'GLOBAL_MARKET_SAT',
+      'WORLD_PRODUCTS_SAT',
+      'TRACKTRICK_SAT',
       'PI_CHAT_SAT',
       'SOCCORSO_SAT',
       'DEFIANCE_PULSE_SAT',
@@ -108,10 +110,14 @@ describe('Zero-Cost Client Services & 11 Confirmed Satellites Suite', () => {
     expect(CONFIRMED_SATELLITE_TO_COMPONENT.CREATOR_ADS_SAT).toBe('BusinessSponsorModal');
     expect(CONFIRMED_SATELLITE_TO_COMPONENT.PUBLISH_STORE_SAT).toBe('MerchantDetailModal');
     expect(CONFIRMED_SATELLITE_TO_COMPONENT.SOCCORSO_SAT).toBe('WorldEmergencyModal');
+    expect(CONFIRMED_SATELLITE_TO_COMPONENT.WORLD_PRODUCTS_SAT).toBe('ProdottiMondoPage');
+    expect(CONFIRMED_SATELLITE_TO_COMPONENT.TRACKTRICK_SAT).toBe('TrackTrickPage');
 
     expect(resolveSatelliteChannel('SOCCORSO_SAT')).toBe('EMERGENCY');
     expect(resolveSatelliteChannel('CREATOR_ADS_SAT')).toBe('CREATOR_ADS');
     expect(resolveSatelliteChannel('PUBLISH_STORE_SAT')).toBe('PUBLISH_STORE');
+    expect(resolveSatelliteChannel('WORLD_PRODUCTS_SAT')).toBe('WORLD_PRODUCTS');
+    expect(resolveSatelliteChannel('TRACKTRICK_SAT')).toBe('TRACKTRICK');
   });
 
   it('renderizza correttamente TextTailsBackdrop con 6 code ondulate blu e oro', () => {
@@ -278,7 +284,7 @@ describe('Zero-Cost Client Services & 11 Confirmed Satellites Suite', () => {
       path.resolve(process.cwd(), 'src/components/have2want/OrbitalSatellitesHub.tsx'),
       'utf8'
     );
-    expect(hubSrc).toContain('FLOTTA 11 SATELLITI');
+    expect(hubSrc).toContain('FLOTTA 13 SATELLITI');
     expect(hubSrc).not.toContain('btn-orbital-radar-proximity');
 
     const marketSrc = fs.readFileSync(

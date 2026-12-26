@@ -418,6 +418,7 @@ export default function Urbano3D({
   const [isCalculatingRoute, setIsCalculatingRoute] = useState(false);
   const [isNavigating, setIsNavigating] = useState(false);
   const [userLocation, setUserLocation] = useState(null);
+  const [gpsStatus, setGpsStatus] = useState('idle'); // 'idle' | 'locating' | 'active' | 'denied' | 'unavailable'
 
   // Ricerca luoghi globale
   const [placeSearchQuery, setPlaceSearchQuery] = useState('');
@@ -444,7 +445,7 @@ export default function Urbano3D({
     });
   }, []);
 
-  // Stato in tempo reale della Flotta 11 Satelliti per accendere/spegnere i PIN corrispondenti
+  // Stato in tempo reale della Flotta 13 Satelliti per accendere/spegnere i PIN corrispondenti
   const [satelliteState, setSatelliteState] = useState(() => {
     const initial = {};
     satelliteEngine.getAllSatellites().forEach((sat) => {
@@ -814,7 +815,7 @@ export default function Urbano3D({
           filter: ['!', ['has', 'point_count']],
           paint: {
             'circle-color': ['coalesce', ['get', 'color'], '#00ff66'],
-            'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 4.8, 8, 6.8, 14, 9.0],
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 3.0, 6, 4.8, 12, 7.5],
             'circle-stroke-width': 2.0,
             'circle-stroke-color': '#ffffff',
           },
@@ -899,7 +900,11 @@ export default function Urbano3D({
   useEffect(() => {
     if (!mapContainerRef.current) return;
 
-    const initialZoom = hasValidCoords ? (placeData?.defaultZoom ?? 15.5) : 1.95;
+    const containerW = mapContainerRef.current.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390);
+    const containerH = mapContainerRef.current.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 844);
+    const minDim = Math.max(Math.min(containerW, containerH), 180);
+    const responsiveGlobeZoom = Math.max(0.2, Math.min(1.8, Math.log2(minDim / 242) * 0.95));
+    const initialZoom = hasValidCoords ? (placeData?.defaultZoom ?? 15.5) : responsiveGlobeZoom;
     const initialPitch = hasValidCoords && initialZoom >= 12 ? 60 : 0;
 
     const map = new maplibregl.Map({
@@ -910,7 +915,7 @@ export default function Urbano3D({
       zoom: initialZoom,
       pitch: initialPitch,
       bearing: 0,
-      minZoom: 1.3,
+      minZoom: 0.2,
       maxZoom: 19.5,
       minPitch: 0,
       maxPitch: 85,
@@ -1378,33 +1383,88 @@ export default function Urbano3D({
     setIs3D(nextPitch > 10);
   };
 
-  const handleLocateMe = () => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      toast.error('Geolocalizzazione non supportata dal browser');
+  const applyUserGpsPosition = useCallback((pos, shouldFly = true) => {
+    const uLat = pos.coords.latitude;
+    const uLng = pos.coords.longitude;
+    if (!isStrictGlobalCoord(uLat, uLng)) {
+      setGpsStatus('unavailable');
+      toast.error('Coordinate GPS non valide ricevute dal dispositivo.');
       return;
     }
+    setUserLocation({ lat: uLat, lng: uLng, heading: pos.coords.heading || 0 });
+    setGpsStatus('active');
+    if (mapRef.current) {
+      if (shouldFly) {
+        mapRef.current.flyTo({ center: [uLng, uLat], zoom: 16.5, pitch: 60, duration: 1000 });
+        setPitch(60);
+        setIs3D(true);
+      }
+      loadAreaContext(uLat, uLng, 16.5);
+      if (!userMarkerRef.current) {
+        const dot = document.createElement('div');
+        dot.style.cssText = 'width:16px;height:16px;border-radius:50%;background:#00ff66;border:3px solid #fff;box-shadow:0 0 12px #00ff66;';
+        userMarkerRef.current = new maplibregl.Marker({ element: dot }).setLngLat([uLng, uLat]).addTo(mapRef.current);
+      } else {
+        userMarkerRef.current.setLngLat([uLng, uLat]);
+      }
+    }
+  }, [loadAreaContext]);
+
+  const handleLocateMe = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsStatus('unavailable');
+      toast.error('Geolocalizzazione non supportata dal browser.');
+      return;
+    }
+    setGpsStatus('locating');
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const uLat = pos.coords.latitude;
-        const uLng = pos.coords.longitude;
-        if (!isStrictGlobalCoord(uLat, uLng)) return;
-        setUserLocation({ lat: uLat, lng: uLng, heading: pos.coords.heading || 0 });
-        mapRef.current?.flyTo({ center: [uLng, uLat], zoom: 16.5, pitch: 60, duration: 1000 });
-        loadAreaContext(uLat, uLng, 16.5);
-        if (mapRef.current) {
-          if (!userMarkerRef.current) {
-            const dot = document.createElement('div');
-            dot.style.cssText = 'width:16px;height:16px;border-radius:50%;background:#00ff66;border:3px solid #fff;box-shadow:0 0 12px #00ff66;';
-            userMarkerRef.current = new maplibregl.Marker({ element: dot }).setLngLat([uLng, uLat]).addTo(mapRef.current);
-          } else {
-            userMarkerRef.current.setLngLat([uLng, uLat]);
-          }
+      (pos) => applyUserGpsPosition(pos, true),
+      (err) => {
+        if (err && err.code === 1) {
+          setGpsStatus('denied');
+          toast.error('Permesso GPS negato: abilitalo nelle impostazioni del sito o cerca una città.');
+        } else if (err && err.code === 3) {
+          setGpsStatus('unavailable');
+          toast.error('Timeout GPS: segnale troppo debole. Riprova o usa la ricerca.');
+        } else {
+          setGpsStatus('unavailable');
+          toast.error('Posizione GPS non rilevabile al momento.');
         }
       },
-      () => toast.error('Impossibile leggere la posizione GPS'),
-      { enableHighAccuracy: true, timeout: 8000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
     );
   };
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    if (typeof navigator.permissions?.query !== 'function') return;
+    let active = true;
+    navigator.permissions
+      .query({ name: 'geolocation' })
+      .then((perm) => {
+        if (!active) return;
+        if (perm.state === 'denied') {
+          setGpsStatus('denied');
+        } else if (perm.state === 'granted' && !hasValidCoords) {
+          setGpsStatus('locating');
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              if (active) applyUserGpsPosition(pos, true);
+            },
+            () => {
+              if (active) setGpsStatus('unavailable');
+            },
+            { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+          );
+        }
+      })
+      .catch(() => {
+        // Permissions API non disponibile su tutti i browser
+      });
+    return () => {
+      active = false;
+    };
+  }, [hasValidCoords, applyUserGpsPosition]);
 
   const nextTurnBanner = useMemo(
     () => buildNextTurnBanner(activeRoute, userLocation?.lat ?? effectiveLat, userLocation?.lng ?? effectiveLng),
@@ -1580,10 +1640,27 @@ export default function Urbano3D({
           id="btn-locate-me"
           type="button"
           onClick={handleLocateMe}
-          className="w-10 h-10 rounded-xl bg-black/85 hover:bg-zinc-900 text-emerald-400 border border-zinc-700 shadow-xl flex items-center justify-center cursor-pointer"
-          title="Centra sulla mia posizione GPS"
+          className={`w-10 h-10 rounded-xl border shadow-xl flex flex-col items-center justify-center cursor-pointer transition-colors ${
+            gpsStatus === 'active'
+              ? 'bg-emerald-500 text-black border-emerald-300'
+              : gpsStatus === 'locating'
+                ? 'bg-amber-500/90 text-black border-amber-300 animate-pulse'
+                : gpsStatus === 'denied'
+                  ? 'bg-rose-950/90 text-rose-300 border-rose-500/70'
+                  : 'bg-black/85 hover:bg-zinc-900 text-emerald-400 border-zinc-700'
+          }`}
+          title={
+            gpsStatus === 'active'
+              ? 'GPS attivo — centra sulla tua posizione'
+              : gpsStatus === 'locating'
+                ? 'Rilevamento posizione GPS in corso...'
+                : gpsStatus === 'denied'
+                  ? 'Permesso GPS negato — clicca per riprovare'
+                  : 'Centra sulla mia posizione GPS'
+          }
         >
           <Navigation className="w-4 h-4" />
+          <span className="text-[7px] font-mono leading-none mt-0.5">GPS</span>
         </button>
 
         <button

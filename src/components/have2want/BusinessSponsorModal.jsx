@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Store, Megaphone, X, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
+import { Store, Megaphone, X, ChevronDown, ChevronUp, Sparkles, Lock, Award, Clock } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   AD_PLACEMENT_CATALOG,
@@ -16,6 +16,18 @@ import { getClientAuthHeaders } from '@/lib/clientAuthHeaders';
 import { auth } from '@/lib/firebase';
 import { fetchPricingQuote, resolvePricingCountryCode } from '@/lib/priceLockClient';
 import { useRewardedAd } from '@/lib/useRewardedAd';
+import {
+  buildMerchantPublicUrls,
+  claimExclusiveCategoryFounderSlot,
+  EXCLUSIVE_CATEGORY_LABELS,
+  EXCLUSIVE_FOUNDER_CATEGORIES,
+  EXCLUSIVE_TRIAL_DAYS,
+  EXCLUSIVE_TRUST_DISCOUNT_PERCENT,
+  generateValidShopId,
+  getShopTrialRemainingDays,
+  MERCHANT_ACTIVITY_OPTIONS,
+  subscribeToExclusiveCategoryFounders,
+} from '@/lib/merchantPublicSyncService';
 
 export default function BusinessSponsorModal({
   isOpen = false,
@@ -34,6 +46,8 @@ export default function BusinessSponsorModal({
     }
   });
   const [category, setCategory] = useState('artigianato');
+  const [activityType, setActivityType] = useState('negozio');
+  const [itineraryNote, setItineraryNote] = useState('');
   const [countryCode, setCountryCode] = useState(currentLocation.countryCode || 'GLOBAL');
   const [city, setCity] = useState(() => {
     if (currentLocation?.city) return currentLocation.city;
@@ -63,8 +77,26 @@ export default function BusinessSponsorModal({
   const [isAiChecking, setIsAiChecking] = useState(false);
   const [aiAuditResult, setAiAuditResult] = useState(null);
   const [liveQuote, setLiveQuote] = useState(null);
+  const [exclusiveFounders, setExclusiveFounders] = useState({});
+  const [allowStandardWhenLocked, setAllowStandardWhenLocked] = useState(false);
   const { isPlaying: isAdGatePlaying, runRewardedGate } = useRewardedAd();
   const isTestnet = resolvePiSandboxMode();
+
+  useEffect(() => {
+    if (!isOpen && !embedded) return;
+    const unsubscribe = subscribeToExclusiveCategoryFounders((foundersMap) => {
+      setExclusiveFounders(foundersMap || {});
+    });
+    return unsubscribe;
+  }, [isOpen, embedded]);
+
+  const currentFounderForCategory = exclusiveFounders?.[category] || null;
+  const currentUid = auth.currentUser?.uid || '';
+  const isCategoryClaimed = Boolean(currentFounderForCategory);
+  const isCategoryClaimedByMe = Boolean(
+    currentFounderForCategory && currentUid && currentFounderForCategory.ownerUid === currentUid
+  );
+  const isExclusiveBlockedForSubmit = isCategoryClaimed && !allowStandardWhenLocked;
 
   // Auto-prefill dati utente / posizione
   useEffect(() => {
@@ -125,6 +157,12 @@ export default function BusinessSponsorModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isExclusiveBlockedForSubmit) {
+      toast.error(
+        'Esclusiva #1 per questa categoria già assegnata. Seleziona un’altra categoria libera oppure attiva la pubblicazione standard in App.'
+      );
+      return;
+    }
     if (!name.trim() || !description.trim()) {
       toast.error('Inserisci nome attività e descrizione.');
       return;
@@ -229,10 +267,16 @@ export default function BusinessSponsorModal({
       }
 
       const effectivePromo = promo.trim() || 'Vetrina attiva su Have2Want Plus';
-      const newBiz = {
-        id: `biz-${Date.now()}`,
+      const shopId = generateValidShopId('biz');
+      const { publicPath } = buildMerchantPublicUrls(shopId);
+      const baseBiz = {
+        id: shopId,
         name: name.trim(),
         category,
+        activityType,
+        itineraryNote: itineraryNote.trim(),
+        isAvailableToday: true,
+        publicPath,
         categoryLabel:
           category === 'ospitalita'
             ? 'Ospitalità & B&B'
@@ -274,8 +318,48 @@ export default function BusinessSponsorModal({
         voiceIntro: `Benvenuti da ${name.trim()}.`,
       };
 
-      onAddSponsoredBusiness(newBiz);
-      toast.success(`Vetrina "${name.trim()}" attivata (${effectivePiAmount} π • ${selectedMethodMeta.label})`);
+      let finalBiz = {
+        ...baseBiz,
+        exclusiveCategoryFounder: false,
+        publicPageDisabled: true,
+      };
+
+      if (!isCategoryClaimed) {
+        const claimRes = await claimExclusiveCategoryFounderSlot({
+          category,
+          shop: baseBiz,
+        });
+        if (claimRes.claimed) {
+          finalBiz = {
+            ...baseBiz,
+            ...claimRes.shop,
+            exclusiveCategoryFounder: true,
+            exclusiveCategory: category,
+            exclusiveDiscountPercent: EXCLUSIVE_TRUST_DISCOUNT_PERCENT,
+            trialDays: EXCLUSIVE_TRIAL_DAYS,
+            publicPageDisabled: false,
+          };
+          toast.success(
+            `Esclusiva #1 "${EXCLUSIVE_CATEGORY_LABELS[category]}" sbloccata! Premio Fiducia -${EXCLUSIVE_TRUST_DISCOUNT_PERCENT}% + Prova gratuita ${EXCLUSIVE_TRIAL_DAYS}gg · Pagina & Mini-App: ${publicPath}`
+          );
+        } else if (claimRes.reason === 'already_claimed') {
+          toast.warning(
+            'Il posto Esclusivo #1 per questa categoria è stato appena assegnato a un altro commerciante: vetrina salvata in modalità standard in App.'
+          );
+        } else if (claimRes.reason === 'auth_required') {
+          toast.warning(
+            'Accesso richiesto per bloccare lo slot Esclusivo #1 su Firestore: vetrina salvata in modalità standard locale.'
+          );
+        } else {
+          toast.warning(
+            'Slot esclusivo non assegnato su cloud: vetrina salvata in modalità standard in App.'
+          );
+        }
+      } else {
+        toast.success(`Vetrina standard "${name.trim()}" attivata in App (${effectivePiAmount} π).`);
+      }
+
+      onAddSponsoredBusiness(finalBiz);
       onClose();
     } finally {
       setIsPaying(false);
@@ -333,14 +417,27 @@ export default function BusinessSponsorModal({
               <label className="font-bold text-zinc-200 text-[11px] block">Categoria</label>
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) => {
+                  setCategory(e.target.value);
+                  setAllowStandardWhenLocked(false);
+                }}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-black border border-zinc-800 text-white cursor-pointer focus:outline-none focus:border-[#00ff66]"
               >
-                <option value="artigianato">Artigianato &amp; Riparazioni</option>
-                <option value="ristorazione">Ristorazione &amp; Bar</option>
-                <option value="bio_agricoltura">Agricoltura &amp; KM0</option>
-                <option value="tecnologia">Informatica &amp; Elettronica</option>
-                <option value="ospitalita">Ospitalità &amp; B&amp;B</option>
+                <option value="artigianato">
+                  Artigianato &amp; Riparazioni {exclusiveFounders?.artigianato ? '(Esclusiva #1 Bloccata)' : '(Esclusiva #1 Libera)'}
+                </option>
+                <option value="ristorazione">
+                  Ristorazione &amp; Bar {exclusiveFounders?.ristorazione ? '(Esclusiva #1 Bloccata)' : '(Esclusiva #1 Libera)'}
+                </option>
+                <option value="bio_agricoltura">
+                  Agricoltura &amp; KM0 {exclusiveFounders?.bio_agricoltura ? '(Esclusiva #1 Bloccata)' : '(Esclusiva #1 Libera)'}
+                </option>
+                <option value="tecnologia">
+                  Informatica &amp; Elettronica {exclusiveFounders?.tecnologia ? '(Esclusiva #1 Bloccata)' : '(Esclusiva #1 Libera)'}
+                </option>
+                <option value="ospitalita">
+                  Ospitalità &amp; B&amp;B {exclusiveFounders?.ospitalita ? '(Esclusiva #1 Bloccata)' : '(Esclusiva #1 Libera)'}
+                </option>
               </select>
             </div>
 
@@ -352,6 +449,149 @@ export default function BusinessSponsorModal({
                 onChange={(e) => setCity(e.target.value)}
                 placeholder="Città"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-black border border-zinc-800 text-white focus:outline-none focus:border-[#00ff66]"
+              />
+            </div>
+          </div>
+
+          {/* Stato automatico Esclusiva #1 Categoria (max 1 commerciante per categoria) */}
+          <div
+            className={`p-3.5 rounded-xl border space-y-2.5 ${
+              isCategoryClaimed
+                ? 'bg-zinc-900/80 border-zinc-700'
+                : 'bg-emerald-950/35 border-emerald-500/60'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-2 flex-wrap">
+              <div className="space-y-1">
+                <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider">
+                  {isCategoryClaimed ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5 text-amber-400" />
+                      <span className="text-amber-300">
+                        Esclusiva #1 Categoria Bloccata ({EXCLUSIVE_CATEGORY_LABELS[category]})
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Award className="w-3.5 h-3.5 text-[#00ff66]" />
+                      <span className="text-[#00ff66]">
+                        Esclusiva #1 Categoria Libera ({EXCLUSIVE_CATEGORY_LABELS[category]})
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                {!isCategoryClaimed ? (
+                  <p className="text-[11px] text-emerald-100 leading-snug">
+                    Il primo commerciante che clicca per questa categoria ottiene automaticamente:
+                    {' '}<strong>Premio Fiducia ulteriore -{EXCLUSIVE_TRUST_DISCOUNT_PERCENT}%</strong> sull&apos;utilizzo futuro
+                    {' '}e <strong>Prova Gratuita {EXCLUSIVE_TRIAL_DAYS} giorni</strong> per App, Pagina Web pubblica e Mini-App installabile (nessuna approvazione manuale).
+                  </p>
+                ) : (
+                  <div className="space-y-1 text-[11px] text-zinc-300 leading-snug">
+                    <p>
+                      {isCategoryClaimedByMe
+                        ? 'Hai già rivendicato lo slot Esclusivo #1 per questa categoria con il tuo account.'
+                        : `Lo slot #1 Pagina Web + Mini-App per questa categoria è già stato assegnato automaticamente${
+                            currentFounderForCategory?.businessName
+                              ? ` (${currentFounderForCategory.businessName})`
+                              : ''
+                          }. Il pulsante esclusivo è bloccato.`}
+                    </p>
+                    <label className="flex items-center gap-2 pt-1 text-zinc-200 font-semibold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={allowStandardWhenLocked}
+                        onChange={(e) => setAllowStandardWhenLocked(e.target.checked)}
+                        className="accent-[#00ff66]"
+                      />
+                      <span>Pubblica comunque come vetrina standard solo in App (senza Pagina Web/Mini-App)</span>
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              {!isCategoryClaimed ? (
+                <span className="px-2 py-1 rounded-lg bg-[#00ff66] text-black font-black text-[10px] shrink-0 flex items-center gap-1">
+                  <Clock className="w-3 h-3" />
+                  <span>-{EXCLUSIVE_TRUST_DISCOUNT_PERCENT}% · {EXCLUSIVE_TRIAL_DAYS}GG GRATIS</span>
+                </span>
+              ) : (
+                <span className="px-2 py-1 rounded-lg bg-zinc-800 text-amber-300 font-bold text-[10px] shrink-0">
+                  {(() => {
+                    const days = getShopTrialRemainingDays(currentFounderForCategory?.trialEndsAt);
+                    return days !== null ? `Slot occupato · ${days}gg prova` : 'Slot occupato';
+                  })()}
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 pt-1">
+              {EXCLUSIVE_FOUNDER_CATEGORIES.map((catKey) => {
+                const taken = Boolean(exclusiveFounders?.[catKey]);
+                const selected = category === catKey;
+                return (
+                  <button
+                    key={catKey}
+                    type="button"
+                    disabled={taken && !selected}
+                    onClick={() => {
+                      if (!taken) {
+                        setCategory(catKey);
+                        setAllowStandardWhenLocked(false);
+                      }
+                    }}
+                    className={`px-2 py-1.5 rounded-lg border text-[10px] font-bold flex items-center justify-between gap-1 transition-colors ${
+                      taken
+                        ? 'bg-zinc-950 border-zinc-800 text-zinc-500 cursor-not-allowed'
+                        : selected
+                        ? 'bg-emerald-900/70 border-[#00ff66] text-white cursor-pointer'
+                        : 'bg-black border-zinc-800 text-zinc-300 hover:border-emerald-500 cursor-pointer'
+                    }`}
+                    title={
+                      taken
+                        ? `${EXCLUSIVE_CATEGORY_LABELS[catKey]}: Esclusiva #1 già assegnata`
+                        : `${EXCLUSIVE_CATEGORY_LABELS[catKey]}: Esclusiva #1 libera (-50% + 30gg)`
+                    }
+                  >
+                    <span className="truncate">{EXCLUSIVE_CATEGORY_LABELS[catKey].split('&')[0].trim()}</span>
+                    {taken ? (
+                      <Lock className="w-3 h-3 text-amber-400 shrink-0" />
+                    ) : (
+                      <span className="text-[#00ff66] shrink-0">#1</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="font-bold text-zinc-200 text-[11px] block">Tipologia attività</label>
+              <select
+                value={activityType}
+                onChange={(e) => setActivityType(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-black border border-zinc-800 text-white cursor-pointer focus:outline-none focus:border-[#00ff66]"
+              >
+                {MERCHANT_ACTIVITY_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="font-bold text-zinc-200 text-[11px] block">
+                Zona / Itinerario oggi (opzionale)
+              </label>
+              <input
+                type="text"
+                value={itineraryNote}
+                onChange={(e) => setItineraryNote(e.target.value)}
+                placeholder="Es. Mercato centrale, tratta nord, disponibile in zona"
+                maxLength={180}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-black border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:border-[#00ff66]"
               />
             </div>
           </div>
@@ -621,16 +861,24 @@ export default function BusinessSponsorModal({
             </div>
             <button
               type="submit"
-              disabled={isPaying || isAdGatePlaying}
-              className="px-5 py-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] disabled:opacity-50 text-black text-xs font-black flex items-center gap-2 cursor-pointer"
+              disabled={isPaying || isAdGatePlaying || isExclusiveBlockedForSubmit}
+              className="px-5 py-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] disabled:opacity-50 disabled:cursor-not-allowed text-black text-xs font-black flex items-center gap-2 cursor-pointer"
             >
-              <Store className="w-4 h-4 text-black" />
+              {isExclusiveBlockedForSubmit ? (
+                <Lock className="w-4 h-4 text-black" />
+              ) : (
+                <Store className="w-4 h-4 text-black" />
+              )}
               <span>
                 {isAdGatePlaying
                   ? 'Spot Ads...'
                   : isPaying
                     ? 'Attivazione...'
-                    : `Attiva (${effectivePiAmount} π)`}
+                    : isExclusiveBlockedForSubmit
+                      ? 'Categoria Esclusiva #1 Bloccata'
+                      : !isCategoryClaimed
+                        ? `Attiva Esclusiva #1 (${effectivePiAmount} π)`
+                        : `Pubblica in App (${effectivePiAmount} π)`}
               </span>
             </button>
           </div>

@@ -2,8 +2,8 @@
 // Calcolo astronomico e tracciamento orbitale REALE tramite API pubblica CelesTrak GP/OMM.
 // Regole rigorose:
 // 1. Nessuna orbita, coordinata geografica o telemetria inventata o simulata.
-// 2. I 6 satelliti corrispondenti a veicoli spaziali fisici reali usano esclusivamente elementi OMM ufficiali CelesTrak (NORAD CATNR).
-// 3. I 2 canali logici esclusivamente applicativi (GATEWAY-RELAIS, BEACON-BUSINESS) hanno noradId = null e dichiarano esplicitamente l'assenza di tracciamento orbitale fisico.
+// 2. I 13 satelliti comprendono 12 veicoli spaziali fisici reali tracciati con elementi OMM ufficiali CelesTrak (NORAD CATNR).
+// 3. Il canale logico esclusivamente applicativo (TRACKTRICK_SAT) ha noradId = null e dichiara esplicitamente l'assenza di tracciamento orbitale fisico.
 // 4. Se i dati reali non sono disponibili (rete assente / errore CelesTrak), lo stato viene dichiarato esplicitamente come 'unavailable' con lat/lng/quota null.
 
 import {
@@ -183,11 +183,13 @@ export const TRACKABLE_SATELLITES_METADATA: Record<SatelliteId, SatelliteCatalog
   },
   TRACKTRICK_SAT: {
     satelliteId: 'TRACKTRICK_SAT',
-    noradId: 42063,
-    officialName: 'SENTINEL-2B',
-    operator: 'ESA Copernicus (Open Telemetry)',
-    orbitRegime: 'LEO-SSO',
-    isPhysicalSpacecraft: true,
+    noradId: null,
+    officialName: 'TRACK & TRICK (Canale Logico)',
+    operator: 'HAVE2WANT PLUS (Canale Logico Applicativo)',
+    orbitRegime: 'LOGICAL',
+    isPhysicalSpacecraft: false,
+    nonPhysicalReason:
+      'Canale logico applicativo dedicato alla comparazione neutrale e alla trasparenza prezzi: non corrisponde a un veicolo spaziale fisico tracciabile su CelesTrak.',
   },
 };
 

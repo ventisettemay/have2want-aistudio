@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { computeSellerReputation } from '@/lib/verifiedReviewsService';
+import defaultListingImg from '@/assets/images/usato_tech_vintage_1798276945995.jpg';
 
 export interface ListingDetailItem {
   id: string;
@@ -90,7 +91,7 @@ export const ListingDetailModal: React.FC<ListingDetailModalProps> = ({
     });
   }
   if (allImages.length === 0) {
-    allImages.push('https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&q=80');
+    allImages.push(defaultListingImg);
   }
 
   const activeImage = allImages[selectedImageIndex] || allImages[0];

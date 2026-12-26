@@ -29,7 +29,12 @@ import {
   InvertedTNavigatorOverlay,
 } from './InvertedTPages';
 import ProfileWalletModal from './ProfileWalletModal';
-import { SATELLITE_TO_CHANNEL, resolveSatelliteChannel } from '@/lib/satelliteModularEngine';
+import {
+  SATELLITE_TO_CHANNEL,
+  resolveSatelliteChannel,
+  INITIAL_SATELLITES_CATALOG,
+  satelliteEngine,
+} from '@/lib/satelliteModularEngine';
 import { subscribeSyncMessages } from '@/lib/freeServicesConfig';
 import { COUNTRIES } from '@/data/countries';
 import { SPONSORED_BUSINESSES, ITALIAN_REGIONS } from '@/data/regions';
@@ -451,6 +456,9 @@ export default function MapView3DContainer({
   const [pickupRouteTarget, setPickupRouteTarget] = useState(null);
   const [focusedSatelliteId, setFocusedSatelliteId] = useState(externalFocusedSatelliteId);
   const [focusSatelliteTrigger, setFocusSatelliteTrigger] = useState(externalFocusSatelliteTrigger);
+  const [isolatedSatelliteId, setIsolatedSatelliteId] = useState(null);
+  const [isOrbitalHubOpen, setIsOrbitalHubOpen] = useState(false);
+  const [orbitalHubSatId, setOrbitalHubSatId] = useState(null);
   const [focusedListingState, setFocusedListingState] = useState({ id: null, trigger: 0 });
   const [focusedPulseState, setFocusedPulseState] = useState({ id: null, trigger: 0 });
   const [trackTrickQueryState, setTrackTrickQueryState] = useState({ query: '', trigger: 0 });
@@ -569,6 +577,36 @@ export default function MapView3DContainer({
     },
     [setHorizontal, setVertical, onActiveSatelliteChannelChange]
   );
+
+  const handleIsolateSatelliteOnGlobe = useCallback(
+    (satId) => {
+      if (!satId) return;
+      setIsolatedSatelliteId(satId);
+      setFocusedSatelliteId(satId);
+      setFocusSatelliteTrigger((prev) => prev + 1);
+      setOrbitalHubSatId(satId);
+      INITIAL_SATELLITES_CATALOG.forEach((sat) => {
+        satelliteEngine.setSatelliteActive(sat.id, sat.id === satId);
+      });
+      const resolved = resolveSatelliteToInvertedT(satId);
+      const nextChannel = resolved.satelliteChannel || null;
+      setActiveSatellite(nextChannel);
+      if (onActiveSatelliteChannelChange) {
+        onActiveSatelliteChannelChange(nextChannel);
+      }
+    },
+    [onActiveSatelliteChannelChange]
+  );
+
+  const handleClearSatelliteIsolation = useCallback(() => {
+    setIsolatedSatelliteId(null);
+    setFocusedSatelliteId(null);
+    satelliteEngine.applyPreset('RIPRISTINA_TUTTI');
+    setActiveSatellite(null);
+    if (onActiveSatelliteChannelChange) {
+      onActiveSatelliteChannelChange(null);
+    }
+  }, [onActiveSatelliteChannelChange]);
 
   useEffect(() => {
     if (externalFocusedSatelliteId) {
@@ -943,6 +981,7 @@ export default function MapView3DContainer({
   // - In HOME (3D): centro libero per ruotare Globo/Mappa; bande alta/bassa per livello verticale; 20% inferiore per swipe orizzontale
   // - Fuori HOME (12 pagine): swipe orizzontale attivo su tutta la pagina (esclusi input, canvas, scroller orizzontali e header)
   const viewportTouchStartRef = useRef(null);
+  const lastSwipeNavAtRef = useRef(0);
   const swipeStateRef = useRef({
     horizontalIndex,
     verticalLevel,
@@ -953,6 +992,7 @@ export default function MapView3DContainer({
     verticalLevel,
     hasModalOpen: Boolean(
       isPiHubOpen ||
+        isOrbitalHubOpen ||
         isCarpoolModalOpen ||
         isStreetViewOpen ||
         isRadarModalOpen ||
@@ -963,7 +1003,7 @@ export default function MapView3DContainer({
 
   useEffect(() => {
     const HARD_NO_SWIPE_SELECTOR =
-      'input[type="range"], textarea, select, [contenteditable="true"], [data-no-swipe="true"], #have2want-main-header';
+      'input[type="range"], textarea, select, [contenteditable="true"], [data-no-swipe="true"], #have2want-main-header, [role="dialog"], [aria-modal="true"]';
 
     const isActivelyFocusedInput = (target) => {
       if (!target || typeof target.closest !== 'function') return false;
@@ -983,8 +1023,13 @@ export default function MapView3DContainer({
       return false;
     };
 
-    const isCanvasTarget = (target) =>
-      Boolean(target && typeof target.closest === 'function' && target.closest('canvas'));
+    const isCanvasTarget = (target) => {
+      if (!target || typeof target.closest !== 'function') return false;
+      const canvas = target.closest('canvas');
+      if (!canvas) return false;
+      if (canvas.getAttribute('data-allow-horizontal-swipe') === 'true') return false;
+      return true;
+    };
 
     const shouldIgnoreGestureTarget = (target) => {
       if (!target || typeof target.closest !== 'function') return false;
@@ -994,7 +1039,11 @@ export default function MapView3DContainer({
       return isHorizontalScrollableAncestor(target);
     };
 
-    const beginGesture = (x, y, target, isTouch) => {
+    const beginGesture = (x, y, target, isTouch, event) => {
+      if (event?.defaultPrevented) {
+        viewportTouchStartRef.current = null;
+        return;
+      }
       if (swipeStateRef.current.hasModalOpen) {
         viewportTouchStartRef.current = null;
         return;
@@ -1011,6 +1060,9 @@ export default function MapView3DContainer({
       const isHome = swipeStateRef.current.horizontalIndex === HOME_HORIZONTAL_INDEX;
       const isCanvas = isCanvasTarget(target);
       const isHorizontalScroller = isHorizontalScrollableAncestor(target);
+      const isInteractiveControl = Boolean(
+        target?.closest?.('button, a, input, select, textarea, [data-no-swipe="true"]')
+      );
 
       if (isHome) {
         const inSwipeBand = inTopBand || inBottomBand || inBottom20;
@@ -1018,7 +1070,11 @@ export default function MapView3DContainer({
           viewportTouchStartRef.current = null;
           return;
         }
-      } else if (isCanvas || isHorizontalScroller) {
+        if (inSwipeBand && (isHorizontalScroller || isInteractiveControl)) {
+          viewportTouchStartRef.current = null;
+          return;
+        }
+      } else if (isHorizontalScroller) {
         viewportTouchStartRef.current = null;
         return;
       }
@@ -1036,10 +1092,13 @@ export default function MapView3DContainer({
       };
     };
 
-    const finishGesture = (x, y, isTouch) => {
+    const finishGesture = (x, y, isTouch, event) => {
       const start = viewportTouchStartRef.current;
       viewportTouchStartRef.current = null;
-      if (!start || start.isTouch !== isTouch) return;
+      if (!start || start.isTouch !== isTouch || event?.defaultPrevented) return;
+
+      const now = Date.now();
+      if (now - lastSwipeNavAtRef.current < 260) return;
 
       const dx = x - start.x;
       const dy = y - start.y;
@@ -1054,8 +1113,13 @@ export default function MapView3DContainer({
       const { horizontalIndex: hIdx, verticalLevel: vLvl } = swipeStateRef.current;
 
       if (dir === 'LEFT' || dir === 'RIGHT') {
-        if (start.isHorizontalScroller || start.isCanvas) return;
-        if (hIdx === HOME_HORIZONTAL_INDEX && !start.inBottom20) return;
+        if (start.isHorizontalScroller) return;
+        if (hIdx === HOME_HORIZONTAL_INDEX) {
+          if (start.isCanvas && !start.inBottom20 && !start.inBottomBand) return;
+        } else if (start.isCanvas) {
+          return;
+        }
+        lastSwipeNavAtRef.current = now;
         setHorizontal(wrapHorizontalIndex(hIdx + (dir === 'LEFT' ? 1 : -1)));
         return;
       }
@@ -1063,10 +1127,12 @@ export default function MapView3DContainer({
       // Ruota verticale continua attiva SOLO partendo da HOME
       if (hIdx === HOME_HORIZONTAL_INDEX && (dir === 'UP' || dir === 'DOWN')) {
         if (start.inTopBand || start.inBottomBand) {
+          lastSwipeNavAtRef.current = now;
           setVertical(wrapVerticalLevel(vLvl + (dir === 'UP' ? 1 : -1)));
         } else if (vLvl === 3 && dir === 'DOWN') {
           const scrollable = start.target?.closest?.('.overflow-y-auto');
           if (!scrollable || scrollable.scrollTop <= 4) {
+            lastSwipeNavAtRef.current = now;
             setVertical(wrapVerticalLevel(vLvl - 1));
           }
         }
@@ -1083,7 +1149,7 @@ export default function MapView3DContainer({
         return;
       }
       const t = e.touches[0];
-      beginGesture(t.clientX, t.clientY, e.target, true);
+      beginGesture(t.clientX, t.clientY, e.target, true, e);
     };
 
     const onWindowTouchEnd = (e) => {
@@ -1092,17 +1158,17 @@ export default function MapView3DContainer({
         clearGesture();
         return;
       }
-      finishGesture(t.clientX, t.clientY, true);
+      finishGesture(t.clientX, t.clientY, true, e);
     };
 
     const onWindowPointerDown = (e) => {
       if (e.pointerType === 'touch' || e.button !== 0) return;
-      beginGesture(e.clientX, e.clientY, e.target, false);
+      beginGesture(e.clientX, e.clientY, e.target, false, e);
     };
 
     const onWindowPointerUp = (e) => {
       if (e.pointerType === 'touch') return;
-      finishGesture(e.clientX, e.clientY, false);
+      finishGesture(e.clientX, e.clientY, false, e);
     };
 
     window.addEventListener('touchstart', onWindowTouchStart, { passive: true });
@@ -1253,8 +1319,14 @@ export default function MapView3DContainer({
               onToggleFullscreen={handleToggleFullscreen}
               focusedSatelliteId={focusedSatelliteId}
               focusSatelliteTrigger={focusSatelliteTrigger}
+              isolatedSatelliteId={isolatedSatelliteId}
+              onIsolateSatellite={handleIsolateSatelliteOnGlobe}
+              onClearSatelliteIsolation={handleClearSatelliteIsolation}
               onOpenSatellite={(satIdentifier) => {
-                if (satIdentifier === 'FLEET_CONTROLS') return;
+                if (satIdentifier === 'FLEET_CONTROLS') {
+                  setIsOrbitalHubOpen(true);
+                  return;
+                }
                 const resolved = resolveSatelliteToInvertedT(satIdentifier);
                 navigateByInvertedTRoute(satIdentifier);
                 const label =
@@ -1265,6 +1337,23 @@ export default function MapView3DContainer({
               }}
             />
           </div>
+
+          <OrbitalSatellitesHub
+            showFloatingDock={false}
+            isOpen={isOrbitalHubOpen}
+            onOpenChange={setIsOrbitalHubOpen}
+            selectedSatelliteId={orbitalHubSatId}
+            isolatedSatelliteId={isolatedSatelliteId}
+            onLaunchSatellite={(satId) => {
+              navigateByInvertedTRoute(satId);
+            }}
+            onFocusSatelliteOnGlobe={(satId) => {
+              setFocusedSatelliteId(satId);
+              setFocusSatelliteTrigger((prev) => prev + 1);
+            }}
+            onIsolateSatellite={handleIsolateSatelliteOnGlobe}
+            onShowAllSatellites={handleClearSatelliteIsolation}
+          />
 
 
 
@@ -1568,6 +1657,22 @@ export default function MapView3DContainer({
               externalSearchQuery={searchQuery}
               externalCategory={selectedCategory === 'ALL' ? 'ALL' : selectedCategory}
               currentUser={currentProfile}
+              internalMerchants={sponsoredBusinesses}
+              onSelectMerchant={(biz) => {
+                setSelectedMerchantModal(biz);
+                setHorizontal(1);
+              }}
+              onLocateMerchant={(biz) => {
+                const coords = extractSafeCoords(biz);
+                if (coords) {
+                  setTargetCoords(coords);
+                  setHasMountedUrbano(true);
+                  setHorizontal(HOME_HORIZONTAL_INDEX);
+                  setVertical(2);
+                } else {
+                  toast.error(`Coordinate non disponibili per ${biz?.name || 'questa attività'}`);
+                }
+              }}
               onVerifyProduct={(prod) => handleOpenTrackTrickWithQuery(prod?.title || prod?.sku || '')}
               onOpenMarketplace={() => setHorizontal(6)}
               onLocateOnMap={() => {
@@ -1638,6 +1743,24 @@ export default function MapView3DContainer({
               onClose={() => setHorizontal(HOME_HORIZONTAL_INDEX)}
               currentUser={currentProfile}
               countryCode={selectedCountry?.code || 'GLOBAL'}
+              userLocationLabel={safeGeoContext.label}
+              userCoords={safeGeoContext.coords}
+              internalMerchants={sponsoredBusinesses}
+              onSelectMerchant={(biz) => {
+                setSelectedMerchantModal(biz);
+                setHorizontal(1);
+              }}
+              onLocateMerchant={(biz) => {
+                const coords = extractSafeCoords(biz);
+                if (coords) {
+                  setTargetCoords(coords);
+                  setHasMountedUrbano(true);
+                  setHorizontal(HOME_HORIZONTAL_INDEX);
+                  setVertical(2);
+                } else {
+                  toast.error(`Coordinate non disponibili per ${biz?.name || 'questa attività'}`);
+                }
+              }}
               onTriggerHandshake={onTriggerHandshake}
               onPickupRoute={handleKmZeroPickupRoute}
               onOpenChat={(merchantId) =>

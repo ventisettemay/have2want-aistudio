@@ -12,12 +12,14 @@ import {
   ShieldCheck,
   Send,
   Palette,
+  Radio,
 } from 'lucide-react';
 import { resolveApiUrl } from '@/lib/apiConfig';
 import { getClientAuthHeaders } from '@/lib/clientAuthHeaders';
 import { getCurrentPiAccessToken } from '@/lib/piSdkService';
 import { FREE_STOCK_PRESETS, generateClientSidePattern } from '@/lib/creativeImageGenerator';
 import DisappearingAdBanner from './DisappearingAdBanner';
+import VoiceAdCreatorModal from './VoiceAdCreatorModal';
 
 export type CreativeFormat = '300x250' | '728x90' | '320x50' | '1080x1080' | '1200x628' | 'custom';
 
@@ -48,6 +50,7 @@ const BOTTOM_VISUAL_PRESETS: Array<{
   title: string;
   subtitle: string;
   cta: string;
+  previewImage: string;
 }> = [
   {
     id: 'preset_locandina_km0',
@@ -58,6 +61,7 @@ const BOTTOM_VISUAL_PRESETS: Array<{
     title: 'Evento & Offerta Km 0',
     subtitle: 'Scambio diretto e pagamento in Pi Coin',
     cta: 'Scopri in zona',
+    previewImage: '/templates/preset_locandina_1080x1080.svg',
   },
   {
     id: 'preset_ad_box',
@@ -68,6 +72,7 @@ const BOTTOM_VISUAL_PRESETS: Array<{
     title: 'Promo Attività Locale',
     subtitle: 'Solo prodotti verificati · Zero fiat',
     cta: 'Apri vetrina',
+    previewImage: '/templates/preset_ad_300x250.svg',
   },
   {
     id: 'preset_locandina_oro',
@@ -78,6 +83,7 @@ const BOTTOM_VISUAL_PRESETS: Array<{
     title: 'Speciale Pioneer π',
     subtitle: 'Vantaggi dedicati nella tua città',
     cta: 'Usa Pi Coin',
+    previewImage: '/templates/preset_locandina_1200x628.svg',
   },
   {
     id: 'preset_ad_strip',
@@ -88,6 +94,7 @@ const BOTTOM_VISUAL_PRESETS: Array<{
     title: 'Offerta Lampo H2W',
     subtitle: 'Confronta e ordina in app senza commissioni',
     cta: 'Vedi ora',
+    previewImage: '/templates/preset_strip_728x90.svg',
   },
   {
     id: 'preset_ad_mobile',
@@ -98,6 +105,7 @@ const BOTTOM_VISUAL_PRESETS: Array<{
     title: 'Bottega Aperta',
     subtitle: 'Ritiro Km 0 in giornata',
     cta: 'Vai',
+    previewImage: '/templates/preset_mobile_320x50.svg',
   },
 ];
 
@@ -170,6 +178,7 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
   const [mediaItems, setMediaItems] = useState<Array<{ id: string; fileUrl: string; fileName: string }>>([]);
   const [projectName, setProjectName] = useState<string>('Creatività H2W');
   const [isFreePresetsOpen, setIsFreePresetsOpen] = useState(false);
+  const [voiceAdModalOpen, setVoiceAdModalOpen] = useState(false);
 
   const applyPresetStockPhoto = (preset: (typeof FREE_STOCK_PRESETS)[0]) => {
     const targetUrl = preset.fullUrl || preset.url;
@@ -274,7 +283,21 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
     setTitle(preset.title);
     setSubtitle(currentCity ? `${preset.subtitle} · ${currentCity}` : preset.subtitle);
     setCta(preset.cta);
-    toast.success(`${preset.label} applicata`);
+    setBgImage(preset.previewImage);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (img.complete && img.naturalWidth > 0) {
+        imgRef.current = img;
+        draw();
+      }
+    };
+    img.onerror = () => {
+      imgRef.current = null;
+      draw();
+    };
+    img.src = preset.previewImage;
+    toast.success(`${preset.label} caricata nel canvas`);
   };
 
   const applyPixelFilter = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) => {
@@ -322,6 +345,11 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
         // Ignora errore di decodifica immagine su canvas
       }
       ctx.restore();
+    }
+
+    const isSvgTemplateActive = Boolean(bgImage && bgImage.startsWith('/templates/'));
+    if (isSvgTemplateActive && imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+      return;
     }
 
     ctx.strokeStyle = accentColor;
@@ -586,9 +614,19 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
         <div className="flex-1 flex flex-col md:flex-row min-h-0">
           {/* Colonna Sinistra: AI Testuale & Controlli */}
           <div className="w-full md:w-[420px] bg-zinc-900/35 p-4 shrink-0 flex flex-col gap-3 md:min-h-0 md:overflow-y-auto overscroll-y-contain">
-            <div className="flex items-center gap-2 pb-1 border-b border-white/10">
-              <Palette className="w-4 h-4 text-[#00ff66] shrink-0" />
-              <h2 className="text-sm font-black tracking-tight text-white">Creative Studio</h2>
+            <div className="flex items-center justify-between pb-1 border-b border-white/10">
+              <div className="flex items-center gap-2">
+                <Palette className="w-4 h-4 text-[#00ff66] shrink-0" />
+                <h2 className="text-sm font-black tracking-tight text-white">Creative Studio</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVoiceAdModalOpen(true)}
+                className="px-2.5 py-1 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 hover:text-white font-bold text-[10px] flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Radio className="w-3.5 h-3.5 text-[#00ff66] animate-pulse" />
+                <span>Spot Audio Radio H2W</span>
+              </button>
             </div>
             {/* Testo breve di non responsabilità dentro il pannello testuale sinistro */}
             <div className="p-3 bg-zinc-900/90 text-[11px] leading-relaxed text-zinc-300 space-y-2">
@@ -943,6 +981,7 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
               ref={canvasRef}
               width={dimensions.w}
               height={dimensions.h}
+              data-allow-horizontal-swipe="true"
               className="block max-w-full max-h-[52vh] object-contain shadow-2xl"
             />
             <span className="mt-2 px-2 py-0.5 bg-zinc-900 text-zinc-400 text-[10px] font-mono">
@@ -973,22 +1012,23 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
                     isSelected ? 'ring-1 ring-[#00ff66]' : ''
                   }`}
                 >
-                  <div
-                    style={{ backgroundColor: tpl.bg, color: tpl.color }}
-                    className="w-full h-20 p-2.5 flex flex-col justify-between"
-                  >
-                    <span className="text-[9px] uppercase tracking-wider opacity-75">{preset.kind}</span>
-                    <span className="text-[11px] font-black leading-tight line-clamp-2">{preset.title}</span>
-                    <span
-                      style={{ backgroundColor: tpl.accent }}
-                      className="self-start px-1.5 py-0.5 text-[9px] font-black text-black"
-                    >
-                      {preset.cta}
-                    </span>
+                  <div className="w-full h-24 relative overflow-hidden bg-zinc-900 flex items-center justify-center p-1">
+                    <img
+                      src={preset.previewImage}
+                      alt={preset.label}
+                      className="w-full h-full object-contain transition-transform duration-200"
+                      loading="lazy"
+                    />
+                    <div className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/80 text-[9px] font-black uppercase tracking-wider text-emerald-400">
+                      {preset.kind}
+                    </div>
                   </div>
-                  <div className="px-2 py-1.5">
+                  <div className="px-2.5 py-2 bg-zinc-950">
                     <div className="text-[11px] font-bold text-white truncate">{preset.label}</div>
-                    <div className="text-[10px] text-zinc-400 truncate">{preset.format}</div>
+                    <div className="text-[10px] text-zinc-400 truncate flex items-center justify-between mt-0.5">
+                      <span>{preset.format}</span>
+                      <span className="text-[9px] text-[#00ff66] font-semibold">{preset.cta}</span>
+                    </div>
                   </div>
                 </button>
               );
@@ -1026,6 +1066,14 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
               </div>
             </div>
           </div>
+        )}
+        {voiceAdModalOpen && (
+          <VoiceAdCreatorModal
+            isOpen={voiceAdModalOpen}
+            onClose={() => setVoiceAdModalOpen(false)}
+            defaultCity={currentCity}
+            defaultSellerName={currentBusinessName}
+          />
         )}
       </div>
     </div>

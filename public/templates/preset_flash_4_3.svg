@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 810" width="1080" height="810">
+  <defs>
+    <radialGradient id="flashBg" cx="30%" cy="30%" r="80%">
+      <stop offset="0%" stop-color="#4c0519"/>
+      <stop offset="60%" stop-color="#1f020a"/>
+      <stop offset="100%" stop-color="#050505"/>
+    </radialGradient>
+    <linearGradient id="roseGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fb7185"/>
+      <stop offset="100%" stop-color="#f43f5e"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1080" height="810" fill="url(#flashBg)"/>
+  <rect x="28" y="28" width="1024" height="754" fill="none" stroke="#fb7185" stroke-width="2" opacity="0.3" rx="16"/>
+
+  <g transform="translate(80, 100)">
+    <rect width="220" height="38" rx="19" fill="#fb7185" opacity="0.2"/>
+    <text x="20" y="24" fill="#fb7185" font-family="system-ui, sans-serif" font-size="14" font-weight="900" letter-spacing="2">CLIP FLASH 4:3</text>
+
+    <text x="0" y="100" fill="#ffffff" font-family="system-ui, sans-serif" font-size="52" font-weight="900">Offerta Lampo Pioneer</text>
+    <text x="0" y="160" fill="url(#roseGrad)" font-family="system-ui, sans-serif" font-size="52" font-weight="900">Solo Prodotti Verificati</text>
+
+    <text x="0" y="230" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="22" font-weight="500">
+      Formato versatile per clip promo veloci con visualizzazione e condivisione istantanea.
+    </text>
+
+    <g transform="translate(0, 300)">
+      <rect width="280" height="56" rx="28" fill="url(#roseGrad)"/>
+      <text x="140" y="36" fill="#1f020a" font-family="system-ui, sans-serif" font-size="18" font-weight="900" text-anchor="middle">CREA ORA</text>
+    </g>
+  </g>
+
+  <g transform="translate(880, 400)">
+    <circle cx="0" cy="0" r="90" fill="#0f0105" stroke="#fb7185" stroke-width="3"/>
+    <polygon points="-16,-28 -16,28 32,0" fill="#fb7185"/>
+  </g>
+
+  <text x="1010" y="750" fill="#fb7185" opacity="0.4" font-family="monospace" font-size="14" text-anchor="end">4:3 · FLASH 1080×810</text>
+</svg>

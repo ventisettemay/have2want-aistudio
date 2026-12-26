@@ -34,6 +34,9 @@ interface SpacecraftInspectorModalProps {
   onLaunchChannel: (satelliteId: SatelliteId) => void;
   onSelectSatellite?: (satelliteId: SatelliteId) => void;
   onFocusSatelliteOnGlobe?: (satelliteId: SatelliteId) => void;
+  onIsolateSatellite?: (satelliteId: SatelliteId) => void;
+  onShowAllSatellites?: () => void;
+  isolatedSatelliteId?: SatelliteId | null;
   initialTab?: 'INSPECTOR' | 'CONTROLS';
 }
 
@@ -55,6 +58,9 @@ export default function SpacecraftInspectorModal({
   onLaunchChannel,
   onSelectSatellite,
   onFocusSatelliteOnGlobe,
+  onIsolateSatellite,
+  onShowAllSatellites,
+  isolatedSatelliteId = null,
 }: SpacecraftInspectorModalProps) {
   const [telemetryMap, setTelemetryMap] = useState<Record<SatelliteId, SatelliteTelemetry>>(() =>
     satelliteTelemetryStore.getSnapshot(new Date())
@@ -148,16 +154,8 @@ export default function SpacecraftInspectorModal({
                 </span>
                 <span className="text-zinc-600">·</span>
                 <span className="text-[10px] font-bold" style={{ color: currentConfirmed.color }}>
-                  {currentEngineSat.codeName}
+                  {currentConfirmed.codeName}
                 </span>
-                {currentEngineSat.noradId && (
-                  <>
-                    <span className="text-zinc-600">·</span>
-                    <span className="text-[10px] font-mono text-zinc-400">
-                      NORAD {currentEngineSat.noradId}
-                    </span>
-                  </>
-                )}
               </div>
               <h2 className="text-base sm:text-lg font-black tracking-tight text-white">
                 {currentConfirmed.name}
@@ -186,17 +184,15 @@ export default function SpacecraftInspectorModal({
           >
             <div>
               <span className="text-[10px] font-mono font-bold tracking-wider text-zinc-400 uppercase">
-                Designazione &amp; Stato Tracciamento Reale
+                Stato Canale Orbitale
               </span>
               <h3 className="text-xl sm:text-2xl font-black text-white mt-0.5">
-                {currentTelemetry?.objectName ||
-                  currentEngineSat.officialDesignation ||
-                  currentEngineSat.codeName}
+                {currentConfirmed.name}
               </h3>
               <p className="text-[11px] text-zinc-400 font-medium mt-1">
                 {currentEngineSat.isPhysicalSpacecraft
-                  ? `Operatore: ${currentTelemetry?.operator || 'Orbita Reale'} • Fonte: ${currentTelemetry?.source || 'CelesTrak GP/OMM'}`
-                  : 'Canale applicativo HAVE2WANT'}
+                  ? 'Riferimento orbitale in tempo reale • HAVE2WANT PLUS'
+                  : 'Canale applicativo HAVE2WANT PLUS'}
               </p>
             </div>
 
@@ -234,12 +230,8 @@ export default function SpacecraftInspectorModal({
                   </div>
                   <div className="col-span-2 sm:col-span-4 px-3 py-2 rounded-xl bg-emerald-950/30 border border-emerald-500/25 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-zinc-300">
                     <span>
-                      📡 NORAD CATNR: <strong className="text-white">{currentTelemetry.noradId}</strong> • Propagatore:{' '}
-                      <strong className="text-sky-300">
-                        {currentTelemetry.propagationModel || 'SGP4/SDP4 (satellite.js)'}
-                      </strong>{' '}
-                      • Regime: <strong className="text-emerald-300">{currentTelemetry.orbitRegime}</strong> •
-                      Inclinazione:{' '}
+                      📡 Canale: <strong className="text-white">{currentConfirmed.codeName}</strong> • Regime:{' '}
+                      <strong className="text-emerald-300">{currentTelemetry.orbitRegime}</strong> • Inclinazione:{' '}
                       <strong className="text-white">{currentTelemetry.inclinationDeg?.toFixed(2)}°</strong> • Periodo:{' '}
                       <strong className="text-white">{currentTelemetry.periodMinutes?.toFixed(1)} min</strong>
                     </span>
@@ -267,7 +259,7 @@ export default function SpacecraftInspectorModal({
                   <div className="flex items-center gap-2">
                     <RefreshCw className="w-4 h-4 text-sky-400 animate-spin" />
                     <span>
-                      Caricamento elementi orbitali reali CelesTrak GP/OMM (NORAD {currentEngineSat.noradId})...
+                      Aggiornamento orbita reale in corso...
                     </span>
                   </div>
                 </div>
@@ -279,7 +271,7 @@ export default function SpacecraftInspectorModal({
                       <div className="font-bold text-white">Dati orbitali non disponibili</div>
                       <p className="text-[11px] text-zinc-300 mt-0.5">
                         {currentTelemetry?.unavailableReason ||
-                          'Elementi CelesTrak momentaneamente non raggiungibili.'}
+                          'Posizione orbitale momentaneamente non raggiungibile.'}
                       </p>
                     </div>
                   </div>
@@ -290,7 +282,7 @@ export default function SpacecraftInspectorModal({
                     className="px-3 py-1.5 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingTelemetry ? 'animate-spin' : ''}`} />
-                    <span>Riprova CelesTrak</span>
+                    <span>Riprova aggiornamento</span>
                   </button>
                 </div>
               )}
@@ -339,6 +331,27 @@ export default function SpacecraftInspectorModal({
                 </button>
               )}
 
+              {onIsolateSatellite && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    if (isolatedSatelliteId === currentEngineSat.id && onShowAllSatellites) {
+                      onShowAllSatellites();
+                    } else {
+                      onIsolateSatellite(currentEngineSat.id);
+                    }
+                  }}
+                  className="sm:flex-1 py-3 px-4 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 border border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 cursor-pointer transition-all"
+                >
+                  <span>
+                    {isolatedSatelliteId === currentEngineSat.id
+                      ? 'Mostra Tutti (13)'
+                      : 'Solo Questo sul Globo'}
+                  </span>
+                </button>
+              )}
+
               <button
                 onClick={() => {
                   onClose();
@@ -360,7 +373,7 @@ export default function SpacecraftInspectorModal({
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">
-                Flotta Completa ({totalCount} Satelliti • {liveTrackedCount}/{totalCount} Tracciati Live CelesTrak SGP4)
+                Flotta Completa ({totalCount} Satelliti • {liveTrackedCount}/{totalCount} Aggiornati Live)
               </span>
               <div className="flex items-center gap-1 text-xs">
                 <button

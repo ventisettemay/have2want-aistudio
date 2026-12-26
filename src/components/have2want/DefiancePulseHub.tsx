@@ -290,6 +290,7 @@ export default function DefiancePulseHub({
   const videoCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
   const touchStartYRef = useRef<number | null>(null);
+  const touchStartXRef = useRef<number | null>(null);
   const lastWheelAtRef = useRef<number>(0);
   const lastTapAtRef = useRef<number>(0);
 
@@ -624,14 +625,18 @@ export default function DefiancePulseHub({
   const handleStageTouchStart = (e: React.TouchEvent) => {
     if (isCommentsDrawerOpen || showPublishComposer) return;
     touchStartYRef.current = e.touches[0]?.clientY ?? null;
+    touchStartXRef.current = e.touches[0]?.clientX ?? null;
   };
 
   const handleStageTouchEnd = (e: React.TouchEvent) => {
     if (touchStartYRef.current === null || isCommentsDrawerOpen || showPublishComposer) return;
     const endY = e.changedTouches[0]?.clientY ?? touchStartYRef.current;
+    const endX = e.changedTouches[0]?.clientX ?? (touchStartXRef.current ?? 0);
     const deltaY = endY - touchStartYRef.current;
+    const deltaX = endX - (touchStartXRef.current ?? endX);
     touchStartYRef.current = null;
-    if (Math.abs(deltaY) > 55) {
+    touchStartXRef.current = null;
+    if (Math.abs(deltaY) > 55 && Math.abs(deltaY) > Math.abs(deltaX) * 1.35) {
       goToVideoIndex(deltaY < 0 ? 1 : -1);
     }
   };
@@ -937,10 +942,9 @@ export default function DefiancePulseHub({
           onTouchEnd={handleStageTouchEnd}
           onWheel={handleStageWheel}
         >
-          {/* Video a tutto schermo (HTML5 / Embed / Canvas Full-Bleed) */}
+          {/* Video a tutto schermo (HTML5 / Embed / Canvas Full-Bleed) — controllo Play/Pausa confinato al pulsante centrale */}
           <div
-            onClick={handleStageClick}
-            className="absolute inset-0 w-full h-full cursor-pointer bg-black flex items-center justify-center"
+            className="absolute inset-0 w-full h-full bg-black flex items-center justify-center"
           >
             {resolvedVideoMedia && resolvedVideoMedia.isEmbed ? (
               <iframe
@@ -972,6 +976,7 @@ export default function DefiancePulseHub({
                 ref={videoCanvasRef}
                 width={900}
                 height={1400}
+                data-allow-horizontal-swipe="true"
                 className="w-full h-full object-cover block"
               />
             )}
@@ -979,12 +984,26 @@ export default function DefiancePulseHub({
             {/* Gradiente leggibilità inferiore */}
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-56 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
 
-            {/* Indicatore centrale Play / Pausa / Cuore */}
-            {!isPlayingVideo && !resolvedVideoMedia?.isEmbed && (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <div className="w-16 h-16 rounded-full bg-black/55 backdrop-blur-sm flex items-center justify-center text-white">
-                  <Play className="w-8 h-8 fill-white ml-1" />
-                </div>
+            {/* Pulsante fisso centrale Play / Pausa (unico punto di avvio/arresto video) */}
+            {!resolvedVideoMedia?.isEmbed && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-10">
+                <button
+                  type="button"
+                  data-no-swipe="true"
+                  onClick={handleStageClick}
+                  aria-label={isPlayingVideo ? 'Metti in pausa video' : 'Avvia video'}
+                  className={`pointer-events-auto w-16 h-16 rounded-full flex items-center justify-center text-white cursor-pointer transition-opacity ${
+                    isPlayingVideo
+                      ? 'bg-black/25 hover:bg-black/60 opacity-30 hover:opacity-100'
+                      : 'bg-black/60 backdrop-blur-sm opacity-100'
+                  }`}
+                >
+                  {isPlayingVideo ? (
+                    <Pause className="w-7 h-7 fill-white" />
+                  ) : (
+                    <Play className="w-8 h-8 fill-white ml-1" />
+                  )}
+                </button>
               </div>
             )}
 

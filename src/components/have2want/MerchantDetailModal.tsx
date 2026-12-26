@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Store,
   X,
@@ -13,12 +13,24 @@ import {
   Navigation,
   ChevronLeft,
   Plus,
-  Star,
+  Copy,
+  Share2,
+  QrCode,
+  ExternalLink,
+  Award,
+  Lock,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { classifyMerchantPin, computeMerchantTransparency, MerchantPinCategory } from '@/lib/merchantPinClassifier';
 import { executePiSdkPayment } from '@/lib/piSdkService';
 import { computeSellerReputation } from '@/lib/verifiedReviewsService';
+import {
+  buildMerchantPublicUrls,
+  copyPublicShopLink,
+  getMerchantActivityLabel,
+  getShopPublicAccessState,
+  sharePublicShopPage,
+} from '@/lib/merchantPublicSyncService';
 import VideoBannerAndPin from './VideoBannerAndPin';
 import PageHeader from './PageHeader';
 import VerifiedReviewModal from './VerifiedReviewModal';
@@ -50,6 +62,17 @@ export interface MerchantBusinessItem {
   website?: string;
   hours?: string;
   voiceIntro?: string;
+  activityType?: string;
+  itineraryNote?: string;
+  isAvailableToday?: boolean;
+  ownerUid?: string;
+  exclusiveCategoryFounder?: boolean;
+  exclusiveCategory?: string;
+  exclusiveDiscountPercent?: number;
+  trialDays?: number;
+  trialStartedAt?: string;
+  trialEndsAt?: string;
+  publicPageDisabled?: boolean;
 }
 
 interface MerchantDetailModalProps {
@@ -83,6 +106,46 @@ export default function MerchantDetailModal({
   const [piAmount, setPiAmount] = useState<string>('0.5');
   const [isPayingPi, setIsPayingPi] = useState(false);
   const [showReviewsModal, setShowReviewsModal] = useState(false);
+  const [showPublicQr, setShowPublicQr] = useState(false);
+  const [qrSvgMarkup, setQrSvgMarkup] = useState<string | null>(null);
+  const [qrLoadState, setQrLoadState] = useState<'idle' | 'loading' | 'ready' | 'missing'>('idle');
+
+  useEffect(() => {
+    setShowPublicQr(false);
+    setQrSvgMarkup(null);
+    setQrLoadState('idle');
+  }, [selectedBusiness?.id]);
+
+  useEffect(() => {
+    if (!showPublicQr || !selectedBusiness?.id) return;
+    let cancelled = false;
+    const { qrSvgPath } = buildMerchantPublicUrls(selectedBusiness.id);
+    setQrLoadState('loading');
+    fetch(qrSvgPath, { cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return res.text();
+      })
+      .then((svgText) => {
+        if (cancelled) return;
+        if (svgText && svgText.includes('<svg')) {
+          setQrSvgMarkup(svgText);
+          setQrLoadState('ready');
+        } else {
+          setQrSvgMarkup(null);
+          setQrLoadState('missing');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setQrSvgMarkup(null);
+          setQrLoadState('missing');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showPublicQr, selectedBusiness?.id]);
 
   const enrichedBusinesses = useMemo(
     () =>
@@ -187,6 +250,22 @@ export default function MerchantDetailModal({
                 <p className="text-xs text-zinc-400">
                   {selectedBusiness.categoryLabel || selectedBusiness.category || 'Attività Locale'}
                 </p>
+                {selectedBusiness.exclusiveCategoryFounder && (() => {
+                  const access = getShopPublicAccessState(selectedBusiness);
+                  return (
+                    <div className="mt-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-950/70 border border-amber-500/50 text-amber-200 text-[10px] font-black">
+                      <Award className="w-3 h-3 text-amber-300" />
+                      <span>
+                        Esclusiva #1 · Premio Fiducia -{selectedBusiness.exclusiveDiscountPercent || 50}% ·{' '}
+                        {access.reason === 'trial_expired'
+                          ? 'Prova 30gg scaduta'
+                          : access.remainingDays !== null
+                            ? `Prova 30gg (${access.remainingDays}gg rimasti)`
+                            : 'Prova 30gg'}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
             {!embedded && onClose && (
@@ -327,6 +406,126 @@ export default function MerchantDetailModal({
                 </div>
               )}
             </div>
+
+            {selectedBusiness.id && (() => {
+              const accessState = getShopPublicAccessState(selectedBusiness);
+              if (!accessState.allowed) {
+                return (
+                  <div className="p-3.5 rounded-xl bg-zinc-900/70 border border-zinc-800 space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-amber-300">
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Pagina Web Pubblica &amp; Mini-App non attive</span>
+                    </div>
+                    <p className="text-[11px] text-zinc-400 leading-snug">
+                      {accessState.reason === 'trial_expired'
+                        ? 'Il periodo di prova gratuita di 30 giorni per Pagina Web e Mini-App è terminato.'
+                        : 'Lo slot Esclusivo #1 (Pagina Web pubblica + Mini-App) per questa categoria è già assegnato a un altro commerciante. Questa attività resta attiva in App.'}
+                    </p>
+                  </div>
+                );
+              }
+              return (
+              <div className="p-3.5 rounded-xl bg-zinc-900/70 border border-zinc-800 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <div className="text-[11px] font-black uppercase tracking-wider text-[#00ff66]">
+                      Pagina Web Pubblica & Mini-App
+                    </div>
+                    <div className="text-[11px] text-zinc-400">
+                      {getMerchantActivityLabel(selectedBusiness.activityType)}
+                      {selectedBusiness.itineraryNote ? ` · ${selectedBusiness.itineraryNote}` : ''}
+                      {selectedBusiness.exclusiveCategoryFounder && accessState.remainingDays !== null
+                        ? ` · Prova 30gg (${accessState.remainingDays}gg)`
+                        : ''}
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                      selectedBusiness.isAvailableToday === false
+                        ? 'bg-zinc-800 text-zinc-300'
+                        : 'bg-emerald-950 text-emerald-300'
+                    }`}
+                  >
+                    {selectedBusiness.isAvailableToday === false ? 'Non operativo oggi' : 'Attivo oggi'}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={buildMerchantPublicUrls(selectedBusiness.id).publicPath}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-lg bg-[#00ff66] hover:bg-[#00e65c] text-black font-black text-[11px] inline-flex items-center gap-1.5"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Apri Pagina & Mini-App</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const copied = await copyPublicShopLink(selectedBusiness.id);
+                      if (copied) toast.success('Link pagina pubblica copiato!');
+                      else toast.info(`Link: ${buildMerchantPublicUrls(selectedBusiness.id).publicUrl}`);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copia Link</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const outcome = await sharePublicShopPage(selectedBusiness.id, selectedBusiness.name);
+                      if (outcome === 'copied') toast.success('Link pagina pubblica copiato!');
+                      else if (outcome === 'unavailable') toast.info('Condivisione non supportata su questo browser.');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>Condividi</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPublicQr((prev) => !prev)}
+                    className="px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 hover:border-[#00ff66] text-zinc-200 font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <QrCode className="w-3.5 h-3.5 text-[#00ff66]" />
+                    <span>{showPublicQr ? 'Nascondi QR' : 'QR Vetrina'}</span>
+                  </button>
+                </div>
+
+                {showPublicQr && (
+                  <div className="pt-2 border-t border-zinc-800">
+                    {qrLoadState === 'loading' && (
+                      <div className="text-[11px] text-zinc-400">Verifica scheda pubblica su Firestore...</div>
+                    )}
+                    {qrLoadState === 'ready' && qrSvgMarkup && (
+                      <div className="flex items-center gap-3 flex-wrap">
+                        <div className="w-24 h-24 bg-white p-1.5 rounded-lg shrink-0 flex items-center justify-center">
+                          <img
+                            src={buildMerchantPublicUrls(selectedBusiness.id).qrSvgPath}
+                            alt={`QR ${selectedBusiness.name}`}
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                        <div className="text-[11px] text-zinc-300 space-y-1 min-w-0 flex-1">
+                          <div className="font-bold text-white">QR Code reale collegato a /negozio</div>
+                          <div className="font-mono text-[10px] text-[#00ff66] break-all">
+                            {buildMerchantPublicUrls(selectedBusiness.id).publicUrl}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    {qrLoadState === 'missing' && (
+                      <div className="text-[11px] text-amber-300">
+                        QR e pagina pubblica disponibili solo dopo il salvataggio reale dell&apos;attività su Firestore (utente autenticato).
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+              );
+            })()}
           </div>
 
           {/* Footer azioni */}
@@ -528,8 +727,13 @@ export default function MerchantDetailModal({
                     </div>
                   </div>
 
-                  <div className="text-[10px] font-black uppercase text-amber-300">
-                    {visual.badgeLabel}
+                  <div className="text-[10px] font-black uppercase text-amber-300 flex items-center gap-1.5 flex-wrap">
+                    <span>{visual.badgeLabel}</span>
+                    {biz.exclusiveCategoryFounder && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-950/70 border border-amber-500/40 text-amber-200 text-[9px]">
+                        Esclusiva #1 · -{biz.exclusiveDiscountPercent || 50}% · 30gg
+                      </span>
+                    )}
                   </div>
 
                   <p className="text-xs text-zinc-300 leading-relaxed">

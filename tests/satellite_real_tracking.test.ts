@@ -119,15 +119,15 @@ describe('Satellite Real CelesTrak Orbital Tracking – HAVE2WANT PLUS', () => {
     satelliteTelemetryStore.resetForTests();
   });
 
-  it('Associa esattamente tutti i 13 satelliti canonici a NORAD ID reali NASA/NOAA/ESA/ISS', () => {
+  it('Associa i 12 satelliti fisici canonici a NORAD ID reali NASA/NOAA/ESA/ISS e TRACKTRICK_SAT come canale logico (noradId: null)', () => {
     expect(INITIAL_SATELLITES_CATALOG).toHaveLength(13);
-    const expectedNorads: Record<string, number> = {
+    const expectedNorads: Record<string, number | null> = {
       MAP_SAT: 49260,
       METEO_SAT: 51850,
       KM0_SAT: 40376,
       GLOBAL_MARKET_SAT: 42915,
       WORLD_PRODUCTS_SAT: 40697,
-      TRACKTRICK_SAT: 42063,
+      TRACKTRICK_SAT: null,
       PI_CHAT_SAT: 39504,
       SOCCORSO_SAT: 43013,
       DEFIANCE_PULSE_SAT: 25544,
@@ -138,9 +138,18 @@ describe('Satellite Real CelesTrak Orbital Tracking – HAVE2WANT PLUS', () => {
     };
 
     INITIAL_SATELLITES_CATALOG.forEach((s) => {
-      expect(s.isPhysicalSpacecraft).toBe(true);
-      expect(s.noradId).toBe(expectedNorads[s.id]);
-      expect(TRACKABLE_SATELLITES_METADATA[s.id].noradId).toBe(expectedNorads[s.id]);
+      if (s.id === 'TRACKTRICK_SAT') {
+        expect(s.isPhysicalSpacecraft).toBe(false);
+        expect(s.noradId).toBeNull();
+        expect(s.altitudeKm).toBeNull();
+        expect(TRACKABLE_SATELLITES_METADATA[s.id].noradId).toBeNull();
+        expect(TRACKABLE_SATELLITES_METADATA[s.id].isPhysicalSpacecraft).toBe(false);
+        expect(TRACKABLE_SATELLITES_METADATA[s.id].orbitRegime).toBe('LOGICAL');
+      } else {
+        expect(s.isPhysicalSpacecraft).toBe(true);
+        expect(s.noradId).toBe(expectedNorads[s.id]);
+        expect(TRACKABLE_SATELLITES_METADATA[s.id].noradId).toBe(expectedNorads[s.id]);
+      }
     });
   });
 
@@ -226,7 +235,7 @@ describe('Satellite Real CelesTrak Orbital Tracking – HAVE2WANT PLUS', () => {
     expect(snap.CREATOR_ADS_SAT.lat).toBeNull();
   });
 
-  it('Popola lo store reale per tutti i 13 satelliti fisici quando CelesTrak risponde', async () => {
+  it('Popola lo store reale per i 12 satelliti fisici e marca TRACKTRICK_SAT come logical_channel', async () => {
     const mockCelesTrakFetch: typeof fetch = async (input) => {
       const url = String(input);
       const match = url.match(/CATNR=(\d+)/);
@@ -246,7 +255,6 @@ describe('Satellite Real CelesTrak Orbital Tracking – HAVE2WANT PLUS', () => {
       'KM0_SAT',
       'GLOBAL_MARKET_SAT',
       'WORLD_PRODUCTS_SAT',
-      'TRACKTRICK_SAT',
       'PI_CHAT_SAT',
       'SOCCORSO_SAT',
       'DEFIANCE_PULSE_SAT',
@@ -261,5 +269,13 @@ describe('Satellite Real CelesTrak Orbital Tracking – HAVE2WANT PLUS', () => {
       expect(typeof snap[id].altitudeKm).toBe('number');
       expect(typeof snap[id].velocityKms).toBe('number');
     });
+
+    expect(snap.TRACKTRICK_SAT.status).toBe('logical_channel');
+    expect(snap.TRACKTRICK_SAT.noradId).toBeNull();
+    expect(snap.TRACKTRICK_SAT.isPhysicalSpacecraft).toBe(false);
+    expect(snap.TRACKTRICK_SAT.lat).toBeNull();
+    expect(snap.TRACKTRICK_SAT.lng).toBeNull();
+    expect(snap.TRACKTRICK_SAT.altitudeKm).toBeNull();
+    expect(snap.TRACKTRICK_SAT.velocityKms).toBeNull();
   });
 });

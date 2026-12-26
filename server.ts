@@ -132,6 +132,19 @@ import type {
   CertifyImpressionInput,
 } from './server/adTypes';
 import { securityHeadersMiddleware } from './server/securityHeaders';
+import {
+  buildPublicShopUrl,
+  generateShopQrSvg,
+  isValidPublicShopId,
+  normalizeOrigin,
+} from './server/shopQr';
+import {
+  buildShopPwaManifest,
+  buildShopServiceWorkerJs,
+  fetchPublicShopFromFirestore,
+  renderPublicShopHtml,
+  renderPublicShopNotFoundHtml,
+} from './server/shopPublicPage';
 
 const VALIDATION_KEY =
   '41d098c27068bf811f67caeefe5dc094a6304c413d84b17e9e0c5ae364e3af4ac4086bc073ce287d5bdc3f21cdf45a09ea1f1a842d5a6ccd784777aae7a286b7';
@@ -5189,6 +5202,101 @@ async function startServer() {
         error: err?.message || 'Errore generazione AI',
       });
     }
+  });
+
+  const resolveServerOrigin = (req: express.Request): string => {
+    const rawProto = Array.isArray(req.headers['x-forwarded-proto'])
+      ? req.headers['x-forwarded-proto'][0]
+      : req.headers['x-forwarded-proto'] || req.protocol || 'https';
+    const proto = String(rawProto).split(',')[0].trim() || 'https';
+    const rawHost = Array.isArray(req.headers['x-forwarded-host'])
+      ? req.headers['x-forwarded-host'][0]
+      : req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000';
+    const host = String(rawHost).split(',')[0].trim();
+    return normalizeOrigin(`${proto}://${host}`);
+  };
+
+  app.get('/api/shop/public/:shopId', async (req, res) => {
+    const shopId = String(req.params.shopId || '').trim();
+    if (!isValidPublicShopId(shopId)) {
+      return res.status(400).json({ success: false, error: 'ID attività non valido.' });
+    }
+    const shop = await fetchPublicShopFromFirestore(shopId, getServerEnv());
+    if (!shop) {
+      return res.status(404).json({ success: false, error: 'Attività non trovata.' });
+    }
+    const origin = resolveServerOrigin(req);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    return res.status(200).json({
+      success: true,
+      publicUrl: buildPublicShopUrl(origin, shop.id),
+      manifestUrl: `/negozio/${encodeURIComponent(shop.id)}/manifest.webmanifest`,
+      qrUrl: `/api/shop/public/${encodeURIComponent(shop.id)}/qr.svg`,
+      shop,
+    });
+  });
+
+  app.get('/api/shop/public/:shopId/qr.svg', async (req, res) => {
+    const shopId = String(req.params.shopId || '').trim();
+    if (!isValidPublicShopId(shopId)) {
+      return res.status(400).json({ success: false, error: 'ID attività non valido.' });
+    }
+    const shop = await fetchPublicShopFromFirestore(shopId, getServerEnv());
+    if (!shop) {
+      return res.status(404).json({ success: false, error: 'Attività non trovata.' });
+    }
+    const origin = resolveServerOrigin(req);
+    const svg = generateShopQrSvg(buildPublicShopUrl(origin, shop.id), shop.name);
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    return res.status(200).send(svg);
+  });
+
+  app.get('/negozio/:shopId/manifest.webmanifest', async (req, res) => {
+    const shopId = String(req.params.shopId || '').trim();
+    if (!isValidPublicShopId(shopId)) {
+      return res.status(404).json({ success: false, error: 'Attività non trovata.' });
+    }
+    const shop = await fetchPublicShopFromFirestore(shopId, getServerEnv());
+    if (!shop) {
+      return res.status(404).json({ success: false, error: 'Attività non trovata.' });
+    }
+    const origin = resolveServerOrigin(req);
+    const manifest = buildShopPwaManifest(shop, origin);
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    return res.status(200).send(JSON.stringify(manifest, null, 2));
+  });
+
+  app.get('/negozio/:shopId/sw.js', (req, res) => {
+    const shopId = String(req.params.shopId || '').trim();
+    if (!isValidPublicShopId(shopId)) {
+      return res.status(404).type('text/plain').send('Not found');
+    }
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Service-Worker-Allowed', `/negozio/${encodeURIComponent(shopId)}`);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    return res.status(200).send(buildShopServiceWorkerJs(shopId));
+  });
+
+  app.get('/negozio/:shopId', async (req, res) => {
+    const shopId = String(req.params.shopId || '').trim();
+    if (!isValidPublicShopId(shopId)) {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+      return res.status(404).send(renderPublicShopNotFoundHtml(shopId));
+    }
+    const shop = await fetchPublicShopFromFirestore(shopId, getServerEnv());
+    if (!shop) {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+      return res.status(404).send(renderPublicShopNotFoundHtml(shopId));
+    }
+    const origin = resolveServerOrigin(req);
+    const qrSvg = generateShopQrSvg(buildPublicShopUrl(origin, shop.id), shop.name);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    return res.status(200).send(renderPublicShopHtml(shop, origin, qrSvg));
   });
 
   // Catch-all JSON 404 per rotte /api/* inesistenti (impedisce fallback HTML SPA)

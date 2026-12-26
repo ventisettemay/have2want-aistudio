@@ -6,11 +6,14 @@ import { pickPhoto } from '@/lib/categoryPhotos';
 import { useRewardedAd } from '../../lib/useRewardedAd';
 import { executePiSdkPayment, resolvePiSandboxMode } from '../../lib/piSdkService';
 import { fetchPricingQuote, type PricingQuote } from '../../lib/priceLockClient';
+import lavoroImg1 from '@/assets/images/nuovo_attrezzi_mobilita_1798276947989.jpg';
+import lavoroImg2 from '@/assets/images/usato_casa_arredo_1798276945411.jpg';
+import lavoroImg3 from '@/assets/images/nuovo_tech_device_1798276945895.jpg';
 
 const JOB_CARD_PHOTOS = [
-  'https://images.unsplash.com/photo-1500937386664-56d1dfef3854?w=700&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1521737711867-e3b97375f902?w=700&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1504307651254-35680f356dfd?w=700&auto=format&fit=crop&q=80',
+  lavoroImg1,
+  lavoroImg2,
+  lavoroImg3,
 ];
 
 interface BachecaLavoroP2PProps {

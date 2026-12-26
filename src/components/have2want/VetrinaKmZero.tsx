@@ -1,16 +1,67 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import PiChatUnifiedHub from './PiChatUnifiedHub';
 import MarketplaceOrderModal, { MarketplaceOrderTarget } from './MarketplaceOrderModal';
 import DisappearingAdBanner from './DisappearingAdBanner';
+import ShowcaseAutoBar, { type ShowcaseAutoBarItem } from './ShowcaseAutoBar';
 import { toast } from 'sonner';
 import { saveKmZeroProductToCloud, subscribeToCloudKmZeroProducts } from '@/lib/firestoreService';
+import { auth } from '@/lib/firebase';
+import {
+  buildMerchantPublicUrls,
+  copyPublicShopLink,
+  getMerchantActivityLabel,
+  getShopPublicAccessState,
+  MERCHANT_ACTIVITY_OPTIONS,
+  syncMerchantProductFromPhone,
+  syncMerchantShopFromPhone,
+  type MerchantActivityType,
+} from '@/lib/merchantPublicSyncService';
 import { resolveApiUrl } from '@/lib/apiConfig';
 import { getClientAuthHeaders } from '@/lib/clientAuthHeaders';
 import { useRewardedAd } from '@/lib/useRewardedAd';
 import { executePiSdkPayment, resolvePiSandboxMode } from '@/lib/piSdkService';
 import { fetchPricingQuote, resolvePricingCountryCode, type PricingQuote } from '@/lib/priceLockClient';
-import { X, Sprout, Navigation, Plus, Video, MessageCircle, MapPin, ShoppingBag, ChevronDown, ChevronUp, Sparkles, PlayCircle, Coins } from 'lucide-react';
-import { getCategoryPhoto } from '@/lib/categoryPhotos';
+import km0PromoBasketImg from '@/assets/images/km0_promo_basket_1798238317152.jpg';
+import km0OrtaggiImg from '@/assets/images/km0_ortaggi_verdure_1798238317961.jpg';
+import km0FruttaImg from '@/assets/images/km0_frutta_stagione_1798238316647.jpg';
+import km0CarneImg from '@/assets/images/km0_carne_salumi_1798275236138.jpg';
+import km0PescatoImg from '@/assets/images/km0_pescato_locale_1798238319245.jpg';
+import km0FormaggiImg from '@/assets/images/km0_formaggi_latticini_1798275236720.jpg';
+import km0AllevamentoImg from '@/assets/images/km0_allevamento_apicoltura_1798238319893.jpg';
+import km0OlioImg from '@/assets/images/km0_olio_conserve_1798275236905.jpg';
+import km0PaneImg from '@/assets/images/km0_pane_forno_1798275237970.jpg';
+import {
+  X,
+  Navigation,
+  Plus,
+  Video,
+  MessageCircle,
+  MapPin,
+  ShoppingBag,
+  ChevronDown,
+  ChevronUp,
+  Sparkles,
+  PlayCircle,
+  Coins,
+  Store,
+  ShieldCheck,
+  ArrowLeft,
+  Smartphone,
+  ExternalLink,
+  Copy,
+  RefreshCw,
+  Award,
+  Lock,
+  Sprout,
+  Fish,
+  Tag,
+  LayoutGrid,
+  Users,
+  Beef,
+  Milk,
+  Croissant,
+  Droplets,
+} from 'lucide-react';
 
 interface VetrinaKmZeroProps {
   currentUser?: any;
@@ -21,7 +72,224 @@ interface VetrinaKmZeroProps {
   onPickupRoute?: (product: any) => void;
   embedded?: boolean;
   countryCode?: string;
+  userLocationLabel?: string;
+  userCoords?: { lat?: number | null; lng?: number | null } | null;
+  internalMerchants?: Array<Record<string, any>>;
+  onSelectMerchant?: (merchant: Record<string, any>) => void;
+  onLocateMerchant?: (merchant: Record<string, any>) => void;
 }
+
+type KmZeroViewMode = 'TIPOLOGIE' | 'PRODUTTORI';
+
+interface KmZeroMacroTile {
+  id: string;
+  label: string;
+  shortTag: string;
+  fallbackClass: string;
+  isPromo?: boolean;
+  imageUrl: string;
+  matchKeywords: string[];
+  matchCategories: string[];
+}
+
+interface ProducerProfileRef {
+  key: string;
+  name: string;
+  location: string;
+  verified: boolean;
+  merchant: Record<string, any> | null;
+  distanceKm: number | null;
+}
+
+const KM0_MACRO_TILES: KmZeroMacroTile[] = [
+  {
+    id: 'PROMO_KM0',
+    label: 'Offerte di Zona',
+    shortTag: 'Promo',
+    fallbackClass: 'bg-gradient-to-br from-[#3D2532] via-[#2B2434] to-[#1D2330]',
+    isPromo: true,
+    imageUrl: km0PromoBasketImg,
+    matchKeywords: ['promo', 'offerta', 'cesto', 'bundle', 'cassett'],
+    matchCategories: ['PROMO'],
+  },
+  {
+    id: 'ORTAGGI',
+    label: 'Verdure e Ortaggi',
+    shortTag: 'Verdure',
+    fallbackClass: 'bg-gradient-to-br from-[#233630] via-[#202E34] to-[#1B222F]',
+    imageUrl: km0OrtaggiImg,
+    matchKeywords: ['ortagg', 'verdur', 'pomodor', 'insalat', 'zucchin', 'patat', 'orto', 'ortofru'],
+    matchCategories: ['ORTAGGI', 'ORTOFRUTTA'],
+  },
+  {
+    id: 'FRUTTA',
+    label: 'Frutta di Stagione',
+    shortTag: 'Frutta',
+    fallbackClass: 'bg-gradient-to-br from-[#273832] via-[#232D36] to-[#1D2432]',
+    imageUrl: km0FruttaImg,
+    matchKeywords: ['frutt', 'mel', 'aranc', 'limon', 'fragol', 'cilieg', 'uva', 'pesc', 'ortofru'],
+    matchCategories: ['FRUTTA', 'ORTOFRUTTA'],
+  },
+  {
+    id: 'CARNE',
+    label: 'Carne e Salumi',
+    shortTag: 'Carne',
+    fallbackClass: 'bg-gradient-to-br from-[#3B262B] via-[#2B2531] to-[#1E2430]',
+    imageUrl: km0CarneImg,
+    matchKeywords: ['carn', 'maceller', 'salum', 'prosciutt', 'bovin', 'suin', 'poll', 'allevament', 'salsicc'],
+    matchCategories: ['CARNE', 'MACELLERIA'],
+  },
+  {
+    id: 'ITTICO',
+    label: 'Ittici e Frutti di Mare',
+    shortTag: 'Ittici',
+    fallbackClass: 'bg-gradient-to-br from-[#1F3549] via-[#1F2D3D] to-[#1A2332]',
+    imageUrl: km0PescatoImg,
+    matchKeywords: ['pesc', 'banchin', 'tonn', 'orat', 'spigol', 'sard', 'ittic', 'crostac', 'mollusc', 'gamber', 'cozz', 'vongol', 'polp', 'calamar', 'ostrich'],
+    matchCategories: ['ITTICO', 'PESCATO', 'MOLLUSCHI', 'PESCHERIA'],
+  },
+  {
+    id: 'LATTICINI',
+    label: 'Formaggi e Latticini',
+    shortTag: 'Latticini',
+    fallbackClass: 'bg-gradient-to-br from-[#36322B] via-[#282B36] to-[#1E2533]',
+    imageUrl: km0FormaggiImg,
+    matchKeywords: ['formagg', 'latticin', 'caseific', 'latt', 'ricott', 'mozzarell', 'pecorin', 'yogurt', 'masser'],
+    matchCategories: ['CASEIFICIO', 'LATTICINI'],
+  },
+  {
+    id: 'UOVA_MIELE',
+    label: 'Uova e Miele',
+    shortTag: 'Uova e Miele',
+    fallbackClass: 'bg-gradient-to-br from-[#3C3328] via-[#2B2B36] to-[#1E2533]',
+    imageUrl: km0AllevamentoImg,
+    matchKeywords: ['uov', 'miel', 'apicolt', 'fattori', 'pollin', 'propol', 'cera'],
+    matchCategories: ['UOVA_MIELE'],
+  },
+  {
+    id: 'OLIO_CONSERVE',
+    label: 'Olio e Conserve',
+    shortTag: 'Dispensa',
+    fallbackClass: 'bg-gradient-to-br from-[#2B352A] via-[#252D33] to-[#1C2330]',
+    imageUrl: km0OlioImg,
+    matchKeywords: ['olio', 'oliv', 'frantoi', 'conserv', 'passat', 'sottol', 'marmellat', 'confettur', 'sugh'],
+    matchCategories: ['OLIO_CONSERVE', 'MIELE_OLIO'],
+  },
+  {
+    id: 'PANE_FORNO',
+    label: 'Pane e Forno',
+    shortTag: 'Forno',
+    fallbackClass: 'bg-gradient-to-br from-[#383028] via-[#2A2B35] to-[#1D2432]',
+    imageUrl: km0PaneImg,
+    matchKeywords: ['pan', 'forn', 'farin', 'focacc', 'grano', 'biscott', 'lievit', 'pastific', 'pasta fresca'],
+    matchCategories: ['PANE_FORNO', 'FORNO'],
+  },
+];
+
+function merchantMatchesTile(merchant: Record<string, any>, tile: KmZeroMacroTile | null): boolean {
+  if (!tile) return true;
+  const hay = `${merchant?.name || ''} ${merchant?.category || ''} ${merchant?.description || ''} ${merchant?.badge || ''}`.toLowerCase();
+  if (tile.matchKeywords.some((k) => hay.includes(k))) return true;
+  const catUpper = String(merchant?.category || '').toUpperCase();
+  return tile.matchCategories.some((c) => catUpper.includes(c));
+}
+
+function productMatchesTile(product: any, tile: KmZeroMacroTile | null): boolean {
+  if (!tile) return true;
+  const catUpper = String(product?.category || '').toUpperCase();
+  if (tile.matchCategories.includes(catUpper)) return true;
+  const hay = `${product?.name || ''} ${product?.description || ''} ${product?.category || ''}`.toLowerCase();
+  return tile.matchKeywords.some((k) => hay.includes(k));
+}
+
+function isKmZeroMerchant(merchant: Record<string, any>): boolean {
+  if (!merchant) return false;
+  const hay = `${merchant?.name || ''} ${merchant?.category || ''} ${merchant?.description || ''} ${merchant?.badge || ''}`.toLowerCase();
+  return (
+    hay.includes('km 0') ||
+    hay.includes('km0') ||
+    hay.includes('agricol') ||
+    hay.includes('ort') ||
+    hay.includes('frutt') ||
+    hay.includes('carn') ||
+    hay.includes('maceller') ||
+    hay.includes('salum') ||
+    hay.includes('pesc') ||
+    hay.includes('ittic') ||
+    hay.includes('fattori') ||
+    hay.includes('masser') ||
+    hay.includes('apicolt') ||
+    hay.includes('miel') ||
+    hay.includes('caseific') ||
+    hay.includes('formagg') ||
+    hay.includes('frantoi') ||
+    hay.includes('olio') ||
+    hay.includes('forn') ||
+    hay.includes('pan') ||
+    hay.includes('azienda') ||
+    hay.includes('produttor')
+  );
+}
+
+function toValidCoords(input: { lat?: unknown; lng?: unknown } | null | undefined): { lat: number; lng: number } | null {
+  if (!input) return null;
+  const lat = Number(input.lat);
+  const lng = Number(input.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  return { lat, lng };
+}
+
+function computeDistanceKm(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number }
+): number {
+  const R = 6371;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const sinLat = Math.sin(dLat / 2);
+  const sinLng = Math.sin(dLng / 2);
+  const h =
+    sinLat * sinLat +
+    Math.cos((a.lat * Math.PI) / 180) *
+      Math.cos((b.lat * Math.PI) / 180) *
+      sinLng *
+      sinLng;
+  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)));
+}
+
+function formatKmLabel(km: number): string {
+  if (km < 1) {
+    return `${Math.max(1, Math.round(km * 1000))} m`;
+  }
+  return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
+}
+
+function getTileFallbackIcon(tileId: string) {
+  switch (tileId) {
+    case 'PROMO_KM0':
+      return Tag;
+    case 'CARNE':
+      return Beef;
+    case 'ITTICO':
+      return Fish;
+    case 'LATTICINI':
+      return Milk;
+    case 'OLIO_CONSERVE':
+      return Droplets;
+    case 'PANE_FORNO':
+      return Croissant;
+    default:
+      return Sprout;
+  }
+}
+
+const KM0_RADIUS_OPTIONS: Array<{ value: number | null; label: string }> = [
+  { value: null, label: 'Tutta la zona' },
+  { value: 5, label: '5 km' },
+  { value: 25, label: '25 km' },
+  { value: 100, label: '100 km' },
+];
 
 export default function VetrinaKmZero({
   currentUser,
@@ -31,19 +299,33 @@ export default function VetrinaKmZero({
   onPickupRoute,
   embedded = false,
   countryCode,
+  userLocationLabel,
+  userCoords,
+  internalMerchants = [],
+  onSelectMerchant,
+  onLocateMerchant,
 }: VetrinaKmZeroProps) {
   const { isPlaying: isAdGatePlaying, runRewardedGate } = useRewardedAd();
   const [acceptsPi, setAcceptsPi] = useState(true);
   const [publishMode, setPublishMode] = useState<'AD_VIEW' | 'PI_SDK'>('AD_VIEW');
   const [isPublishing, setIsPublishing] = useState(false);
   const [liveQuote, setLiveQuote] = useState<PricingQuote | null>(null);
-  const [selectedMerchant, setSelectedMerchant] = useState<string | null>(null);
   const [shareLocation, setShareLocation] = useState(() => localStorage.getItem('h2w_share_location') === 'true');
   const [showUploadForm, setShowUploadForm] = useState(false);
+  const [showRadiusPanel, setShowRadiusPanel] = useState(false);
   const [selectedVideoProduct, setSelectedVideoProduct] = useState<any>(null);
   const [orderTarget, setOrderTarget] = useState<MarketplaceOrderTarget | null>(null);
   const [showOrdersHistory, setShowOrdersHistory] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Record<string | number, boolean>>({});
+  const [brokenTileIds, setBrokenTileIds] = useState<Record<string, boolean>>({});
+  const [brokenProductIds, setBrokenProductIds] = useState<Record<string | number, boolean>>({});
+
+  // Flusso pulito a 3 livelli senza duplicati: Tipologie -> Prodotti -> Pagina Produttore
+  const [viewMode, setViewMode] = useState<KmZeroViewMode>('TIPOLOGIE');
+  const [selectedMacroTileId, setSelectedMacroTileId] = useState<string | null>(null);
+  const [selectedProducer, setSelectedProducer] = useState<ProducerProfileRef | null>(null);
+
+  const [radiusFilterKm, setRadiusFilterKm] = useState<number | null>(null);
   const [isMerchantAiRunning, setIsMerchantAiRunning] = useState(false);
   const [km0AiReport, setKm0AiReport] = useState<{
     missingFields: string[];
@@ -51,11 +333,15 @@ export default function VetrinaKmZero({
     transparencyNotices: string[];
   } | null>(null);
 
+  // Barra unica a scomparsa, auto-rotante e trascinabile col dito
+  const [isBarVisible, setIsBarVisible] = useState(true);
+  const lastScrollTopRef = useRef(0);
+
   const [newProduct, setNewProduct] = useState({
     name: '',
     description: '',
     imageUrl: '',
-    category: 'ORTOFRUTTA',
+    category: 'ORTAGGI',
     location: '',
     pricePi: '',
     sku: '',
@@ -64,7 +350,49 @@ export default function VetrinaKmZero({
   });
 
   const [products, setProducts] = useState<any[]>([]);
+  const [showMobileSyncPanel, setShowMobileSyncPanel] = useState(false);
+  const [editingShopDraft, setEditingShopDraft] = useState<{
+    shopId: string;
+    city: string;
+    itineraryNote: string;
+    isAvailableToday: boolean;
+    activityType: MerchantActivityType;
+  } | null>(null);
+  const [isSavingShopMobile, setIsSavingShopMobile] = useState(false);
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [productEditDraft, setProductEditDraft] = useState<{
+    pricePi: string;
+    location: string;
+    description: string;
+  }>({ pricePi: '', location: '', description: '' });
+  const [isSavingProductMobile, setIsSavingProductMobile] = useState(false);
   const isTestnet = resolvePiSandboxMode();
+
+  const currentFirebaseUid = auth.currentUser?.uid || '';
+  const myOwnedCloudShops = useMemo(() => {
+    if (!currentFirebaseUid) return [];
+    return (internalMerchants || []).filter(
+      (m) => m && !m.isDemo && m.id && m.ownerUid === currentFirebaseUid
+    );
+  }, [internalMerchants, currentFirebaseUid]);
+
+  const myOwnedCloudProducts = useMemo(() => {
+    if (!currentFirebaseUid) return [];
+    return products.filter((p) => p && !p.isDemo && p.id && p.ownerUid === currentFirebaseUid);
+  }, [products, currentFirebaseUid]);
+
+  useEffect(() => {
+    if (showMobileSyncPanel && myOwnedCloudShops.length > 0 && !editingShopDraft) {
+      const first = myOwnedCloudShops[0];
+      setEditingShopDraft({
+        shopId: String(first.id),
+        city: String(first.city || ''),
+        itineraryNote: String(first.itineraryNote || ''),
+        isAvailableToday: first.isAvailableToday !== false,
+        activityType: (first.activityType as MerchantActivityType) || 'negozio',
+      });
+    }
+  }, [showMobileSyncPanel, myOwnedCloudShops, editingShopDraft]);
 
   useEffect(() => {
     const unsubscribe = subscribeToCloudKmZeroProducts((cloudProducts) => {
@@ -98,36 +426,183 @@ export default function VetrinaKmZero({
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const selectedMacroTile = useMemo(
+    () => KM0_MACRO_TILES.find((t) => t.id === selectedMacroTileId) || null,
+    [selectedMacroTileId]
+  );
+
+  const safeUserCoords = useMemo(() => toValidCoords(userCoords), [userCoords]);
+
+  const realKmZeroMerchants = useMemo(() => {
+    const valid = (internalMerchants || []).filter((m) => m && !m.isDemo);
+    return valid.filter(isKmZeroMerchant);
+  }, [internalMerchants]);
+
+  const getItemDistanceKm = useMemo(() => {
+    return (item: { lat?: unknown; lng?: unknown } | null | undefined): number | null => {
+      if (!safeUserCoords) return null;
+      const itemCoords = toValidCoords(item);
+      if (!itemCoords) return null;
+      return computeDistanceKm(safeUserCoords, itemCoords);
+    };
+  }, [safeUserCoords]);
+
+  const resolveProducerForProduct = (product: any): ProducerProfileRef => {
+    const prodMerchantId = String(product?.merchantId || '').trim();
+    const prodOwnerUid = String(product?.ownerUid || '').trim();
+    const matchedMerchant =
+      (internalMerchants || []).find(
+        (m) =>
+          m &&
+          !m.isDemo &&
+          ((prodMerchantId && String(m.id || '') === prodMerchantId) ||
+            (prodOwnerUid && String(m.ownerUid || '') === prodOwnerUid))
+      ) || null;
+    const key = String(matchedMerchant?.id || prodMerchantId || prodOwnerUid || product?.location || 'produttore_locale');
+    const name = String(matchedMerchant?.name || product?.merchantName || product?.sellerName || product?.location || 'Produttore Km 0');
+    const location = String(
+      matchedMerchant?.city || matchedMerchant?.address || product?.location || 'Filiera locale'
+    );
+    return {
+      key,
+      name,
+      location,
+      verified: Boolean(matchedMerchant?.verified || matchedMerchant?.badge),
+      merchant: matchedMerchant,
+      distanceKm: getItemDistanceKm(matchedMerchant || product),
+    };
+  };
+
+  const productBelongsToProducer = (product: any, producer: ProducerProfileRef): boolean => {
+    const prodMerchantId = String(product?.merchantId || '').trim();
+    const prodOwnerUid = String(product?.ownerUid || '').trim();
+    if (producer.merchant) {
+      if (prodMerchantId && prodMerchantId === String(producer.merchant.id || '')) return true;
+      if (prodOwnerUid && prodOwnerUid === String(producer.merchant.ownerUid || '')) return true;
+    }
+    if (prodMerchantId && prodMerchantId === producer.key) return true;
+    if (prodOwnerUid && prodOwnerUid === producer.key) return true;
+    return String(product?.location || '').trim() === producer.location && !prodMerchantId;
+  };
+
+  // Livello 2: prodotti della tipologia scelta (con filtro raggio GPS se attivo)
+  const baseTileProducts = useMemo(() => {
+    if (!selectedMacroTile) return [];
+    return products.filter((p) => productMatchesTile(p, selectedMacroTile));
+  }, [products, selectedMacroTile]);
+
+  const { items: filteredProducts, hiddenWithoutCoords: productsHiddenNoCoords } = useMemo(() => {
+    const enriched = baseTileProducts.map((item) => ({
+      item,
+      distanceKm: getItemDistanceKm(item),
+    }));
+    const sorted = safeUserCoords
+      ? [...enriched].sort((a, b) => {
+          if (a.distanceKm === null && b.distanceKm === null) return 0;
+          if (a.distanceKm === null) return 1;
+          if (b.distanceKm === null) return -1;
+          return a.distanceKm - b.distanceKm;
+        })
+      : enriched;
+    if (radiusFilterKm === null || !safeUserCoords) {
+      return { items: sorted, hiddenWithoutCoords: 0 };
+    }
+    let hiddenWithoutCoords = 0;
+    const within = sorted.filter((entry) => {
+      if (entry.distanceKm === null) {
+        hiddenWithoutCoords += 1;
+        return false;
+      }
+      return entry.distanceKm <= radiusFilterKm;
+    });
+    return { items: within, hiddenWithoutCoords };
+  }, [baseTileProducts, getItemDistanceKm, radiusFilterKm, safeUserCoords]);
+
+  // Livello 3: tutti i prodotti di quel produttore
+  const producerProducts = useMemo(() => {
+    if (!selectedProducer) return [];
+    return products
+      .filter((p) => productBelongsToProducer(p, selectedProducer))
+      .map((item) => ({ item, distanceKm: getItemDistanceKm(item) }));
+  }, [products, selectedProducer, getItemDistanceKm]);
+
+  // Elenco produttori (solo nella vista dedicata Produttori)
+  const { items: filteredMerchants, hiddenWithoutCoords: merchantsHiddenNoCoords } = useMemo(() => {
+    const enriched = realKmZeroMerchants.map((item) => ({
+      item,
+      distanceKm: getItemDistanceKm(item),
+    }));
+    const sorted = safeUserCoords
+      ? [...enriched].sort((a, b) => {
+          if (a.distanceKm === null && b.distanceKm === null) return 0;
+          if (a.distanceKm === null) return 1;
+          if (b.distanceKm === null) return -1;
+          return a.distanceKm - b.distanceKm;
+        })
+      : enriched;
+    if (radiusFilterKm === null || !safeUserCoords) {
+      return { items: sorted, hiddenWithoutCoords: 0 };
+    }
+    let hiddenWithoutCoords = 0;
+    const within = sorted.filter((entry) => {
+      if (entry.distanceKm === null) {
+        hiddenWithoutCoords += 1;
+        return false;
+      }
+      return entry.distanceKm <= radiusFilterKm;
+    });
+    return { items: within, hiddenWithoutCoords };
+  }, [realKmZeroMerchants, getItemDistanceKm, radiusFilterKm, safeUserCoords]);
+
+  const matchingMerchantsCountForTile = useMemo(() => {
+    if (!selectedMacroTile) return 0;
+    return realKmZeroMerchants.filter((m) => merchantMatchesTile(m, selectedMacroTile)).length;
+  }, [realKmZeroMerchants, selectedMacroTile]);
+
   const discountedDailyPi = liveQuote ? liveQuote.discountedAmountPi : acceptsPi ? 10 : 20;
   const fullDailyPi = liveQuote ? liveQuote.fullAmountPi : 20;
   const localEquivalentLabel = liveQuote?.localEquivalent
     ? `${liveQuote.localEquivalent.amount.toFixed(2)} ${liveQuote.localEquivalent.currency}`
     : null;
 
-  const km0Merchants = useMemo(() => {
-    const map = new Map<string, { id: string; name: string; location?: string; imageUrl?: string; count: number }>();
-    for (const p of products) {
-      const id = String(p.merchantId || 'produttore_km0');
-      const found = map.get(id);
-      if (found) {
-        found.count += 1;
-        if (!found.imageUrl && p.imageUrl) found.imageUrl = p.imageUrl;
-      } else {
-        map.set(id, {
-          id,
-          name: p.merchantName || p.location || id,
-          location: p.location,
-          imageUrl: p.imageUrl || getCategoryPhoto(p.category),
-          count: 1,
-        });
-      }
+  const handleBodyScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const top = e.currentTarget.scrollTop;
+    const delta = top - lastScrollTopRef.current;
+    if (top < 24) {
+      setIsBarVisible(true);
+    } else if (delta > 12) {
+      setIsBarVisible(false);
+    } else if (delta < -10) {
+      setIsBarVisible(true);
     }
-    return Array.from(map.values());
-  }, [products]);
+    lastScrollTopRef.current = top;
+  };
 
-  const visibleProducts = selectedMerchant
-    ? products.filter((p) => String(p.merchantId || 'produttore_km0') === selectedMerchant)
-    : products;
+  const handleBack = () => {
+    if (selectedProducer) {
+      setSelectedProducer(null);
+      return;
+    }
+    if (selectedMacroTileId) {
+      setSelectedMacroTileId(null);
+      return;
+    }
+    if (viewMode === 'PRODUTTORI') {
+      setViewMode('TIPOLOGIE');
+    }
+  };
+
+  const handleOpenTipologia = (tileId: string) => {
+    setSelectedProducer(null);
+    setViewMode('TIPOLOGIE');
+    setSelectedMacroTileId(tileId);
+    setIsBarVisible(true);
+  };
+
+  const handleOpenProducerPage = (producer: ProducerProfileRef) => {
+    setSelectedProducer(producer);
+    setIsBarVisible(true);
+  };
 
   const handlePayAndPublish = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -162,7 +637,7 @@ export default function VetrinaKmZero({
         ...newProduct,
         id: `km0_${nowId}`,
         pricePi: parseFloat(newProduct.pricePi) || 5,
-        merchantId: currentUser?.id || "m_local",
+        merchantId: currentUser?.id || 'm_local',
         sku: newProduct.sku.trim() || `KM0-${String(nowId).slice(-6)}`,
         ean: newProduct.ean.trim() || `800${String(nowId).slice(-10)}`,
         partNumber: newProduct.partNumber.trim() || `PN-KM0-${String(nowId).slice(-4)}`,
@@ -172,7 +647,7 @@ export default function VetrinaKmZero({
       setProducts([productToAdd, ...products]);
       void saveKmZeroProductToCloud(productToAdd);
       setShowUploadForm(false);
-      toast.success("Produzione agricola inserita nella Filiera Km 0!");
+      toast.success('Produzione inserita nella Filiera Km 0!');
     } finally {
       setIsPublishing(false);
     }
@@ -222,118 +697,743 @@ export default function VetrinaKmZero({
     }
   };
 
+  const renderProductCard = (product: any, distanceKm: number | null, hideProducerLink = false) => {
+    const isExpanded = Boolean(expandedIds[product.id]);
+    const isBrokenImg = Boolean(brokenProductIds[product.id]);
+    const skuCode = product.sku || `KM0-${product.id}`;
+    const eanCode = product.ean || `800${String(product.id).padStart(10, '0')}`;
+    const partCode = product.partNumber || `PN-KM0-${product.id}`;
+    const producer = resolveProducerForProduct(product);
+
+    return (
+      <article
+        key={product.id}
+        className="rounded-2xl bg-white/[0.06] backdrop-blur-md border border-white/12 overflow-hidden flex flex-col justify-between transition-colors hover:bg-white/[0.08]"
+      >
+        <button
+          type="button"
+          onClick={() => toggleExpand(product.id)}
+          className="relative w-full h-36 sm:h-48 bg-gradient-to-br from-[#2C3546] to-[#1D2432] overflow-hidden cursor-pointer border-0 p-0 text-left group block"
+          title="Tocca la foto per dettagli e codici SKU/EAN/Part Number"
+        >
+          {product.imageUrl && !isBrokenImg ? (
+            <img
+              src={product.imageUrl}
+              alt={product.name}
+              referrerPolicy="no-referrer"
+              onError={() =>
+                setBrokenProductIds((prev) => ({
+                  ...prev,
+                  [product.id]: true,
+                }))
+              }
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ease-out"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center">
+              <Sprout className="w-8 h-8 text-emerald-300/65" />
+            </div>
+          )}
+        </button>
+
+        <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
+          <div className="space-y-1.5">
+            <div className="flex items-start justify-between gap-2">
+              <h4 className="font-semibold text-slate-50 text-xs sm:text-sm line-clamp-1">
+                {product.name}
+              </h4>
+              <button
+                type="button"
+                onClick={() => toggleExpand(product.id)}
+                className="bg-transparent border-0 p-0 text-xs font-medium text-emerald-200 hover:text-white flex items-center gap-0.5 shrink-0 cursor-pointer"
+              >
+                {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                <span>Dettagli</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-300">
+              <span>{product.category || 'Km 0'}</span>
+              {distanceKm !== null && (
+                <>
+                  <span aria-hidden="true" className="text-slate-500">·</span>
+                  <span className="text-sky-200 font-mono tabular-nums">
+                    {formatKmLabel(distanceKm)}
+                  </span>
+                </>
+              )}
+            </div>
+
+            {product.description && (
+              <p className="text-xs text-slate-300/90 leading-snug line-clamp-2">
+                {product.description}
+              </p>
+            )}
+
+            {!hideProducerLink && (
+              <button
+                type="button"
+                onClick={() => handleOpenProducerPage(producer)}
+                className="w-full text-left bg-transparent border-0 p-0 pt-0.5 flex items-center gap-1.5 text-xs font-medium text-amber-200 hover:text-white cursor-pointer transition-colors"
+              >
+                <Store className="w-3.5 h-3.5 shrink-0 text-amber-300/85" />
+                <span className="truncate">{producer.name}</span>
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (onPickupRoute) {
+                onPickupRoute(product);
+              } else {
+                toast.info(`Coordinate di ritiro individuate per ${product.name} a ${product.location}`);
+              }
+            }}
+            className="w-full py-2 px-3 rounded-lg bg-white/[0.12] hover:bg-emerald-300 text-slate-50 hover:text-[#16202A] text-xs font-semibold cursor-pointer flex items-center justify-center gap-1.5 border border-white/15 hover:border-emerald-300 transition-colors"
+            title="Calcola percorso stradale OSRM in Urbano 3D (L+2)"
+          >
+            <Navigation className="w-3.5 h-3.5" />
+            <span>Ritiro Km 0</span>
+          </button>
+
+          {isExpanded && (
+            <div className="pt-2.5 space-y-2.5 text-xs rounded-xl bg-[#1A202C]/70 border border-white/10 p-3">
+              <div className="font-mono text-[11px] text-slate-300 space-y-0.5 tabular-nums">
+                <div>SKU: <span className="text-slate-100">{skuCode}</span></div>
+                <div>EAN: <span className="text-slate-100">{eanCode}</span></div>
+                <div>Part Number: <span className="text-slate-100">{partCode}</span></div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => onOpenChat && onOpenChat(product.merchantId)}
+                  className="px-2.5 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] text-xs font-medium text-slate-100 cursor-pointer flex items-center gap-1 border border-white/10 transition-colors"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>Contatta</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedVideoProduct(product)}
+                  className="px-2.5 py-1.5 rounded-lg bg-sky-400/15 hover:bg-sky-400/25 text-sky-200 text-xs font-medium cursor-pointer flex items-center gap-1 border border-sky-300/25 transition-colors"
+                >
+                  <Video className="w-3.5 h-3.5" />
+                  <span>Video Live</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowOrdersHistory(false);
+                    setOrderTarget({
+                      itemTitle: product.name,
+                      sellerUsername: product.merchantId || 'produttore_km0',
+                      itemPricePi: Number(product.pricePi) || 1,
+                      defaultKmZeroPickup: true,
+                      defaultShippingFeePi: 0,
+                      locationLabel: product.location,
+                    });
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-emerald-400/15 hover:bg-emerald-400/25 text-emerald-200 text-xs font-medium cursor-pointer flex items-center gap-1 border border-emerald-300/25 transition-colors"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <span>Ordina QR</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </article>
+    );
+  };
+
+  const autoBarItems: ShowcaseAutoBarItem[] = [
+    {
+      id: 'tipologie',
+      label: 'Tipologie',
+      icon: <LayoutGrid className="w-3.5 h-3.5" />,
+      active: viewMode === 'TIPOLOGIE' && !selectedMacroTile && !selectedProducer,
+      accent: 'emerald',
+      onSelect: () => {
+        setSelectedProducer(null);
+        setSelectedMacroTileId(null);
+        setViewMode('TIPOLOGIE');
+      },
+    },
+    {
+      id: 'promo',
+      label: 'Promo',
+      icon: <Tag className="w-3.5 h-3.5" />,
+      active: selectedMacroTileId === 'PROMO_KM0' && !selectedProducer,
+      accent: 'rose',
+      onSelect: () => handleOpenTipologia('PROMO_KM0'),
+    },
+    {
+      id: 'produttori',
+      label: 'Produttori',
+      icon: <Users className="w-3.5 h-3.5" />,
+      active: viewMode === 'PRODUTTORI' && !selectedProducer,
+      accent: 'amber',
+      onSelect: () => {
+        setSelectedProducer(null);
+        setSelectedMacroTileId(null);
+        setViewMode('PRODUTTORI');
+      },
+    },
+    {
+      id: 'raggio',
+      label: radiusFilterKm ? `Raggio ${radiusFilterKm} km` : 'Raggio GPS',
+      icon: <MapPin className="w-3.5 h-3.5" />,
+      active: showRadiusPanel || radiusFilterKm !== null,
+      accent: 'sky',
+      onSelect: () => setShowRadiusPanel((prev) => !prev),
+    },
+    {
+      id: 'ordini',
+      label: 'Ordini QR',
+      icon: <ShoppingBag className="w-3.5 h-3.5" />,
+      active: showOrdersHistory,
+      accent: 'emerald',
+      onSelect: () => {
+        setOrderTarget(null);
+        setShowOrdersHistory(true);
+      },
+    },
+    {
+      id: 'gestisci',
+      label: 'Gestisci',
+      icon: <Smartphone className="w-3.5 h-3.5" />,
+      active: showMobileSyncPanel,
+      accent: 'sky',
+      onSelect: () => setShowMobileSyncPanel((prev) => !prev),
+    },
+    {
+      id: 'pubblica',
+      label: 'Pubblica',
+      icon: <Plus className="w-3.5 h-3.5" />,
+      active: showUploadForm,
+      accent: 'emerald',
+      onSelect: () => setShowUploadForm((prev) => !prev),
+    },
+  ];
+
+  const isInnerLevel = Boolean(selectedProducer || selectedMacroTile || viewMode === 'PRODUTTORI');
+  const headerTitle = selectedProducer
+    ? selectedProducer.name
+    : selectedMacroTile
+      ? selectedMacroTile.label
+      : viewMode === 'PRODUTTORI'
+        ? 'Produttori Km 0'
+        : 'Filiera Km 0';
+
   if (!isOpen && !embedded) return null;
 
   return (
     <div
       className={
         embedded
-          ? 'w-full h-full flex flex-col p-2 sm:p-5 bg-black overflow-hidden items-center'
-          : 'fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200'
+          ? 'w-full h-full flex flex-col bg-[#232A38] bg-[radial-gradient(ellipse_at_top,_rgba(125,211,252,0.09),_transparent_55%),radial-gradient(ellipse_at_bottom_right,_rgba(110,231,183,0.07),_transparent_50%)] overflow-hidden items-center'
+          : 'fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-[#12161F]/80 backdrop-blur-md animate-in fade-in duration-200'
       }
     >
       <div
         className={
           embedded
-            ? 'relative w-full max-w-5xl flex-1 min-h-0 bg-black border-0 flex flex-col text-white overflow-hidden'
-            : 'relative w-full max-w-4xl max-h-[92vh] bg-zinc-950 border-0 shadow-2xl flex flex-col text-white overflow-hidden'
+            ? 'relative w-full max-w-5xl flex-1 min-h-0 bg-transparent flex flex-col text-slate-50 overflow-hidden'
+            : 'relative w-full max-w-5xl max-h-[92vh] rounded-2xl bg-[#232A38]/95 backdrop-blur-xl border border-white/15 shadow-2xl flex flex-col text-slate-50 overflow-hidden'
         }
       >
-        {/* Azioni inline essenziali senza barra o testata duplicata */}
-        <div className="flex items-center justify-end gap-4 px-4 pt-3 pb-1 bg-black shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setOrderTarget(null);
-                setShowOrdersHistory(true);
-              }}
-              className="bg-transparent border-0 p-0 text-xs font-bold text-emerald-300 hover:text-white flex items-center gap-1.5 cursor-pointer transition-all shrink-0"
-            >
-              <ShoppingBag className="w-3.5 h-3.5" />
-              <span>Ordini QR</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowUploadForm(!showUploadForm)}
-              className="bg-transparent border-0 p-0 text-xs font-black text-[#00ff66] hover:text-white flex items-center gap-1 cursor-pointer transition-all shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5 stroke-[3]" />
-              <span>Nuova Produzione</span>
-            </button>
-            {!embedded && onClose && (
+        {/* Header essenziale: solo titolo + indietro quando serve */}
+        <header className="px-4 sm:px-6 h-12 bg-[#232A38]/80 backdrop-blur-xl border-b border-white/10 shrink-0 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {isInnerLevel && (
               <button
                 type="button"
-                onClick={onClose}
-                className="p-1.5 bg-transparent border-0 text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                onClick={handleBack}
+                className="p-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-slate-100 border border-white/12 cursor-pointer shrink-0 transition-colors"
+                aria-label="Indietro"
               >
-                <X className="w-4 h-4" />
+                <ArrowLeft className="w-4 h-4" />
               </button>
             )}
-        </div>
+            <h2 className="text-sm sm:text-base font-semibold tracking-tight text-slate-50 truncate">
+              {headerTitle}
+            </h2>
+            {!isInnerLevel && userLocationLabel && (
+              <span className="hidden sm:inline text-xs text-slate-400 truncate">
+                · {userLocationLabel}
+              </span>
+            )}
+          </div>
+
+          {!embedded && onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
+              aria-label="Chiudi vetrina Km 0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </header>
+
+        {/* Unica barra sottile a scomparsa, auto-rotante e trascinabile col dito */}
+        <ShowcaseAutoBar
+          items={autoBarItems}
+          visible={isBarVisible}
+          onReveal={() => setIsBarVisible(true)}
+          ariaLabel="Comandi Filiera Km 0"
+        />
 
         {/* Corpo scorrevole */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-3 sm:p-5 space-y-4">
+        <div
+          onScroll={handleBodyScroll}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-4 sm:px-6 py-4 space-y-5"
+        >
           <DisappearingAdBanner placement="vetrina_km0" />
 
-          {showUploadForm && (
-            <form onSubmit={handlePayAndPublish} className="bg-zinc-900/70 p-4 sm:p-5 border-0 space-y-4">
+          {/* Pannello raggio GPS (solo se richiamato dalla barra) */}
+          {showRadiusPanel && (
+            <div className="rounded-2xl bg-white/[0.06] backdrop-blur-xl border border-white/12 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs text-slate-300 mr-1 flex items-center gap-1 shrink-0">
+                  <MapPin className="w-3.5 h-3.5 text-emerald-300/85" />
+                  <span>Raggio:</span>
+                </span>
+                {KM0_RADIUS_OPTIONS.map((opt) => {
+                  const isSelected = radiusFilterKm === opt.value;
+                  const disabled = opt.value !== null && !safeUserCoords;
+                  return (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => setRadiusFilterKm(opt.value)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                        disabled
+                          ? 'bg-white/[0.02] border-white/5 text-slate-500 cursor-not-allowed'
+                          : isSelected
+                            ? 'bg-emerald-300/20 border-emerald-300/40 text-emerald-100 cursor-pointer'
+                            : 'bg-white/[0.05] border-white/10 text-slate-300 hover:text-white cursor-pointer'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+                {!safeUserCoords && (
+                  <span className="text-xs text-amber-200/85 ml-1">
+                    Coordinate GPS non disponibili: filtro distanze disattivato.
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRadiusPanel(false)}
+                className="bg-transparent border-0 text-xs text-slate-300 hover:text-white cursor-pointer"
+              >
+                Chiudi
+              </button>
+            </div>
+          )}
+
+          {showMobileSyncPanel && (
+            <section className="rounded-2xl bg-white/[0.06] backdrop-blur-xl border border-white/12 p-4 sm:p-5 space-y-4">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <h3 className="text-sm font-black text-[#00ff66] uppercase">
-                  Inserisci Locandina di Vendita Diretta dal Produttore
+                <div className="flex items-center gap-2">
+                  <Smartphone className="w-4 h-4 text-sky-300" />
+                  <h3 className="text-sm font-semibold text-slate-50">
+                    Aggiorna dal Cellulare (App, Web e Mini-App)
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMobileSyncPanel(false)}
+                  className="bg-transparent border-0 text-slate-300 hover:text-white text-xs font-medium cursor-pointer"
+                >
+                  Chiudi
+                </button>
+              </div>
+
+              {!currentFirebaseUid ? (
+                <p className="text-xs text-amber-200/90 leading-relaxed">
+                  Accedi al tuo profilo per modificare in tempo reale la tua attività e sincronizzarla sia dentro HAVE2WANT sia sulla pagina pubblica /negozio.
+                </p>
+              ) : (
+                <div className="space-y-4">
+                  {myOwnedCloudShops.length === 0 ? (
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      Non hai ancora un&apos;attività registrata con questo account su Firestore. Quando ne crei una dal pannello attività, qui potrai aggiornarne posizione itinerante, disponibilità e vetrina in un tocco.
+                    </p>
+                  ) : (
+                    <div className="space-y-3 rounded-xl bg-[#1A202C]/60 border border-white/10 p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <select
+                          value={editingShopDraft?.shopId || myOwnedCloudShops[0].id}
+                          onChange={(e) => {
+                            const found = myOwnedCloudShops.find((s) => String(s.id) === e.target.value);
+                            if (found) {
+                              setEditingShopDraft({
+                                shopId: String(found.id),
+                                city: String(found.city || ''),
+                                itineraryNote: String(found.itineraryNote || ''),
+                                isAvailableToday: found.isAvailableToday !== false,
+                                activityType: (found.activityType as MerchantActivityType) || 'negozio',
+                              });
+                            }
+                          }}
+                          className="px-3 py-2 rounded-lg text-xs bg-[#232A38] text-slate-100 border border-white/15 focus:outline-none focus:border-sky-300/60"
+                        >
+                          {myOwnedCloudShops.map((shop) => (
+                            <option key={shop.id} value={shop.id}>
+                              {shop.name} ({getMerchantActivityLabel(shop.activityType)})
+                            </option>
+                          ))}
+                        </select>
+
+                        {editingShopDraft?.shopId && (() => {
+                          const activeShop = myOwnedCloudShops.find(
+                            (s) => String(s.id) === editingShopDraft.shopId
+                          );
+                          const access = getShopPublicAccessState(activeShop);
+                          return (
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {activeShop?.exclusiveCategoryFounder && access.allowed && (
+                                <span className="inline-flex items-center gap-1 text-xs text-amber-200 font-medium">
+                                  <Award className="w-3.5 h-3.5 text-amber-300" />
+                                  <span>
+                                    Esclusiva #1 · -{activeShop.exclusiveDiscountPercent || 50}% Fiducia
+                                    {access.remainingDays !== null ? ` · ${access.remainingDays}gg prova` : ''}
+                                  </span>
+                                </span>
+                              )}
+                              {!access.allowed ? (
+                                <span className="inline-flex items-center gap-1 text-xs text-amber-200/90 font-medium">
+                                  <Lock className="w-3.5 h-3.5" />
+                                  <span>
+                                    {access.reason === 'trial_expired'
+                                      ? 'Prova 30gg scaduta'
+                                      : 'Solo App (Esclusiva #1 già assegnata)'}
+                                  </span>
+                                </span>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const copied = await copyPublicShopLink(editingShopDraft.shopId);
+                                      if (copied) toast.success('Link Mini-App copiato!');
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-xs font-medium text-slate-100 border border-white/10 flex items-center gap-1.5 cursor-pointer transition-colors"
+                                  >
+                                    <Copy className="w-3.5 h-3.5" />
+                                    <span>Copia Link</span>
+                                  </button>
+                                  <a
+                                    href={buildMerchantPublicUrls(editingShopDraft.shopId).publicPath}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="px-3 py-1.5 rounded-lg bg-emerald-300 hover:bg-emerald-200 text-[#16202A] text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                                  >
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                    <span>Apri Mini-App</span>
+                                  </a>
+                                </>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </div>
+
+                      {editingShopDraft && (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                          <select
+                            value={editingShopDraft.activityType}
+                            onChange={(e) =>
+                              setEditingShopDraft((prev) =>
+                                prev ? { ...prev, activityType: e.target.value as MerchantActivityType } : prev
+                              )
+                            }
+                            className="p-2.5 rounded-lg bg-[#232A38] border border-white/12 text-slate-100 focus:outline-none focus:border-sky-300/60"
+                          >
+                            {MERCHANT_ACTIVITY_OPTIONS.map((opt) => (
+                              <option key={opt.id} value={opt.id}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            value={editingShopDraft.city}
+                            onChange={(e) =>
+                              setEditingShopDraft((prev) =>
+                                prev ? { ...prev, city: e.target.value } : prev
+                              )
+                            }
+                            placeholder="Città o zona attuale"
+                            className="p-2.5 rounded-lg bg-[#232A38] border border-white/12 text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-300/60"
+                          />
+                          <label className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#232A38] border border-white/12 cursor-pointer text-slate-200">
+                            <input
+                              type="checkbox"
+                              checked={editingShopDraft.isAvailableToday}
+                              onChange={(e) =>
+                                setEditingShopDraft((prev) =>
+                                  prev ? { ...prev, isAvailableToday: e.target.checked } : prev
+                                )
+                              }
+                              className="accent-emerald-300"
+                            />
+                            <span>Disponibile oggi</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={editingShopDraft.itineraryNote}
+                            onChange={(e) =>
+                              setEditingShopDraft((prev) =>
+                                prev ? { ...prev, itineraryNote: e.target.value } : prev
+                              )
+                            }
+                            placeholder="Itinerario, mercato o tratta di oggi"
+                            className="sm:col-span-2 p-2.5 rounded-lg bg-[#232A38] border border-white/12 text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-300/60"
+                          />
+                          <button
+                            type="button"
+                            disabled={isSavingShopMobile}
+                            onClick={async () => {
+                              const targetShop = myOwnedCloudShops.find(
+                                (s) => String(s.id) === editingShopDraft.shopId
+                              );
+                              if (!targetShop) return;
+                              setIsSavingShopMobile(true);
+                              try {
+                                const ok = await syncMerchantShopFromPhone(targetShop, {
+                                  city: editingShopDraft.city.trim(),
+                                  itineraryNote: editingShopDraft.itineraryNote.trim(),
+                                  isAvailableToday: editingShopDraft.isAvailableToday,
+                                  activityType: editingShopDraft.activityType,
+                                });
+                                if (ok) {
+                                  toast.success('Aggiornato live su App, Web e Mini-App!');
+                                } else {
+                                  toast.error('Impossibile salvare su Firestore.');
+                                }
+                              } finally {
+                                setIsSavingShopMobile(false);
+                              }
+                            }}
+                            className="px-3 py-2.5 rounded-lg bg-sky-300 hover:bg-sky-200 disabled:opacity-50 text-[#16202A] font-semibold border-0 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>{isSavingShopMobile ? 'Sync...' : 'Salva Live'}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {myOwnedCloudProducts.length > 0 && (
+                    <div className="space-y-2.5">
+                      <div className="text-xs font-medium text-emerald-200">
+                        I tuoi prodotti pubblicati ({myOwnedCloudProducts.length})
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {myOwnedCloudProducts.slice(0, 6).map((prod) => {
+                          const isEditing = editingProductId === prod.id;
+                          return (
+                            <div
+                              key={prod.id}
+                              className="p-3 rounded-xl bg-[#1A202C]/60 border border-white/10 space-y-2 text-xs"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <strong className="text-slate-100 font-semibold truncate">{prod.name}</strong>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isEditing) {
+                                      setEditingProductId(null);
+                                    } else {
+                                      setEditingProductId(prod.id);
+                                      setProductEditDraft({
+                                        pricePi: String(prod.pricePi ?? ''),
+                                        location: String(prod.location || ''),
+                                        description: String(prod.description || ''),
+                                      });
+                                    }
+                                  }}
+                                  className="px-2.5 py-1 rounded-md bg-white/[0.08] hover:bg-white/[0.15] text-sky-200 text-xs font-medium border-0 cursor-pointer transition-colors"
+                                >
+                                  {isEditing ? 'Annulla' : 'Modifica'}
+                                </button>
+                              </div>
+                              {isEditing ? (
+                                <div className="space-y-2">
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <input
+                                      type="number"
+                                      step="0.1"
+                                      value={productEditDraft.pricePi}
+                                      onChange={(e) =>
+                                        setProductEditDraft((p) => ({ ...p, pricePi: e.target.value }))
+                                      }
+                                      placeholder="Quota interna (π)"
+                                      className="p-2 rounded-lg bg-[#232A38] border border-white/12 text-slate-100 placeholder:text-slate-400"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={productEditDraft.location}
+                                      onChange={(e) =>
+                                        setProductEditDraft((p) => ({ ...p, location: e.target.value }))
+                                      }
+                                      placeholder="Zona oggi"
+                                      className="p-2 rounded-lg bg-[#232A38] border border-white/12 text-slate-100 placeholder:text-slate-400"
+                                    />
+                                  </div>
+                                  <input
+                                    type="text"
+                                    value={productEditDraft.description}
+                                    onChange={(e) =>
+                                      setProductEditDraft((p) => ({ ...p, description: e.target.value }))
+                                    }
+                                    placeholder="Descrizione aggiornata"
+                                    className="w-full p-2 rounded-lg bg-[#232A38] border border-white/12 text-slate-100 placeholder:text-slate-400"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={isSavingProductMobile}
+                                    onClick={async () => {
+                                      setIsSavingProductMobile(true);
+                                      try {
+                                        const parsedPrice = Number(productEditDraft.pricePi);
+                                        const ok = await syncMerchantProductFromPhone(prod, {
+                                          pricePi:
+                                            Number.isFinite(parsedPrice) && parsedPrice >= 0
+                                              ? parsedPrice
+                                              : prod.pricePi,
+                                          location: productEditDraft.location.trim(),
+                                          description: productEditDraft.description.trim(),
+                                        });
+                                        if (ok) {
+                                          setProducts((prev) =>
+                                            prev.map((item) =>
+                                              item.id === prod.id
+                                                ? {
+                                                    ...item,
+                                                    pricePi:
+                                                      Number.isFinite(parsedPrice) && parsedPrice >= 0
+                                                        ? parsedPrice
+                                                        : item.pricePi,
+                                                    location: productEditDraft.location.trim(),
+                                                    description: productEditDraft.description.trim(),
+                                                  }
+                                                : item
+                                            )
+                                          );
+                                          setEditingProductId(null);
+                                          toast.success('Prodotto sincronizzato live!');
+                                        } else {
+                                          toast.error('Errore salvataggio prodotto.');
+                                        }
+                                      } finally {
+                                        setIsSavingProductMobile(false);
+                                      }
+                                    }}
+                                    className="w-full py-2 rounded-lg bg-emerald-300 hover:bg-emerald-200 text-[#16202A] font-semibold border-0 cursor-pointer transition-colors"
+                                  >
+                                    {isSavingProductMobile ? 'Salvataggio...' : 'Aggiorna Live'}
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="text-xs text-slate-300">
+                                  {prod.category || 'Km 0'} · {prod.location || 'Zona locale'}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
+          {showUploadForm && (
+            <form
+              onSubmit={handlePayAndPublish}
+              className="rounded-2xl bg-white/[0.06] backdrop-blur-xl border border-white/12 p-4 sm:p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h3 className="text-sm font-semibold text-slate-50">
+                  Nuova locandina diretta dal produttore
                 </h3>
-                <span className="text-[10px] font-mono px-2 py-0.5 bg-amber-950/60 text-amber-300">
+                <span className="text-xs font-mono text-amber-200/90 tabular-nums">
                   {isTestnet ? 'Pi Testnet · Spot Ads' : 'Pi SDK · Spot Ads'}
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-white">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-slate-100">
                 <input
                   type="text"
-                  placeholder="Nome Prodotto o Raccolto"
+                  placeholder="Nome prodotto o raccolto"
                   required
                   value={newProduct.name}
-                  onChange={e => setNewProduct({ ...newProduct, name: e.target.value })}
-                  className="p-2.5 text-sm bg-black border-0 focus:outline-none"
+                  onChange={(e) => setNewProduct({ ...newProduct, name: e.target.value })}
+                  className="p-2.5 rounded-lg text-sm bg-[#1A202C]/70 border border-white/12 text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-300/60"
                 />
                 <select
                   value={newProduct.category}
-                  onChange={e => setNewProduct({ ...newProduct, category: e.target.value })}
-                  className="p-2.5 text-sm bg-black border-0 text-white focus:outline-none"
+                  onChange={(e) => setNewProduct({ ...newProduct, category: e.target.value })}
+                  className="p-2.5 rounded-lg text-sm bg-[#1A202C]/70 border border-white/12 text-slate-100 focus:outline-none focus:border-emerald-300/60"
                 >
-                  <option value="ORTOFRUTTA">Ortofrutta Diretta dal Campo</option>
-                  <option value="PESCHERIA">Pescato Locale di Banchina</option>
-                  <option value="CASEIFICIO">Formaggi e Latticini di Masseria</option>
-                  <option value="MACELLERIA">Macelleria Tradizionale & Allevamenti</option>
+                  <option value="ORTAGGI">Verdure e Ortaggi</option>
+                  <option value="FRUTTA">Frutta di Stagione</option>
+                  <option value="CARNE">Carne e Salumi</option>
+                  <option value="ITTICO">Ittici e Frutti di Mare</option>
+                  <option value="CASEIFICIO">Formaggi e Latticini</option>
+                  <option value="UOVA_MIELE">Uova e Miele</option>
+                  <option value="OLIO_CONSERVE">Olio e Conserve</option>
+                  <option value="PANE_FORNO">Pane e Forno</option>
+                  <option value="PROMO">Promo / Cesto Misto di Zona</option>
+                  <option value="PESCATO">Pescato Locale di Banchina</option>
+                  <option value="MOLLUSCHI">Crostacei e Molluschi</option>
+                  <option value="MACELLERIA">Macelleria Tradizionale</option>
                   <option value="MIELE_OLIO">Miele, Olio e Conserve Artigianali</option>
+                  <option value="ORTOFRUTTA">Ortofrutta Diretta dal Campo</option>
+                  <option value="PESCHERIA">Pescheria</option>
                 </select>
                 <input
                   type="text"
-                  placeholder="Località / Comune del fondo agricolo"
+                  placeholder="Località o comune del produttore"
                   required
                   value={newProduct.location}
-                  onChange={e => setNewProduct({ ...newProduct, location: e.target.value })}
-                  className="p-2.5 text-sm bg-black border-0 focus:outline-none"
+                  onChange={(e) => setNewProduct({ ...newProduct, location: e.target.value })}
+                  className="p-2.5 rounded-lg text-sm bg-[#1A202C]/70 border border-white/12 text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-300/60"
                 />
                 <input
                   type="number"
-                  placeholder="Prezzo al pubblico (π)"
+                  step="0.01"
+                  placeholder="Valore ordine QR interno (π, nascosto in vetrina)"
                   required
                   value={newProduct.pricePi}
-                  onChange={e => setNewProduct({ ...newProduct, pricePi: e.target.value })}
-                  className="p-2.5 text-sm bg-black border-0 focus:outline-none"
+                  onChange={(e) => setNewProduct({ ...newProduct, pricePi: e.target.value })}
+                  className="p-2.5 rounded-lg text-sm bg-[#1A202C]/70 border border-white/12 text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-300/60"
                 />
                 <input
                   type="text"
                   placeholder="SKU (opzionale)"
                   value={newProduct.sku}
-                  onChange={e => setNewProduct({ ...newProduct, sku: e.target.value })}
-                  className="p-2.5 text-xs bg-black border-0 focus:outline-none"
+                  onChange={(e) => setNewProduct({ ...newProduct, sku: e.target.value })}
+                  className="p-2.5 rounded-lg text-xs bg-[#1A202C]/70 border border-white/12 text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-300/60"
                 />
                 <input
                   type="text"
                   placeholder="EAN / Part Number (opzionale)"
                   value={newProduct.ean}
-                  onChange={e => setNewProduct({ ...newProduct, ean: e.target.value })}
-                  className="p-2.5 text-xs bg-black border-0 focus:outline-none"
+                  onChange={(e) => setNewProduct({ ...newProduct, ean: e.target.value })}
+                  className="p-2.5 rounded-lg text-xs bg-[#1A202C]/70 border border-white/12 text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-300/60"
                 />
               </div>
 
@@ -341,75 +1441,83 @@ export default function VetrinaKmZero({
                 rows={2}
                 placeholder="Descrizione raccolta, origine e condizioni reali..."
                 value={newProduct.description}
-                onChange={e => setNewProduct({ ...newProduct, description: e.target.value })}
-                className="w-full p-2.5 text-xs bg-black text-white border-0 focus:outline-none"
+                onChange={(e) => setNewProduct({ ...newProduct, description: e.target.value })}
+                className="w-full p-2.5 rounded-lg text-xs bg-[#1A202C]/70 border border-white/12 text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-300/60"
               />
 
               {km0AiReport && (
-                <div className="p-3 bg-black text-[11px] space-y-1">
-                  <div className="font-bold text-[#00ff66]">Verifica Commerciante AI</div>
+                <div className="p-3 rounded-xl bg-[#1A202C]/70 border border-white/10 text-xs space-y-1">
+                  <div className="font-semibold text-emerald-200">Verifica Commerciante AI</div>
                   {km0AiReport.missingFields.length > 0 && (
-                    <div className="text-amber-300">
+                    <div className="text-amber-200">
                       Campi mancanti: {km0AiReport.missingFields.join(', ')}
                     </div>
                   )}
                   {km0AiReport.drawbacksOrRisks.map((d, i) => (
-                    <div key={i} className="text-amber-200">• {d}</div>
+                    <div key={i} className="text-amber-100/90">• {d}</div>
                   ))}
                   {km0AiReport.transparencyNotices.slice(0, 2).map((t, i) => (
-                    <div key={i} className="text-zinc-400">• {t}</div>
+                    <div key={i} className="text-slate-300">• {t}</div>
                   ))}
                 </div>
               )}
 
-              <div className="flex items-center justify-between py-2 text-xs">
-                <span className="font-bold text-zinc-300">Accetti pagamenti diretti in Pi Network? (Tariffa scontata -50%)</span>
+              <div className="flex items-center justify-between py-1 text-xs">
+                <span className="font-medium text-slate-200">
+                  Accetti pagamenti diretti in Pi Network? (Tariffa scontata -50%)
+                </span>
                 <input
                   type="checkbox"
                   checked={acceptsPi}
                   onChange={(e) => setAcceptsPi(e.target.checked)}
-                  className="w-4 h-4 accent-[#00ff66] cursor-pointer"
+                  className="w-4 h-4 accent-emerald-300 cursor-pointer"
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setPublishMode('AD_VIEW')}
-                  className={`p-2.5 text-left font-bold flex items-center gap-2 cursor-pointer border-0 ${
-                    publishMode === 'AD_VIEW' ? 'bg-emerald-950/70 text-[#00ff66]' : 'bg-black text-zinc-400'
+                  className={`p-3 rounded-xl text-left font-medium flex items-center gap-2 cursor-pointer border transition-colors ${
+                    publishMode === 'AD_VIEW'
+                      ? 'bg-emerald-300/20 border-emerald-300/45 text-emerald-50'
+                      : 'bg-[#1A202C]/60 border-white/10 text-slate-300 hover:text-white'
                   }`}
                 >
-                  <PlayCircle className="w-4 h-4 shrink-0" />
+                  <PlayCircle className="w-4 h-4 shrink-0 text-emerald-300" />
                   <span>Sblocca gratis con Spot Pi Ads</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setPublishMode('PI_SDK')}
-                  className={`p-2.5 text-left font-bold flex items-center justify-between gap-2 cursor-pointer border-0 ${
-                    publishMode === 'PI_SDK' ? 'bg-amber-950/70 text-amber-300' : 'bg-black text-zinc-400'
+                  className={`p-3 rounded-xl text-left font-medium flex items-center justify-between gap-2 cursor-pointer border transition-colors ${
+                    publishMode === 'PI_SDK'
+                      ? 'bg-amber-300/20 border-amber-300/45 text-amber-100'
+                      : 'bg-[#1A202C]/60 border-white/10 text-slate-300 hover:text-white'
                   }`}
                 >
                   <span className="flex items-center gap-1.5">
-                    <Coins className="w-4 h-4 shrink-0" />
+                    <Coins className="w-4 h-4 shrink-0 text-amber-300" />
                     <span>Pi SDK diretto ({discountedDailyPi} π)</span>
                   </span>
-                  <span className="text-[10px] font-mono text-zinc-400 line-through">{fullDailyPi} π</span>
+                  <span className="text-[11px] font-mono text-slate-400 line-through tabular-nums">
+                    {fullDailyPi} π
+                  </span>
                 </button>
               </div>
 
               {localEquivalentLabel && (
-                <div className="text-[11px] font-mono text-zinc-400 bg-black/60 px-3 py-1.5">
-                  Listino scontato -50%: <strong className="text-[#00ff66]">{discountedDailyPi} π</strong> ≈ {localEquivalentLabel}
+                <div className="text-xs font-mono text-slate-300 bg-[#1A202C]/60 border border-white/10 rounded-lg px-3 py-2 tabular-nums">
+                  Listino scontato -50%: <strong className="text-emerald-200">{discountedDailyPi} π</strong> ≈ {localEquivalentLabel}
                 </div>
               )}
 
-              <div className="flex flex-wrap justify-end gap-2 text-xs font-bold pt-2">
+              <div className="flex flex-wrap justify-end gap-2 text-xs font-medium pt-1">
                 <button
                   type="button"
                   onClick={handleRunKm0MerchantAi}
                   disabled={isMerchantAiRunning}
-                  className="px-3.5 py-2 bg-zinc-800 text-[#00ff66] hover:bg-zinc-700 border-0 flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-emerald-200 flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>{isMerchantAiRunning ? 'Analisi...' : 'Commerciante AI'}</span>
@@ -417,14 +1525,14 @@ export default function VetrinaKmZero({
                 <button
                   type="button"
                   onClick={() => setShowUploadForm(false)}
-                  className="px-4 py-2 bg-zinc-800 text-zinc-300 hover:text-white border-0 cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 hover:text-white cursor-pointer transition-colors"
                 >
                   Annulla
                 </button>
                 <button
                   type="submit"
                   disabled={isPublishing || isAdGatePlaying}
-                  className="px-4 py-2 bg-[#00ff66] text-black font-black uppercase border-0 cursor-pointer hover:bg-[#00e65c] disabled:opacity-60"
+                  className="px-4 py-2 rounded-lg bg-emerald-300 hover:bg-emerald-200 text-[#16202A] font-semibold border-0 cursor-pointer disabled:opacity-60 transition-colors"
                 >
                   {isAdGatePlaying
                     ? 'Spot in corso...'
@@ -438,202 +1546,268 @@ export default function VetrinaKmZero({
             </form>
           )}
 
-          {/* Esercenti locali: produttori, aziende agricole e botteghe */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-black uppercase tracking-wide text-[#00ff66]">
-                {selectedMerchant ? "Negozio dell'esercente" : 'Esercenti locali Km 0'}
-              </h3>
-              {selectedMerchant && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedMerchant(null)}
-                  className="bg-transparent border-0 p-0 text-[11px] font-bold text-amber-300 hover:text-white cursor-pointer"
-                >
-                  ← Tutti gli esercenti
-                </button>
-              )}
-            </div>
-
-            {!selectedMerchant ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {km0Merchants.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setSelectedMerchant(m.id)}
-                    className="bg-zinc-900/55 border-0 overflow-hidden flex flex-col text-left cursor-pointer hover:bg-zinc-900 transition-colors"
-                  >
-                    <div className="w-full h-24 sm:h-28 bg-zinc-900 overflow-hidden">
-                      {m.imageUrl ? (
+          {/* LIVELLO 1: SOLO le 9 Tipologie (mosaico asimmetrico "su e giù" 3x3 — zero duplicati sotto!) */}
+          {!selectedProducer && !selectedMacroTile && viewMode === 'TIPOLOGIE' && (
+            <section className="pt-2 pb-12 sm:pb-14">
+              <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
+                {KM0_MACRO_TILES.map((tile, idx) => {
+                  const colOffset =
+                    idx % 3 === 1
+                      ? 'translate-y-5 sm:translate-y-7'
+                      : idx % 3 === 2
+                        ? '-translate-y-2 sm:-translate-y-3'
+                        : '';
+                  const imgBroken = Boolean(brokenTileIds[tile.id]);
+                  const FallbackIcon = getTileFallbackIcon(tile.id);
+                  return (
+                    <button
+                      key={tile.id}
+                      type="button"
+                      onClick={() => handleOpenTipologia(tile.id)}
+                      className={`group relative aspect-[3/4] rounded-2xl overflow-hidden border border-white/15 p-0 text-left cursor-pointer ${tile.fallbackClass} ${colOffset} shadow-lg transition-transform duration-200 ease-out hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300`}
+                    >
+                      {!imgBroken ? (
                         <img
-                          src={m.imageUrl}
-                          alt={m.name}
+                          src={tile.imageUrl}
+                          alt={tile.label}
                           referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
                           loading="lazy"
+                          onError={() =>
+                            setBrokenTileIds((prev) => ({ ...prev, [tile.id]: true }))
+                          }
+                          className="absolute inset-0 w-full h-full object-cover opacity-90 group-hover:scale-105 transition-transform duration-300 ease-out"
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center text-2xl bg-emerald-950/40">
-                          🌱
+                        <div className="absolute inset-0 flex items-center justify-center">
+                          <FallbackIcon className="w-10 h-10 text-white/40" />
                         </div>
                       )}
-                    </div>
-                    <div className="p-2.5 space-y-0.5">
-                      <p className="text-xs font-black text-white truncate">{m.name}</p>
-                      <p className="text-[10px] font-bold text-amber-300 truncate">
-                        {m.location || 'Filiera locale'}
-                      </p>
-                      <p className="text-[10px] text-zinc-400">{m.count} prodotti</p>
-                    </div>
-                  </button>
-                ))}
-                {km0Merchants.length === 0 && (
-                  <p className="col-span-2 sm:col-span-3 text-[11px] text-zinc-400">
-                    Nessun esercente pubblicato: usa &quot;Nuova Produzione&quot; per il primo articolo.
-                  </p>
-                )}
-              </div>
-            ) : (
-              <p className="text-[11px] text-zinc-400">
-                {visibleProducts.length} prodotti fotografici · tocca la foto per codici e acquisto
-              </p>
-            )}
-          </div>
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#111722]/92 via-[#111722]/22 to-[#111722]/28" />
 
-          {/* Griglia Fotografica Km 0: 2 card per linea, zero cornici, zero testi sulla foto, spiegazione sotto */}
-          <div className="grid grid-cols-2 gap-3.5">
-            {visibleProducts.map((product) => {
-              const isExpanded = Boolean(expandedIds[product.id]);
-              const skuCode = product.sku || `KM0-${product.id}`;
-              const eanCode = product.ean || `800${String(product.id).padStart(10, '0')}`;
-              const partCode = product.partNumber || `PN-KM0-${product.id}`;
-
-              return (
-                <div
-                  key={product.id}
-                  className="bg-zinc-900/55 border-0 overflow-hidden flex flex-col justify-between transition-colors"
-                >
-                  {/* Foto pura senza alcun testo sovrapposto */}
-                  <button
-                    type="button"
-                    onClick={() => toggleExpand(product.id)}
-                    className="w-full h-36 sm:h-44 bg-zinc-900 overflow-hidden cursor-pointer border-0 p-0 text-left group block"
-                    title="Tocca la foto per specifiche e codici SKU/EAN/Part Number"
-                  >
-                    <img
-                      src={product.imageUrl || getCategoryPhoto(product.category)}
-                      alt={product.name}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                  </button>
-
-                  {/* Tutto il testo e la spiegazione strettamente SOTTO l'immagine */}
-                  <div className="p-3 flex-1 flex flex-col justify-between gap-2">
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <h4 className="font-black text-white text-xs sm:text-sm line-clamp-1">
-                          {product.name}
-                        </h4>
-                        <button
-                          type="button"
-                          onClick={() => toggleExpand(product.id)}
-                          className="bg-transparent border-0 p-0 text-[10px] font-bold text-[#00ff66] flex items-center gap-0.5 shrink-0 cursor-pointer"
+                      <div className="relative h-full p-2.5 sm:p-4 flex flex-col justify-between">
+                        <span
+                          className={`text-[10px] sm:text-xs font-medium tracking-wide ${
+                            tile.isPromo
+                              ? 'text-rose-200'
+                              : tile.id === 'ITTICO'
+                                ? 'text-sky-200'
+                                : 'text-emerald-200'
+                          }`}
                         >
-                          {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                          <span>Codici</span>
-                        </button>
-                      </div>
-                      <div className="flex items-center justify-between gap-1 text-xs">
-                        <span className="font-mono font-black text-[#00ff66]">
-                          {product.pricePi} π
+                          {tile.shortTag}
                         </span>
-                        <span className="text-[10px] font-bold text-amber-300">
-                          Km 0 · {product.category}
-                        </span>
-                      </div>
-                      {product.description && (
-                        <p className="text-[11px] text-zinc-300 leading-snug line-clamp-2">
-                          {product.description}
-                        </p>
-                      )}
-                      {product.location && (
-                        <div className="flex items-center gap-1 text-zinc-400 text-[10px] truncate">
-                          <MapPin className="w-3 h-3 text-[#00ff66] shrink-0" />
-                          <span className="truncate">{product.location}</span>
+                        <div className="rounded-xl bg-[#1C2432]/58 backdrop-blur-md border border-white/12 px-2.5 py-2 sm:px-3 sm:py-2.5">
+                          <div className="text-xs sm:text-sm font-semibold text-white leading-snug">
+                            {tile.label}
+                          </div>
                         </div>
-                      )}
-                    </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
-                    {/* Azione principale ritiro */}
+          {/* LIVELLO 2: SOLO i Prodotti della Tipologia scelta (zero prezzi; clic sul produttore -> Livello 3) */}
+          {!selectedProducer && selectedMacroTile && (
+            <section className="space-y-4 pb-8">
+              {productsHiddenNoCoords > 0 && (
+                <div className="text-xs text-amber-200/90">
+                  {productsHiddenNoCoords} prodotto/i nascosti dal filtro raggio perché privi di coordinate GPS valide.
+                </div>
+              )}
+
+              {filteredProducts.length === 0 ? (
+                <div className="rounded-2xl p-6 bg-white/[0.06] backdrop-blur-md border border-white/12 text-xs text-slate-300 space-y-3">
+                  <p className="leading-relaxed">
+                    {radiusFilterKm !== null && safeUserCoords
+                      ? `Nessun prodotto pubblicato in "${selectedMacroTile.label}" entro ${radiusFilterKm} km.`
+                      : `Nessun prodotto pubblicato finora in "${selectedMacroTile.label}".`}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <button
                       type="button"
-                      onClick={() => {
-                        if (onPickupRoute) {
-                          onPickupRoute(product);
-                        } else {
-                          toast.info(`Coordinate di ritiro individuate per ${product.name} a ${product.location}`);
-                        }
-                      }}
-                      className="w-full py-2 px-2.5 bg-[#00ff66] hover:bg-[#00e65c] text-black text-xs font-black cursor-pointer flex items-center justify-center gap-1.5 border-0"
-                      title="Calcola percorso stradale OSRM in Urbano 3D (L+2)"
+                      onClick={() => setShowUploadForm(true)}
+                      className="px-4 py-2 rounded-lg bg-emerald-300 hover:bg-emerald-200 text-[#16202A] text-xs font-semibold border-0 cursor-pointer transition-colors"
                     >
-                      <Navigation className="w-3.5 h-3.5" />
-                      <span>Ritiro Km 0</span>
+                      Pubblica il primo prodotto
                     </button>
-
-                    {/* Codici tecnici e opzioni extra sotto l'immagine */}
-                    {isExpanded && (
-                      <div className="pt-2 space-y-2 text-[11px] bg-black/50 p-2.5 border-0">
-                        <div className="font-mono text-[10px] text-zinc-400 space-y-0.5">
-                          <div>SKU: <span className="text-zinc-200">{skuCode}</span></div>
-                          <div>EAN: <span className="text-zinc-200">{eanCode}</span></div>
-                          <div>Part Number: <span className="text-zinc-200">{partCode}</span></div>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => onOpenChat && onOpenChat(product.merchantId)}
-                            className="px-2 py-1 bg-zinc-800 hover:bg-zinc-700 text-[10px] font-bold text-zinc-200 cursor-pointer flex items-center gap-1 border-0"
-                          >
-                            <MessageCircle className="w-3 h-3" />
-                            <span>Contatta</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedVideoProduct(product)}
-                            className="px-2 py-1 bg-sky-950 hover:bg-sky-900 text-sky-300 text-[10px] font-bold cursor-pointer flex items-center gap-1 border-0"
-                          >
-                            <Video className="w-3 h-3" />
-                            <span>Video Live</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowOrdersHistory(false);
-                              setOrderTarget({
-                                itemTitle: product.name,
-                                sellerUsername: product.merchantId || 'produttore_km0',
-                                itemPricePi: Number(product.pricePi) || 1,
-                                defaultKmZeroPickup: true,
-                                defaultShippingFeePi: 0,
-                                locationLabel: product.location,
-                              });
-                            }}
-                            className="px-2 py-1 bg-emerald-950 hover:bg-emerald-900 text-emerald-300 text-[10px] font-bold cursor-pointer flex items-center gap-1 border-0"
-                          >
-                            <ShoppingBag className="w-3 h-3" />
-                            <span>Ordina QR</span>
-                          </button>
-                        </div>
-                      </div>
+                    {matchingMerchantsCountForTile > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedMacroTileId(null);
+                          setViewMode('PRODUTTORI');
+                        }}
+                        className="px-4 py-2 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-amber-200 text-xs font-medium border border-white/12 cursor-pointer transition-colors"
+                      >
+                        Vedi produttori ({matchingMerchantsCountForTile})
+                      </button>
                     )}
                   </div>
                 </div>
-              );
-            })}
-          </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3.5 sm:gap-4">
+                  {filteredProducts.map(({ item: product, distanceKm }) =>
+                    renderProductCard(product, distanceKm, false)
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Vista Elenco Produttori (solo se selezionata dalla barra a scomparsa) */}
+          {!selectedProducer && !selectedMacroTile && viewMode === 'PRODUTTORI' && (
+            <section className="space-y-3 pb-8">
+              {merchantsHiddenNoCoords > 0 && (
+                <div className="text-xs text-amber-200/90">
+                  {merchantsHiddenNoCoords} produttore/i nascosti dal filtro raggio perché privi di coordinate GPS valide.
+                </div>
+              )}
+
+              {filteredMerchants.length === 0 ? (
+                <div className="rounded-2xl p-5 bg-white/[0.06] backdrop-blur-md border border-white/12 text-xs text-slate-300 leading-relaxed">
+                  {radiusFilterKm !== null && safeUserCoords
+                    ? `Nessun produttore Km 0 verificato entro ${radiusFilterKm} km dalla tua posizione.`
+                    : 'Nessun produttore Km 0 verificato registrato al momento. I profili reali compaiono qui appena le aziende attivano il loro PIN sulla mappa.'}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {filteredMerchants.map(({ item: merchant, distanceKm }, idx) => {
+                    const key = String(merchant.id || `m_${idx}`);
+                    const profileRef: ProducerProfileRef = {
+                      key,
+                      name: String(merchant.name || 'Produttore Km 0'),
+                      location: String(merchant.city || merchant.address || merchant.location || merchant.category || 'Filiera locale'),
+                      verified: Boolean(merchant.verified || merchant.badge),
+                      merchant,
+                      distanceKm,
+                    };
+                    const count = products.filter((p) => productBelongsToProducer(p, profileRef)).length;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => handleOpenProducerPage(profileRef)}
+                        className="rounded-2xl bg-white/[0.06] hover:bg-white/[0.1] backdrop-blur-md border border-white/12 p-4 text-left flex items-center justify-between gap-3 cursor-pointer transition-colors"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="text-sm font-semibold text-slate-50 truncate">
+                            {profileRef.name}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-300">
+                            <span className="truncate">{profileRef.location}</span>
+                            {profileRef.verified && (
+                              <>
+                                <span aria-hidden="true" className="text-slate-500">·</span>
+                                <span className="inline-flex items-center gap-1 text-emerald-200 font-medium">
+                                  <ShieldCheck className="w-3.5 h-3.5" />
+                                  <span>Verificato</span>
+                                </span>
+                              </>
+                            )}
+                            {distanceKm !== null && (
+                              <>
+                                <span aria-hidden="true" className="text-slate-500">·</span>
+                                <span className="text-sky-200 font-mono tabular-nums">
+                                  {formatKmLabel(distanceKm)}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                        <span className="text-xs text-slate-300 tabular-nums shrink-0">
+                          {count} {count === 1 ? 'prodotto' : 'prodotti'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* LIVELLO 3: Pagina dedicata del Produttore con TUTTI i suoi prodotti */}
+          {selectedProducer && (
+            <section className="space-y-5 pb-8">
+              <div className="rounded-2xl bg-white/[0.07] backdrop-blur-xl border border-white/14 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Store className="w-4 h-4 text-amber-300 shrink-0" />
+                    <h3 className="text-base font-semibold text-slate-50 truncate">
+                      {selectedProducer.name}
+                    </h3>
+                    {selectedProducer.verified && (
+                      <span className="inline-flex items-center gap-1 text-xs text-emerald-200 font-medium">
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>Verificato</span>
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-300">
+                    <span>{selectedProducer.location}</span>
+                    {selectedProducer.distanceKm !== null && (
+                      <>
+                        <span aria-hidden="true" className="text-slate-500">·</span>
+                        <span className="text-sky-200 font-mono tabular-nums">
+                          {formatKmLabel(selectedProducer.distanceKm)}
+                        </span>
+                      </>
+                    )}
+                    <span aria-hidden="true" className="text-slate-500">·</span>
+                    <span className="tabular-nums">
+                      {producerProducts.length} {producerProducts.length === 1 ? 'prodotto' : 'prodotti'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {selectedProducer.merchant && Boolean(toValidCoords(selectedProducer.merchant)) && onLocateMerchant && (
+                    <button
+                      type="button"
+                      onClick={() => onLocateMerchant(selectedProducer.merchant!)}
+                      className="px-3 py-2 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] border border-white/12 text-sky-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <MapPin className="w-3.5 h-3.5" />
+                      <span>Mappa 3D</span>
+                    </button>
+                  )}
+                  {onOpenChat && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenChat(selectedProducer.key)}
+                      className="px-3 py-2 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] border border-white/12 text-slate-100 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>Contatta</span>
+                    </button>
+                  )}
+                  {selectedProducer.merchant && onSelectMerchant && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectMerchant(selectedProducer.merchant!)}
+                      className="px-3 py-2 rounded-lg bg-emerald-300 hover:bg-emerald-200 text-[#16202A] text-xs font-semibold border-0 cursor-pointer transition-colors"
+                    >
+                      Scheda PIN
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {producerProducts.length === 0 ? (
+                <div className="rounded-2xl p-5 bg-white/[0.05] backdrop-blur-md border border-white/10 text-xs text-slate-300">
+                  Questo produttore non ha ancora pubblicato prodotti in vetrina.
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3.5 sm:gap-4">
+                  {producerProducts.map(({ item: product, distanceKm }) =>
+                    renderProductCard(product, distanceKm, true)
+                  )}
+                </div>
+              )}
+            </section>
+          )}
         </div>
 
         {selectedVideoProduct && (

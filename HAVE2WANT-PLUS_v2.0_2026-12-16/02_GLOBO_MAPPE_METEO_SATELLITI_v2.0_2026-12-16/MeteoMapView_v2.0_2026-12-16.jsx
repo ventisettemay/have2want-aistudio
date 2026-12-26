@@ -416,10 +416,15 @@ export default function MeteoMapView({
         ],
       },
       center: hasCoords ? [activeLng, activeLat] : [12.49, 41.89],
-      zoom: 1.9,
+      zoom: (() => {
+        const w = mapContainerRef.current?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390);
+        const h = mapContainerRef.current?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 844);
+        const minDim = Math.max(Math.min(w, h), 180);
+        return Math.max(0.25, Math.min(1.9, Math.log2(minDim / 215) * 0.95));
+      })(),
       pitch: 0,
       bearing: 0,
-      minZoom: 1.1,
+      minZoom: 0.2,
       maxZoom: 18,
       antialias: true,
     });
@@ -491,7 +496,12 @@ export default function MeteoMapView({
   useEffect(() => {
     if (!mapRef.current) return;
     if (sheetState === 'hidden' && !hasCoords) {
-      mapRef.current.flyTo({ center: [12.49, 41.89], zoom: 1.9, duration: 800, essential: true });
+      const el = mapRef.current.getContainer?.();
+      const w = el?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390);
+      const h = el?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 844);
+      const minDim = Math.max(Math.min(w, h), 180);
+      const resetZoom = Math.max(0.25, Math.min(1.9, Math.log2(minDim / 215) * 0.95));
+      mapRef.current.flyTo({ center: [12.49, 41.89], zoom: resetZoom, duration: 800, essential: true });
       return;
     }
     if (!hasCoords) return;
@@ -1084,7 +1094,6 @@ export default function MeteoMapView({
                 </div>
                 <div className="text-[10px] text-zinc-400">
                   {weather?.windDirection || 'N/D'}
-                  {typeof weather?.windGusts === 'number' ? ` · Raffiche ${weather.windGusts} km/h` : ''}
                   {typeof weather?.pressure === 'number' ? ` · ${weather.pressure} hPa` : ''}
                 </div>
               </div>
@@ -1133,19 +1142,11 @@ export default function MeteoMapView({
                       : 'Nessuna neve'}
                   </span>
                 </div>
-                <div className="text-[10px] text-zinc-400 space-y-0.5">
-                  <div>
-                    Zero termico:{' '}
-                    {typeof weather?.freezingLevelMeters === 'number'
-                      ? `${weather.freezingLevelMeters} m`
-                      : 'N/D'}
-                  </div>
-                  <div>
-                    Neve al suolo:{' '}
-                    {typeof weather?.snowDepthCm === 'number'
-                      ? `${weather.snowDepthCm} cm`
-                      : 'N/D'}
-                  </div>
+                <div className="text-[10px] text-zinc-400">
+                  Zero termico:{' '}
+                  {typeof weather?.freezingLevelMeters === 'number'
+                    ? `${weather.freezingLevelMeters} m`
+                    : 'N/D da MET Norway'}
                 </div>
               </div>
             </div>

@@ -44,9 +44,49 @@
         "city": { "type": "string", "maxLength": 120 },
         "specialist_municipality_cap_verified": { "type": "boolean" },
         "piPaymentId": { "type": "string", "maxLength": 128 },
+        "exclusiveCategoryFounder": { "type": "boolean" },
+        "exclusiveCategory": {
+          "type": "string",
+          "enum": ["artigianato", "ristorazione", "bio_agricoltura", "tecnologia", "ospitalita"]
+        },
+        "exclusiveDiscountPercent": { "type": "number" },
+        "trialDays": { "type": "number" },
+        "trialStartedAt": { "type": "string", "maxLength": 64 },
+        "trialEndsAt": { "type": "string", "maxLength": 64 },
+        "publicPageDisabled": { "type": "boolean" },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "ownerUid", "name"]
+    },
+    "ExclusiveCategoryFounder": {
+      "title": "ExclusiveCategoryFounder",
+      "description": "Slot esclusivo #1 per categoria (max 5 globali): blocca automaticamente il pulsante categoria al primo commerciante e concede Premio Fiducia -50% + prova gratuita 30 giorni App/Web/Mini-App (nessun PII).",
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": ["artigianato", "ristorazione", "bio_agricoltura", "tecnologia", "ospitalita"]
+        },
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "activityType": { "type": "string", "maxLength": 64 },
+        "city": { "type": "string", "maxLength": 120 },
+        "extraDiscountPercent": { "type": "number" },
+        "trialDays": { "type": "number" },
+        "trialStartedAt": { "type": "string", "maxLength": 64 },
+        "trialEndsAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "category",
+        "shopId",
+        "ownerUid",
+        "extraDiscountPercent",
+        "trialDays",
+        "trialStartedAt",
+        "trialEndsAt"
+      ]
     },
     "Wallet": {
       "title": "Wallet",
@@ -460,6 +500,10 @@
     "/shops/{shopId}": {
       "schema": { "$ref": "#/entities/Shop" },
       "description": "Negozi e attivita su mappa 3D visibili pubblicamente in lettura; scrittura consentita solo al titolare autenticato."
+    },
+    "/exclusive_category_founders/{category}": {
+      "schema": { "$ref": "#/entities/ExclusiveCategoryFounder" },
+      "description": "Registro atomico immutabile dei primi 5 commercianti fondatori (1 per categoria) con blocco automatico categoria, -50% Premio Fiducia e prova gratuita 30 giorni."
     },
     "/wallets/{walletId}": {
       "schema": { "$ref": "#/entities/Wallet" },
