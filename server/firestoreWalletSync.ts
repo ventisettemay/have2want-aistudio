@@ -2,6 +2,8 @@
 // Usata sia dal server Express (server.ts) che dal Cloudflare Worker (worker.ts)
 // Garantisce che nessun client possa falsificare i propri punti e nessuna doppia transazione venga accreditata/addebitata.
 
+import { isZeroRewardMode } from './zeroRewardPolicy';
+
 const DEFAULT_FIRESTORE_DATABASE_ID = 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa';
 
 export interface WalletSyncEnv {
@@ -41,16 +43,17 @@ export interface WalletSyncResult {
   reason?: string;
 }
 
-// Tariffe canoniche esclusivamente server-side (mai fidarsi del client pointsDelta positivo)
+// Tariffe canoniche esclusivamente server-side (mai fidarsi del client pointsDelta positivo).
+// Fase 1 Zero-Reward: tutti i valori effettivi di accredito economico sono azzerati.
 export const SERVER_EARN_ACTION_RATES: Record<string, number> = {
-  WELCOME_BONUS: 120,
-  QUICK_SPONSOR_AD: 4,
-  BANNER_CLICK: 2,
-  COMMUNITY_SHARING: 5,
-  REAL_LISTING_BASIC: 60,
-  REAL_LISTING_VERIFIED: 120,
-  REAL_EXCHANGE_CONCLUDED: 250,
-  AD_REWARD_EARN: 4,
+  WELCOME_BONUS: 0,
+  QUICK_SPONSOR_AD: 0,
+  BANNER_CLICK: 0,
+  COMMUNITY_SHARING: 0,
+  REAL_LISTING_BASIC: 0,
+  REAL_LISTING_VERIFIED: 0,
+  REAL_EXCHANGE_CONCLUDED: 0,
+  AD_REWARD_EARN: 0,
 };
 
 const POINTS_PER_PI = 1000;
@@ -274,17 +277,21 @@ async function resolveAuthoritativePointsDelta(
   let authoritativePointsDelta = 0;
 
   if (actionType in SERVER_EARN_ACTION_RATES) {
-    authoritativePointsDelta = SERVER_EARN_ACTION_RATES[actionType];
+    authoritativePointsDelta = isZeroRewardMode() ? 0 : SERVER_EARN_ACTION_RATES[actionType];
   } else if (actionType === 'SPEND_LISTING_FEATURE') {
     // Addebito sicuro lato server solo valori consentiti (2 o 4 punti o fino a -50)
     const debit = rawPointsDelta < 0 ? Math.max(-50, Math.round(rawPointsDelta)) : -Math.min(50, Math.max(1, Math.round(rawPointsDelta)));
     authoritativePointsDelta = debit;
   } else if (actionType === 'EARN_COMMUNITY_ENGAGE') {
-    // Cap rigoroso server-side per micro-azioni comunitarie non tabellate
-    if (rawPointsDelta < 0 || rawPointsDelta > 5) {
-      return { ok: false, reason: 'Importo punti per EARN_COMMUNITY_ENGAGE oltre la soglia consentita (max 5 pt).' };
+    if (isZeroRewardMode()) {
+      authoritativePointsDelta = 0;
+    } else {
+      // Cap rigoroso server-side per micro-azioni comunitarie non tabellate
+      if (rawPointsDelta < 0 || rawPointsDelta > 5) {
+        return { ok: false, reason: 'Importo punti per EARN_COMMUNITY_ENGAGE oltre la soglia consentita (max 5 pt).' };
+      }
+      authoritativePointsDelta = Math.round(rawPointsDelta);
     }
-    authoritativePointsDelta = Math.round(rawPointsDelta);
   } else if (actionType === 'MERCHANT_REWARD_DEPOSIT' || actionType === 'MERCHANT_PI_ADJUST') {
     authoritativePointsDelta = 0;
   } else {
@@ -962,13 +969,12 @@ export async function recordPiPayment(
 
 export const ECONOMIC_CONSTANTS = {
   POINTS_PER_PI: 1000,
-  PI_PER_USDT: 1.0,
   QUOTA_X_PERCENT: 0.25,
   ECOQUOTA_PERCENT: 0.02,
   MERCHANT_FEE_PERCENT: 0.025,
   MIN_WITHDRAWAL_PI: 0.5,
   MAX_WITHDRAWAL_PI: 100,
-  WELCOME_BONUS_POINTS: 120,
+  WELCOME_BONUS_POINTS: 0,
 } as const;
 
 export function calculateCommercialSplit(amountPi: number): {
@@ -985,14 +991,6 @@ export function calculateCommercialSplit(amountPi: number): {
   const netMerchant = Number((amountPi - totalFees).toFixed(4));
 
   return { quotaX, ecoquota, merchantFee, netMerchant, totalFees };
-}
-
-export function convertPiToUsdt(amountPi: number): number {
-  return Number((amountPi * ECONOMIC_CONSTANTS.PI_PER_USDT).toFixed(4));
-}
-
-export function convertUsdtToPi(amountUsdt: number): number {
-  return Number((amountUsdt / ECONOMIC_CONSTANTS.PI_PER_USDT).toFixed(4));
 }
 
 export async function creditMerchantPi(

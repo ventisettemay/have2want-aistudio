@@ -1,29 +1,23 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
   CloudSun,
   X,
   Wind,
   Droplets,
-  CloudRain,
-  Eye,
   Clock,
   Sparkles,
-  Thermometer,
-  Compass,
   Check,
   ToggleLeft,
   ToggleRight,
   RefreshCw,
-  Gauge,
   Radio,
   Calendar,
-  Layers,
   Activity,
   ShieldCheck,
   Waves
 } from 'lucide-react';
 import { getLocalTimeString } from '@/lib/worldAtlas';
-import { getRealtimeWeather, getRealtimeMarineWeather, getRainViewerRadarData } from '@/lib/weatherService';
+import { getRealtimeWeather, getRealtimeMarineWeather } from '@/lib/weatherService';
 import PageHeader from './PageHeader';
 
 export default function LiveWeatherModal({
@@ -42,8 +36,6 @@ export default function LiveWeatherModal({
   const [isLoading, setIsLoading] = useState(!initialWeather);
   const [loadError, setLoadError] = useState(null);
   const [activeTab, setActiveTab] = useState('CURRENT'); // 'CURRENT' | '14DAYS' | 'RADAR'
-  const [radarData, setRadarData] = useState(null);
-  const [isRadarLoading, setIsRadarLoading] = useState(false);
 
   // Determina la località target esclusivamente da place o country (nessun fallback su Roma)
   const targetPlace = place || (country ? {
@@ -106,18 +98,6 @@ export default function LiveWeatherModal({
     }
   };
 
-  const loadRadar = async () => {
-    setIsRadarLoading(true);
-    try {
-      const data = await getRainViewerRadarData();
-      setRadarData(data);
-    } catch (e) {
-      console.warn('Errore radar:', e);
-    } finally {
-      setIsRadarLoading(false);
-    }
-  };
-
   useEffect(() => {
     if (isOpen || embedded) {
       if (initialWeather) {
@@ -127,7 +107,6 @@ export default function LiveWeatherModal({
       } else {
         loadLiveWeather();
       }
-      loadRadar();
     }
   }, [isOpen, embedded, initialWeather, targetPlace.lat, targetPlace.lng]);
 

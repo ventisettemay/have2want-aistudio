@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { COUNTRIES, getCountryForListing } from '@/data/countries';
@@ -7,7 +7,6 @@ import { WORLD_COUNTRIES, findNearestCountry, findCountryByNameOrCode, isValidCo
 import { createPoliticalGlobeTexture } from '@/lib/politicalGlobeTexture';
 import { classifyMerchantPin } from '@/lib/merchantPinClassifier';
 import { ACTIVE_CHAT_USERS } from '@/data/chatUsers';
-import { Globe, RefreshCw, Compass, ZoomIn, ZoomOut, Eye, Sparkles, MapPin, ArrowRight, Layers, Plus, Minus, Disc, X, Maximize2, Minimize2, CloudRain, CloudSun, Satellite, AlertTriangle, Radio, SlidersHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { INITIAL_SATELLITES_CATALOG, satelliteEngine } from '@/lib/satelliteModularEngine';
@@ -21,6 +20,10 @@ import {
   formatCoordLat,
   formatCoordLng,
 } from '@/lib/satelliteTrackingService';
+import {
+  computeThreeGlobeCameraDistance,
+  computeThreeGlobeTargetOffsetY,
+} from '@/lib/invertedTNavigation';
 
 // Database unificato ad altissima copertura per il raycasting su qualsiasi territorio del pianeta
 const ALL_COUNTRIES_DATA = (() => {
@@ -174,8 +177,6 @@ export default function Globo3D({
   onZoomModeChange,
   onEnterUrban3D,
   isGeoMode = false,
-  isFullscreen = false,
-  onToggleFullscreen = null,
   onOpenSatellite = null,
   onInspectSatellite = null,
   onSelectSatellite = null,
@@ -206,19 +207,12 @@ export default function Globo3D({
   const activeChatUsersRef = useRef(activeChatUsers);
   activeChatUsersRef.current = activeChatUsers;
   // Di default la Terra ruota dolcemente e naturalmente sul suo asse inclinato astronomico (23.44°) come nella realtà
-  const [isRotating, setIsRotating] = useState(true);
+  const [isRotating] = useState(true);
   const isRotatingRef = useRef(true);
   isRotatingRef.current = isRotating;
 
-  // Controlli secondari globo nascosti di default dietro pulsante compatto
-  const [isGlobeToolsOpen, setIsGlobeToolsOpen] = useState(false);
-
-  // Modalità filtro territori nella barra: 'ITALIA' o 'MONDO'
-  const [territoryTab, setTerritoryTab] = useState('ITALIA');
   const flyToSatelliteRef = useRef(null);
 
-  // Zoom status state: true = Macro (national markers visible), false = Urban/close (national markers hidden)
-  const [isMacroZoom, setIsMacroZoom] = useState(true);
   const isMacroRef = useRef(true);
 
   // Active identified zone state for floating UI (con ref sincronizzato contro stale closures in Three.js)
@@ -231,7 +225,6 @@ export default function Globo3D({
     activeZoneRef.current = zone;
     setActiveZone(zone);
   };
-  const [isZoomingIn, setIsZoomingIn] = useState(false);
 
   // Callback refs to always access latest callbacks inside Three.js loop without re-running useEffect
   const listingsRef = useRef(listings);
@@ -262,19 +255,13 @@ export default function Globo3D({
   onClearSatelliteIsolationRef.current = onClearSatelliteIsolation;
 
   // Stato selezione e telemetria reale dei satelliti CelesTrak GP/OMM
-  const [selectedSatelliteId, setSelectedSatelliteId] = useState(null);
   const selectedSatelliteIdRef = useRef(null);
   const setSelectedSatelliteSynced = (satId) => {
     selectedSatelliteIdRef.current = satId;
-    setSelectedSatelliteId(satId);
     if (onSelectSatelliteRef.current) {
       onSelectSatelliteRef.current(satId);
     }
   };
-  const [satelliteTelemetryMap, setSatelliteTelemetryMap] = useState(() =>
-    satelliteTelemetryStore.getSnapshot(new Date())
-  );
-  const [isRefreshingSatellites, setIsRefreshingSatellites] = useState(false);
 
   // Ref to hold the fly-to reset function to be called from triggers or buttons
   const flyToResetRef = useRef(null);
@@ -637,29 +624,14 @@ export default function Globo3D({
     scene.background = new THREE.Color(0x000000);
 
     // 2. TELECAMERA ORBITALE (Inquadratura completa Globo + tutte le 13 orbite e satelliti su mobile e desktop)
-    const maxOrbitMultiplier = Math.max(
-      1.58,
-      INITIAL_SATELLITES_CATALOG.reduce(
-        (max, sat) => (typeof sat.orbitMultiplier === 'number' && sat.orbitMultiplier > max ? sat.orbitMultiplier : max),
-        1.56
-      )
-    );
-    const maxOrbitRadius = 60 * maxOrbitMultiplier;
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 3600);
     const computeGlobeFitDistance = (w, h) => {
-      const safeW = Math.max(w || 1, 1);
-      const safeH = Math.max(h || 1, 1);
-      const aspect = safeW / safeH;
-      const halfVFovRad = THREE.MathUtils.degToRad(45 * 0.5);
-      const halfHFovRad = Math.atan(Math.tan(halfVFovRad) * aspect);
-      const fitRadius = maxOrbitRadius * (aspect < 1 ? 1.03 : 1.07);
-      const distV = fitRadius / Math.sin(halfVFovRad);
-      const distH = fitRadius / Math.sin(halfHFovRad);
-      return Math.max(distV, distH, 260);
+      return computeThreeGlobeCameraDistance(w, h, 60, 45);
     };
     const initialFitDistance = computeGlobeFitDistance(width, height);
-    const defaultCameraPos = new THREE.Vector3(0, 12, initialFitDistance);
-    const defaultCameraTarget = new THREE.Vector3(0, -2, 0);
+    const initialTargetY = computeThreeGlobeTargetOffsetY(width, height, initialFitDistance, 45);
+    const defaultCameraPos = new THREE.Vector3(0, initialTargetY, initialFitDistance);
+    const defaultCameraTarget = new THREE.Vector3(0, initialTargetY, 0);
     camera.position.copy(defaultCameraPos);
 
     // 3. RENDERER WEBGL (con fallback sicuro anti-schermo nero)
@@ -1022,7 +994,6 @@ export default function Globo3D({
     let hasRadarTiles = false;
     let latestRadarPayload = null;
     let latestSatelliteFrame = null;
-    let timelineFramesCache = [];
 
     // Strato nuvoloso atmosferico morbido e privo di artefatti/quadratini (5-tap blur + soglia smoothstep)
     const staticCloudsTexture = loadSafeTexture('/textures/earth_clouds_1024.png', true);
@@ -1099,7 +1070,6 @@ export default function Globo3D({
       const payload = payloadOverride || latestRadarPayload;
       if (!payload || !isAlive) return;
       const frames = collectRainViewerTimelineFrames(payload).slice(-6);
-      timelineFramesCache = frames;
       if (frames.length === 0) {
         hasRadarTiles = false;
         cloudsMesh.visible = false;
@@ -1161,7 +1131,6 @@ export default function Globo3D({
             ? payload.satelliteFrames[payload.satelliteFrames.length - 1]
             : null;
         const frames = collectRainViewerTimelineFrames(payload).slice(-6);
-        timelineFramesCache = frames;
         await renderRadarFrameAtIndex(Math.max(0, frames.length - 1), payload);
       } catch {
         if (!isAlive) return;
@@ -1337,7 +1306,8 @@ export default function Globo3D({
     // 11. GRUPPO PUNTI GEOGRAFICI & ANNUNCI (PRECISIONE MILLIMETRICA SUL GLOBO)
     // Punti fissati rigidamente alle coordinate reali: Spagna in Spagna, Cina in Cina, Italia in Italia.
     const nationalMarkersGroup = new THREE.Group();
-    nationalMarkersGroup.visible = Boolean(selectedCountryIdRef.current) && !activeChannelRef.current;
+    nationalMarkersGroup.visible =
+      activeChannelRef.current !== 'WEATHER' && activeChannelRef.current !== 'METEO';
     nationalMarkersGroupRef.current = nationalMarkersGroup;
     globeGroup.add(nationalMarkersGroup);
 
@@ -1517,7 +1487,6 @@ export default function Globo3D({
       } catch {
         snap = {};
       }
-      setSatelliteTelemetryMap(snap);
 
       activeSatellites.forEach((sat) => {
         try {
@@ -1573,20 +1542,14 @@ export default function Globo3D({
     const unsubscribeEngine = satelliteEngine.subscribe(() => {
       syncSatellitesRealState();
     });
-    const unsubscribeTelemetry = satelliteTelemetryStore.subscribe((snap) => {
+    const unsubscribeTelemetry = satelliteTelemetryStore.subscribe(() => {
       if (!isAlive) return;
-      setSatelliteTelemetryMap(snap);
       syncSatellitesRealState();
     });
     satelliteTelemetryStore.refreshAll().catch(() => {});
     const telemetryOmmRefreshInterval = setInterval(() => {
       satelliteTelemetryStore.refreshAll(true).catch(() => {});
     }, 15 * 60 * 1000);
-    const telemetryHudTicker = setInterval(() => {
-      if (isAlive) {
-        setSatelliteTelemetryMap(satelliteTelemetryStore.getSnapshot(new Date()));
-      }
-    }, 1000);
 
     // A) BANDIERE E INDICATORI DEI PAESI (Sempre visibili sul globo per capire dove si trovano gli annunci)
     const sourceListings = (allListings && allListings.length > 0) ? allListings : (listings || []);
@@ -1631,7 +1594,7 @@ export default function Globo3D({
       createdResources.push({ geo: stemGeo, mat: stemMat });
 
       // 2. Nucleo luminoso sferico in cima al perno
-      const pinHeadGeo = new THREE.SphereGeometry(0.75, 14, 14);
+      const pinHeadGeo = new THREE.SphereGeometry(0.95, 14, 14);
       const pinHeadMat = new THREE.MeshBasicMaterial({ color: pinColor });
       const pinHeadMesh = new THREE.Mesh(pinHeadGeo, pinHeadMat);
       pinHeadMesh.position.copy(pos.clone().add(normal.clone().multiplyScalar(stemHeight)));
@@ -1640,17 +1603,17 @@ export default function Globo3D({
       clickableNodes.push(pinHeadMesh);
       createdResources.push({ geo: pinHeadGeo, mat: pinHeadMat });
 
-      // 3. Mini-anello radar alla base
-      const baseRingGeo = new THREE.RingGeometry(0.4, 1.4, 16);
+      // 3. Mini-anello radar alla base (sopra la calotta geopolitica r+0.02)
+      const baseRingGeo = new THREE.RingGeometry(0.45, 1.5, 16);
       const baseRingMat = new THREE.MeshBasicMaterial({
         color: pinColor,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.75,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
       const baseRing = new THREE.Mesh(baseRingGeo, baseRingMat);
-      baseRing.position.copy(pos.clone().add(normal.clone().multiplyScalar(0.2)));
+      baseRing.position.copy(pos.clone().add(normal.clone().multiplyScalar(0.32)));
       baseRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
       nationalMarkersGroup.add(baseRing);
       pulsingRings.push({ ring: baseRing, baseScale: 1.0 });
@@ -1706,7 +1669,7 @@ export default function Globo3D({
       createdResources.push({ geo: stemGeo, mat: stemMat });
 
       // 2. Nucleo luminoso sferico in cima al perno
-      const pinHeadGeo = new THREE.SphereGeometry(0.85, 14, 14);
+      const pinHeadGeo = new THREE.SphereGeometry(1.05, 14, 14);
       const pinHeadMat = new THREE.MeshBasicMaterial({ color: pinColor });
       const pinHeadMesh = new THREE.Mesh(pinHeadGeo, pinHeadMat);
       pinHeadMesh.position.copy(pos.clone().add(normal.clone().multiplyScalar(stemHeight)));
@@ -1716,16 +1679,16 @@ export default function Globo3D({
       createdResources.push({ geo: pinHeadGeo, mat: pinHeadMat });
 
       // 3. Mini-anello radar alla base dell'annuncio
-      const baseRingGeo = new THREE.RingGeometry(0.3, 1.2, 16);
+      const baseRingGeo = new THREE.RingGeometry(0.35, 1.35, 16);
       const baseRingMat = new THREE.MeshBasicMaterial({
         color: pinColor,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.75,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
       const baseRing = new THREE.Mesh(baseRingGeo, baseRingMat);
-      baseRing.position.copy(pos.clone().add(normal.clone().multiplyScalar(0.2)));
+      baseRing.position.copy(pos.clone().add(normal.clone().multiplyScalar(0.32)));
       baseRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
       listingGroup.add(baseRing);
       pulsingRings.push({ ring: baseRing, baseScale: 1.0 });
@@ -1755,10 +1718,7 @@ export default function Globo3D({
       const pinVisual = classifyMerchantPin(biz);
 
       const merchantGroup = new THREE.Group();
-      merchantGroup.visible =
-        activeChannelRef.current === 'PUBLISH_STORE' ||
-        activeChannelRef.current === 'CREATOR_ADS' ||
-        activeChannelRef.current === 'BUSINESS_ADS';
+      merchantGroup.visible = activeChannelRef.current !== 'WEATHER' && activeChannelRef.current !== 'METEO';
       globeGroup.add(merchantGroup);
 
       const pos = convertiCoordinate(biz.lat, biz.lng, raggioGlobo);
@@ -1769,12 +1729,12 @@ export default function Globo3D({
       const stemColor = pinVisual.threeColorHex;
 
       // 1. Perno 3D dorato o viola
-      const stemHeight = isDouble ? 3.2 : 2.8;
-      const stemGeo = new THREE.CylinderGeometry(0.14, 0.14, stemHeight, 8);
+      const stemHeight = isDouble ? 3.5 : 3.0;
+      const stemGeo = new THREE.CylinderGeometry(0.15, 0.15, stemHeight, 8);
       const stemMat = new THREE.MeshBasicMaterial({
         color: stemColor,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.94,
       });
       const stemMesh = new THREE.Mesh(stemGeo, stemMat);
       const stemPos = pos.clone().add(normal.clone().multiplyScalar(stemHeight * 0.5));
@@ -1786,7 +1746,7 @@ export default function Globo3D({
       createdResources.push({ geo: stemGeo, mat: stemMat });
 
       // 2. Testa sferica del PIN
-      const pinHeadGeo = new THREE.SphereGeometry(isDouble ? 0.95 : 0.85, 16, 16);
+      const pinHeadGeo = new THREE.SphereGeometry(isDouble ? 1.15 : 1.05, 16, 16);
       const pinHeadMat = new THREE.MeshBasicMaterial({ color: stemColor });
       const pinHeadMesh = new THREE.Mesh(pinHeadGeo, pinHeadMat);
       pinHeadMesh.position.copy(pos.clone().add(normal.clone().multiplyScalar(stemHeight)));
@@ -1807,7 +1767,7 @@ export default function Globo3D({
           depthWrite: false,
         });
         const outerRing = new THREE.Mesh(outerRingGeo, outerRingMat);
-        outerRing.position.copy(pos.clone().add(normal.clone().multiplyScalar(0.25)));
+        outerRing.position.copy(pos.clone().add(normal.clone().multiplyScalar(0.34)));
         outerRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
         merchantGroup.add(outerRing);
         pulsingRings.push({ ring: outerRing, baseScale: 1.1 });
@@ -1822,7 +1782,7 @@ export default function Globo3D({
           depthWrite: false,
         });
         const innerRing = new THREE.Mesh(innerRingGeo, innerRingMat);
-        innerRing.position.copy(pos.clone().add(normal.clone().multiplyScalar(0.28)));
+        innerRing.position.copy(pos.clone().add(normal.clone().multiplyScalar(0.38)));
         innerRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
         merchantGroup.add(innerRing);
         pulsingRings.push({ ring: innerRing, baseScale: 0.9 });
@@ -1833,12 +1793,12 @@ export default function Globo3D({
         const baseRingMat = new THREE.MeshBasicMaterial({
           color: pinVisual.threeRingHex,
           transparent: true,
-          opacity: 0.8,
+          opacity: 0.82,
           side: THREE.DoubleSide,
           depthWrite: false,
         });
         const baseRing = new THREE.Mesh(baseRingGeo, baseRingMat);
-        baseRing.position.copy(pos.clone().add(normal.clone().multiplyScalar(0.22)));
+        baseRing.position.copy(pos.clone().add(normal.clone().multiplyScalar(0.32)));
         baseRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
         merchantGroup.add(baseRing);
         pulsingRings.push({ ring: baseRing, baseScale: 1.0 });
@@ -1911,7 +1871,7 @@ export default function Globo3D({
         depthWrite: false,
       });
       const userRing = new THREE.Mesh(userRingGeo, userRingMat);
-      userRing.position.copy(pos.clone().add(normal.clone().multiplyScalar(0.2)));
+      userRing.position.copy(pos.clone().add(normal.clone().multiplyScalar(0.32)));
       userRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
       chatGroup.add(userRing);
       pulsingRings.push({ ring: userRing, baseScale: 1.0 });
@@ -2117,12 +2077,10 @@ export default function Globo3D({
     const flyToGlobalView = (showToast = true) => {
       zoneReticleGroup.visible = false;
       setActiveZoneSynced(null);
-      setIsZoomingIn(false);
 
       flyTo(defaultCameraPos, defaultCameraTarget, 950, () => {
-        // Ripristina i PIN solo se un Paese è selezionato e nessun canale satellitare è attivo
-        nationalMarkersGroup.visible = Boolean(selectedCountryIdRef.current) && !activeChannelRef.current;
-        setIsMacroZoom(true);
+        const ch = activeChannelRef.current;
+        nationalMarkersGroup.visible = ch !== 'WEATHER' && ch !== 'METEO';
         isMacroRef.current = true;
         if (onZoomModeChange) onZoomModeChange('MACRO');
         if (showToast) {
@@ -2140,7 +2098,6 @@ export default function Globo3D({
       if (!country || !isValidCoord(country.lat, country.lng)) return;
       positionZoneReticle(country);
       setActiveZoneSynced(country);
-      setIsZoomingIn(true);
 
       const countryPos = convertiCoordinate(country.lat, country.lng, raggioGlobo);
       // Trasforma le coordinate locali rispetto alla rotazione e inclinazione reale della sfera
@@ -2153,7 +2110,6 @@ export default function Globo3D({
       const targetLookAt = new THREE.Vector3(0, 0, 0);
 
       flyTo(targetPos, targetLookAt, 1050, () => {
-        setIsZoomingIn(false);
         if (onArrivedCallback) {
           onArrivedCallback(country);
         }
@@ -2381,14 +2337,11 @@ export default function Globo3D({
             return;
           }
 
-          // Se è un marker di un'attività commerciale / sponsor (attivo solo nei canali commerciali dedicati)
+          // Se è un marker di un'attività commerciale / sponsor
           if (
             markerObj.userData &&
             markerObj.userData.isMerchantPin &&
-            markerObj.userData.biz &&
-            (activeChannelRef.current === 'PUBLISH_STORE' ||
-              activeChannelRef.current === 'CREATOR_ADS' ||
-              activeChannelRef.current === 'BUSINESS_ADS')
+            markerObj.userData.biz
           ) {
             const biz = markerObj.userData.biz;
             const pinVisual = markerObj.userData.pinVisual;
@@ -2648,12 +2601,8 @@ export default function Globo3D({
       const currentCameraDist = camera.position.distanceTo(controls.target);
       const isMacro = currentCameraDist > MACRO_ZOOM_THRESHOLD;
 
-      // I PIN sul Globo compaiono solo quando si seleziona un Paese e nessun canale satellitare è attivo
-      nationalMarkersGroup.visible = Boolean(selectedCountryIdRef.current) && !activeChannelRef.current;
-
       if (isMacro !== isMacroRef.current) {
         isMacroRef.current = isMacro;
-        setIsMacroZoom(isMacro);
         if (onZoomModeChange) {
           onZoomModeChange(isMacro ? 'MACRO' : 'URBANO');
         }
@@ -3004,9 +2953,10 @@ export default function Globo3D({
 
       // Aggiorna la vista globale proporzionale a qualsiasi aspect ratio (mobile portrait e desktop)
       const resizedFitDistance = computeGlobeFitDistance(width, height);
+      const resizedTargetY = computeThreeGlobeTargetOffsetY(width, height, resizedFitDistance, 45);
       controls.maxDistance = Math.max(1150, resizedFitDistance * 1.9);
-      defaultCameraPos.set(0, 12, resizedFitDistance);
-      defaultCameraTarget.set(0, -2, 0);
+      defaultCameraPos.set(0, resizedTargetY, resizedFitDistance);
+      defaultCameraTarget.set(0, resizedTargetY, 0);
       if (
         !hasUserMovedCamera &&
         !isUserInteracting &&
@@ -3034,7 +2984,6 @@ export default function Globo3D({
       clearTimeout(radarInitTimeout);
       clearInterval(radarRefreshInterval);
       clearInterval(telemetryOmmRefreshInterval);
-      clearInterval(telemetryHudTicker);
       cancelAnimationFrame(animationId);
       if (flyAnimationId) cancelAnimationFrame(flyAnimationId);
       if (crossfadeAnimationId) cancelAnimationFrame(crossfadeAnimationId);
@@ -3137,12 +3086,18 @@ export default function Globo3D({
       ? isoId === 'PI_CHAT_SAT'
       : fleetFilterState?.PI_CHAT_SAT !== false;
 
+    const isWeatherOnly = activeChannel === 'WEATHER' || activeChannel === 'METEO' || isoId === 'METEO_SAT';
+    const isGlobalOverview = !activeChannel && !isoId;
+
     const showListingsScope =
-      Boolean(isoId === 'KM0_SAT' || isoId === 'GLOBAL_MARKET_SAT') || hasSelectedCountry;
-    const showChatScope = isoId === 'PI_CHAT_SAT' || hasSelectedCountry;
+      isGlobalOverview ||
+      hasSelectedCountry ||
+      isoId === 'KM0_SAT' ||
+      isoId === 'GLOBAL_MARKET_SAT';
+    const showChatScope = isGlobalOverview || hasSelectedCountry || isoId === 'PI_CHAT_SAT';
 
     if (nationalMarkersGroupRef.current) {
-      nationalMarkersGroupRef.current.visible = hasSelectedCountry && !activeChannel && !isoId;
+      nationalMarkersGroupRef.current.visible = !isWeatherOnly;
     }
 
     globeListingEntriesRef.current.forEach(({ id, group, sprite }) => {
@@ -3157,13 +3112,13 @@ export default function Globo3D({
 
     globeMerchantGroupsRef.current.forEach(({ group, sprite }) => {
       if (!group) return;
-      group.visible = isBusinessOnly && (showStores || showAds);
+      group.visible = !isWeatherOnly && (isGlobalOverview || isBusinessOnly || hasSelectedCountry) && (showStores || showAds);
       if (sprite) sprite.visible = isBusinessOnly;
     });
 
     globeChatGroupsRef.current.forEach(({ group, sprite }) => {
       if (!group) return;
-      group.visible = showChatScope && showChat;
+      group.visible = !isWeatherOnly && showChatScope && showChat;
       if (sprite) sprite.visible = isChatOnly;
     });
   }, [listings, activeChannel, fleetFilterState, selectedCountryId, isolatedSatelliteId]);

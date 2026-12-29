@@ -60,11 +60,7 @@ import {
   saveAdsRow,
 } from './server/adsStore';
 import { reconcileA2uWithdrawal } from './server/a2uReconciliation';
-import {
-  confirmHandshake,
-  createHandshake,
-  resolveUserIdFromHeaders,
-} from './server/handshakeService';
+import { resolveUserIdFromHeaders } from './server/handshakeService';
 import {
   MAX_MEDIA_BYTES,
   getMedia,
@@ -2949,41 +2945,6 @@ export async function handleWorkerRequest(
     }
     const result = await reconcileA2uWithdrawal({ apiKey, paymentId, uid, env });
     return jsonResponse(result.body, result.status, NO_CACHE_HEADERS, piCors.headers);
-  }
-
-  // ==================== HANDSHAKES / PUNTO INCONTRO ====================
-  if (method === 'POST' && (pathname === '/api/punto-incontro/propose' || pathname === '/api/handshakes/propose')) {
-    const body = await parseJsonBody(request);
-    if (!body) return jsonResponse({ success: false, error: 'Body JSON non valido' }, 400, NO_CACHE_HEADERS);
-    const fromUserId = resolveUserIdFromHeaders(request.headers) || String(body.fromUserId || '').trim();
-    if (!fromUserId) return jsonResponse({ success: false, error: 'Utente non autenticato' }, 401, NO_CACHE_HEADERS);
-    const result = await createHandshake(env, {
-      listingId: String(body.listingId || ''),
-      fromUserId,
-      toUserId: String(body.toUserId || body.sellerId || ''),
-      message: typeof body.message === 'string' ? body.message : undefined,
-      pin: typeof body.pin === 'string' ? body.pin : undefined,
-    });
-    if (result.error) return jsonResponse({ success: false, error: result.error }, result.status, NO_CACHE_HEADERS);
-    return jsonResponse(
-      { success: true, duplicate: Boolean(result.duplicate), handshake: result.record },
-      result.status,
-      NO_CACHE_HEADERS
-    );
-  }
-
-  if (method === 'POST' && (pathname === '/api/punto-incontro/confirm' || pathname === '/api/handshakes/confirm')) {
-    const body = await parseJsonBody(request);
-    if (!body) return jsonResponse({ success: false, error: 'Body JSON non valido' }, 400, NO_CACHE_HEADERS);
-    const userId = resolveUserIdFromHeaders(request.headers);
-    if (!userId) return jsonResponse({ success: false, error: 'Utente non autenticato' }, 401, NO_CACHE_HEADERS);
-    const result = await confirmHandshake(env, {
-      handshakeId: String(body.handshakeId || body.id || ''),
-      userId,
-      pinCode: typeof body.pinCode === 'string' ? body.pinCode : undefined,
-    });
-    if (result.error) return jsonResponse({ success: false, error: result.error }, result.status, NO_CACHE_HEADERS);
-    return jsonResponse({ success: true, handshake: result.record }, result.status, NO_CACHE_HEADERS);
   }
 
   // ==================== MEDIA / UPLOADS (D1) ====================

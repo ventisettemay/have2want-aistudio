@@ -207,10 +207,17 @@ describe('Motore Campagne (Punto 4)', () => {
     expect(result.error).toBe('campagna non trovata');
   });
 
-  it('computeRewardPoints calcola correttamente', async () => {
-    const { campaign } = await createCampaign(makeCampaignInput());
-    const points = computeRewardPoints(campaign);
-    expect(points).toBe(Math.floor(10 * 0.3)); // 3 punti
+  it('computeRewardPoints calcola correttamente (modalità legacy esplicita lato server)', async () => {
+    const prev = process.env.ZERO_REWARD_MODE;
+    process.env.ZERO_REWARD_MODE = 'false';
+    try {
+      const { campaign } = await createCampaign(makeCampaignInput());
+      const points = computeRewardPoints(campaign);
+      expect(points).toBe(Math.floor(10 * 0.3)); // 3 punti
+    } finally {
+      if (prev === undefined) delete process.env.ZERO_REWARD_MODE;
+      else process.env.ZERO_REWARD_MODE = prev;
+    }
   });
 
   it('canAfford restituisce false se budget insufficiente', async () => {
@@ -563,20 +570,27 @@ describe('Motore Premiazione e Punti (Punto 7)', () => {
   beforeEach(() => resetStore());
   afterEach(() => resetStore());
 
-  it('accredita punti reward all\'utente', async () => {
-    const { campaign } = await createCampaign(makeCampaignInput());
-    const rewardResult = creditUserReward({
-      userId: 'user_rew_001',
-      campaignId: campaign.id,
-      impressionId: 'imp_rew_001',
-      points: 3,
-      type: 'promo_points',
-      idempotencyKey: 'rew_001',
-    });
+  it('accredita punti reward all\'utente (modalità legacy esplicita lato server)', async () => {
+    const prev = process.env.ZERO_REWARD_MODE;
+    process.env.ZERO_REWARD_MODE = 'false';
+    try {
+      const { campaign } = await createCampaign(makeCampaignInput());
+      const rewardResult = creditUserReward({
+        userId: 'user_rew_001',
+        campaignId: campaign.id,
+        impressionId: 'imp_rew_001',
+        points: 3,
+        type: 'promo_points',
+        idempotencyKey: 'rew_001',
+      });
 
-    expect(rewardResult.reward.points).toBe(3);
-    expect(rewardResult.reward.type).toBe('promo_points');
-    expect(rewardResult.duplicate).toBe(false);
+      expect(rewardResult.reward.points).toBe(3);
+      expect(rewardResult.reward.type).toBe('promo_points');
+      expect(rewardResult.duplicate).toBe(false);
+    } finally {
+      if (prev === undefined) delete process.env.ZERO_REWARD_MODE;
+      else process.env.ZERO_REWARD_MODE = prev;
+    }
   });
 
   it('accredito reward è idempotente', async () => {

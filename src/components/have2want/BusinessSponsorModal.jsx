@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Store, Megaphone, X, ChevronDown, ChevronUp, Sparkles, Lock, Award, Clock } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -61,7 +61,7 @@ export default function BusinessSponsorModal({
   const [description, setDescription] = useState('');
   const [promo, setPromo] = useState('');
   const [flyerUrl, setFlyerUrl] = useState('');
-  const [videoAdUrl, setVideoAdUrl] = useState('');
+  const [videoAdUrl] = useState('');
   const [phone, setPhone] = useState('');
   const [website, setWebsite] = useState('');
   const [hours, setHours] = useState('Lun-Sab: 09:00 - 19:30');
@@ -149,7 +149,6 @@ export default function BusinessSponsorModal({
   }, [isOpen, embedded, quoteCountry, quoteDays]);
 
   const pricing = getCountryAdPricingByType(countryCode, adType, durationTier, launchCoeff);
-  const selectedMethodMeta = CRYPTO_PAYMENT_METHODS_META[paymentMethod] || CRYPTO_PAYMENT_METHODS_META.PI_SDK;
   const effectivePiAmount = liveQuote?.discountedAmountPi ?? pricing.currentPricePi;
   const fullPiAmount = liveQuote?.fullAmountPi ?? pricing.listPricePi;
 

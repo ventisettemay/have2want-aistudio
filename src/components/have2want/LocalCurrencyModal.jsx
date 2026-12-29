@@ -1,13 +1,11 @@
-import React, { useState } from 'react';
-import { Coins, Volume2, Globe, Clock, ArrowRightLeft, Check, Sparkles, X } from 'lucide-react';
-import { formatLocalPrice, getLocalTimeString } from '@/lib/worldAtlas';
+import { useState } from 'react';
+import { Coins, Volume2, Globe, Clock, Check, X } from 'lucide-react';
+import { getLocalTimeString } from '@/lib/worldAtlas';
 import { getCachedPiRealPrice, PI_REAL_PRICE_EUR } from '@/lib/piRealPriceService';
 import { toast } from 'sonner';
 
-export default function LocalCurrencyModal({ place, onClose, onLanguageChange, onCurrencyChange }) {
+export default function LocalCurrencyModal({ place, onClose }) {
   const [piInput, setPiInput] = useState('1');
-  const [localInput, setLocalInput] = useState('');
-  const [activeDirection, setActiveDirection] = useState('pi_to_local'); // 'pi_to_local' | 'local_to_pi'
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
 
   if (!place) return null;
@@ -19,7 +17,6 @@ export default function LocalCurrencyModal({ place, onClose, onLanguageChange, o
 
   // Gestione conversione reattiva
   const calculatedLocal = (Number(piInput) || 0) * rate;
-  const calculatedPi = (Number(localInput) || 0) / (rate || 1);
 
   // Pronuncia vocale nella lingua nativa del luogo con Web Speech API
   const handlePlayVoice = () => {
@@ -41,7 +38,7 @@ export default function LocalCurrencyModal({ place, onClose, onLanguageChange, o
 
       window.speechSynthesis.speak(utterance);
       toast.success(`🗣️ Pronuncia in lingua locale (${language?.name}): "${language?.greeting}"`);
-    } catch (err) {
+    } catch {
       setIsPlayingAudio(false);
       toast.info(`Saluto: ${language?.greeting}`);
     }
@@ -145,7 +142,6 @@ export default function LocalCurrencyModal({ place, onClose, onLanguageChange, o
                   value={piInput}
                   onChange={(e) => {
                     setPiInput(e.target.value);
-                    setActiveDirection('pi_to_local');
                   }}
                   className="w-full bg-transparent text-white font-black text-base outline-none"
                   placeholder="1.0"

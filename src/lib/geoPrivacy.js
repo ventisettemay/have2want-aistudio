@@ -42,7 +42,7 @@ export function getDefaultTerritoryCoordinates() {
         return parsed;
       }
     }
-  } catch (e) {
+  } catch {
     // fallback sicuro
   }
   return { lat: 0, lng: 0, label: 'Globale (nessun territorio preselezionato)' };
@@ -53,7 +53,7 @@ export function setDefaultTerritoryCoordinates(lat, lng, label = 'Territorio Sel
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem('h2w_user_country_coords', JSON.stringify({ lat, lng, label }));
     }
-  } catch (e) {}
+  } catch {}
 }
 
 /**
@@ -355,7 +355,7 @@ export async function verifySpecialistCap(cityName, currentAbitanti) {
       }
     });
     return verifiedCount < maxAllowed;
-  } catch (err) {
+  } catch {
     // Consente l'accesso in assenza di rete o indice Firestore, evitando blocchi offline
     return true;
   }
@@ -363,11 +363,13 @@ export async function verifySpecialistCap(cityName, currentAbitanti) {
 
 /**
  * Modello v2.0: accesso gratuito alle chat e interazioni P2P senza saldo wallet interno
+ * @param {string} [userId]
  */
-export async function processChatInteractionBilling(_profileId) {
+export async function processChatInteractionBilling(userId) {
   return {
     success: true,
     newBalance: 0,
     freeModelV2: true,
+    ...(userId ? { userId } : {}),
   };
 }

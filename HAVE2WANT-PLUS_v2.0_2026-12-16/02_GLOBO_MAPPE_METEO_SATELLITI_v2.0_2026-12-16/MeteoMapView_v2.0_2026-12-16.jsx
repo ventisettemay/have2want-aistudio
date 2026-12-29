@@ -1,13 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import {
   CloudRain,
-  CloudSun,
   Compass,
   Eye,
   EyeOff,
-  Globe,
   MapPin,
   Mountain,
   Pause,
@@ -51,7 +49,6 @@ export default function MeteoMapView({
   onSelectListing = undefined,
   onSelectBusiness = undefined,
   onSelectChatUser = undefined,
-  onBackToGlobe = undefined,
   onSheetOpenChange = undefined,
 }) {
   const mapContainerRef = useRef(null);

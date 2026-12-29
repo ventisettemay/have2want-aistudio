@@ -12,6 +12,7 @@ import {
   executeServerWalletPointsSync,
   type WalletSyncEnv,
 } from './firestoreWalletSync';
+import { isZeroRewardMode } from './zeroRewardPolicy';
 import {
   safeKey,
   getCampaign,
@@ -238,10 +239,10 @@ export function creditUserReward({
     return { reward: existing, duplicate: true, capped: false };
   }
 
-  // Rispetta i massimali giornalieri se forniti
+  const zeroRewardActive = isZeroRewardMode();
   let capped = false;
-  let pointsToCredit = points;
-  if (dailyCaps && dailyCaps.pointsEarned + points > dailyCaps.maxPoints) {
+  let pointsToCredit = zeroRewardActive ? 0 : points;
+  if (!zeroRewardActive && dailyCaps && dailyCaps.pointsEarned + points > dailyCaps.maxPoints) {
     pointsToCredit = Math.max(0, dailyCaps.maxPoints - dailyCaps.pointsEarned);
     capped = pointsToCredit < points;
   }
@@ -251,7 +252,9 @@ export function creditUserReward({
     account: 'user_promo_points',
     amount: pointsToCredit,
     referenceId: userId,
-    description: `Reward pubblicitaria campagna ${campaignId}`,
+    description: zeroRewardActive
+      ? `Reward disabilitata (Zero-Reward) campagna ${campaignId}`
+      : `Reward pubblicitaria campagna ${campaignId}`,
     idempotencyKey,
   });
 
@@ -276,7 +279,7 @@ export function creditUserReward({
     });
   }
 
-  if (walletId && pointsToCredit > 0) {
+  if (!zeroRewardActive && walletId && pointsToCredit > 0) {
     syncWallet({
       walletId,
       pointsDelta: pointsToCredit,
@@ -411,6 +414,7 @@ export function reverseReward({
  * Calcola i punti reward da accreditare in base alla campagna.
  */
 export function computeRewardPoints(campaign: AdCampaign): number {
+  if (isZeroRewardMode()) return 0;
   const cost = campaign.costPerImpression;
   const pct = campaign.rewardPercentToUser / 100;
   return Math.max(0, Math.floor(cost * pct));

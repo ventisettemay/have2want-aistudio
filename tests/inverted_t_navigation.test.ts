@@ -16,6 +16,11 @@ import {
   extractSafeCoords,
   resolveSafeGeoContext,
   classifySwipeDirection,
+  computeThreeGlobeCameraDistance,
+  computeMapLibreGlobeZoom,
+  getUnifiedGlobeDiameterPx,
+  getUnifiedGlobeTopPaddingPx,
+  computeThreeGlobeTargetOffsetY,
 } from '../src/lib/invertedTNavigation';
 import { CONFIRMED_SATELLITES } from '../src/lib/confirmedSatellites';
 
@@ -222,4 +227,66 @@ describe('HAVE2WANT PLUS — Inverted-T (⊥) Navigation Architecture', () => {
     expect(appSrc).toContain('SCEGLI STATO');
     expect(appSrc).toContain('w-full flex-1 min-h-0 relative overflow-hidden flex flex-col');
   });
+
+  it('produces identical projected globe diameters (<1px variance) across all 4 vertical globes on mobile and desktop', () => {
+    const tanHalfThreeFov = Math.tan(((45 * Math.PI) / 180) / 2);
+    const mapLibreCamDistFactor = 0.5 / Math.tan(0.6435011087932844 / 2);
+
+    [
+      [360, 740],
+      [390, 844],
+      [412, 915],
+      [1024, 768],
+      [1280, 720],
+      [1920, 1080],
+    ].forEach(([w, h]) => {
+      const targetDiam = getUnifiedGlobeDiameterPx(w, h);
+      const distThree = computeThreeGlobeCameraDistance(w, h, 60, 45);
+      const threeDiam = 2 * ((60 / Math.sqrt(distThree * distThree - 3600)) / tanHalfThreeFov) * (h / 2);
+
+      const zoomMl = computeMapLibreGlobeZoom(w, h, 24);
+      const worldSize = 512 * Math.pow(2, zoomMl);
+      const globeR = worldSize / (2 * Math.PI) / Math.cos((24 * Math.PI) / 180);
+      const camDist = mapLibreCamDistFactor * h;
+      const mlDiam = 2 * (camDist * (globeR / Math.sqrt((camDist + globeR) ** 2 - globeR ** 2)));
+
+      expect(Math.abs(threeDiam - targetDiam)).toBeLessThan(0.5);
+      expect(Math.abs(mlDiam - targetDiam)).toBeLessThan(0.5);
+      expect(Math.abs(threeDiam - mlDiam)).toBeLessThan(0.5);
+
+      const topPad = getUnifiedGlobeTopPaddingPx(w, h);
+      const offsetY = computeThreeGlobeTargetOffsetY(w, h, distThree, 45);
+      expect(topPad).toBeGreaterThan(0);
+      expect(offsetY).toBeGreaterThan(0);
+    });
+  });
+
+  it('keeps identical pitch=0 vertical centering and active PIN layers across all 4 globes', () => {
+    const globoSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/have2want/Globo3D.jsx'),
+      'utf8'
+    );
+    const urbanoSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/have2want/Urbano3D.jsx'),
+      'utf8'
+    );
+    const meteoSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/have2want/MeteoMapView.jsx'),
+      'utf8'
+    );
+
+    expect(globoSrc).toContain('new THREE.Vector3(0, initialTargetY, initialFitDistance)');
+    expect(globoSrc).toContain('nationalMarkersGroupRef.current.visible = !isWeatherOnly');
+    expect(globoSrc).not.toContain('nationalMarkersGroup.visible = Boolean(selectedCountryIdRef.current) && !activeChannelRef.current');
+
+    expect(urbanoSrc).toContain('getUnifiedGlobeTopPaddingPx');
+    expect(urbanoSrc).toContain('map.setPadding');
+    expect(urbanoSrc).toContain("id: 'h2w-unclustered-points'");
+
+    expect(meteoSrc).toContain('const [pinsEnabled, setPinsEnabled] = useState(true)');
+    expect(meteoSrc).toContain('getUnifiedGlobeTopPaddingPx');
+    expect(meteoSrc).toContain('map.setPadding');
+    expect(meteoSrc).toContain("id: unclusteredLayerId");
+  });
 });
+

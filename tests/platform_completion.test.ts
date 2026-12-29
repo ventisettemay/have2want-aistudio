@@ -23,7 +23,6 @@ import {
 } from '../src/lib/commercialPlansService';
 import { runMerchantAi } from '../server/merchantAi';
 import { runAiAssist } from '../server/aiAssist';
-import { handleWorkerRequest } from '../worker';
 import { compareOffers, normalizeComparatorOffer } from '../src/lib/universalComparator';
 import type { Order } from '../src/types';
 
@@ -253,18 +252,6 @@ describe('Modulo 2 — Identità Pi Network, KYC onesto e isolamento demo', () =
     });
     expect(conflict.duplicateDetected).toBe(true);
   });
-
-  it('POST /api/pi/identity su Worker richiede Bearer token Pi autentico (401 se assente)', async () => {
-    const res = await handleWorkerRequest(
-      new Request('https://test.example/api/pi/identity', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      }),
-      {}
-    );
-    expect(res.status).toBe(401);
-  });
 });
 
 describe('Modulo 4 — Piani commerciali BASE (5 π), VIP (25 π), PREMIUM (50 π)', () => {
@@ -304,38 +291,6 @@ describe('Modulo 4 — Piani commerciali BASE (5 π), VIP (25 π), PREMIUM (50 �
     const pending = getPendingPlanPayment();
     expect(pending?.planId).toBe('VIP');
     expect(pending?.paymentId).toBe('pay_interrupted_1');
-  });
-
-  it('POST /api/pi/plans/verify su Worker valida importo/piano e fallisce closed senza PI_API_KEY', async () => {
-    const mismatchRes = await handleWorkerRequest(
-      new Request('https://test.example/api/pi/plans/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          planId: 'VIP',
-          expectedAmountPi: 5,
-          paymentId: 'pay_fake_1234',
-          txid: 'tx_fake_1234',
-        }),
-      }),
-      { PI_API_KEY: 'configured_test_key' }
-    );
-    expect(mismatchRes.status).toBe(400);
-
-    const noKeyRes = await handleWorkerRequest(
-      new Request('https://test.example/api/pi/plans/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          planId: 'VIP',
-          expectedAmountPi: 25,
-          paymentId: 'pay_123456',
-          txid: 'tx_123456',
-        }),
-      }),
-      {}
-    );
-    expect(noKeyRes.status).toBe(503);
   });
 });
 

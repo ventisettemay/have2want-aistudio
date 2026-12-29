@@ -1,13 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import {
   CloudRain,
-  CloudSun,
   Compass,
   Eye,
   EyeOff,
-  Globe,
   MapPin,
   Mountain,
   Pause,
@@ -26,6 +24,10 @@ import {
   X,
 } from 'lucide-react';
 import WeatherAtmosphereOverlay from './WeatherAtmosphereOverlay';
+import {
+  computeMapLibreGlobeZoom,
+  getUnifiedGlobeTopPaddingPx,
+} from '@/lib/invertedTNavigation';
 import {
   getRealtimeWeather,
   getRealtimeMarineWeather,
@@ -80,8 +82,8 @@ export default function MeteoMapView({
   const [radarHost, setRadarHost] = useState('https://maps.dwd.de/geoserver/dwd/wms');
   const [radarFrames, setRadarFrames] = useState([]);
   const [radarFrameIdx, setRadarFrameIdx] = useState(0);
-  // Meteo isolato per default: nessun PIN/cluster sopra la mappa meteo finché non richiesto
-  const [pinsEnabled, setPinsEnabled] = useState(false);
+  // PIN sempre visibili anche sul globo Meteo (disattivabili dal tasto dedicato)
+  const [pinsEnabled, setPinsEnabled] = useState(true);
   const [satelliteState, setSatelliteState] = useState(() => {
     const init = {};
     satelliteEngine.getAllSatellites().forEach((s) => {
@@ -419,20 +421,37 @@ export default function MeteoMapView({
       zoom: (() => {
         const w = mapContainerRef.current?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390);
         const h = mapContainerRef.current?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 844);
-        const minDim = Math.max(Math.min(w, h), 180);
-        return Math.max(0.2, Math.min(1.8, Math.log2(minDim / 242) * 0.95));
+        return computeMapLibreGlobeZoom(w, h, 24);
       })(),
       pitch: 0,
       bearing: 0,
       minZoom: 0.2,
       maxZoom: 18,
       antialias: true,
+      ...(hasCoords
+        ? {}
+        : {
+            padding: {
+              top: getUnifiedGlobeTopPaddingPx(
+                mapContainerRef.current?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390),
+                mapContainerRef.current?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 844)
+              ),
+              bottom: 0,
+              left: 0,
+              right: 0,
+            },
+          }),
     });
 
     map.on('style.load', () => {
       try {
         if (typeof map.setProjection === 'function') {
           map.setProjection({ type: 'globe' });
+        }
+        if (!hasCoords && typeof map.setPadding === 'function') {
+          const w = mapContainerRef.current?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390);
+          const h = mapContainerRef.current?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 844);
+          map.setPadding({ top: getUnifiedGlobeTopPaddingPx(w, h), bottom: 0, left: 0, right: 0 });
         }
         if (typeof map.setSky === 'function') {
           map.setSky({
@@ -443,6 +462,12 @@ export default function MeteoMapView({
         // Fallback silenzioso su browser/versioni WebGL limitate
       }
     });
+
+    if (!hasCoords && typeof map.setPadding === 'function') {
+      const w = mapContainerRef.current?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390);
+      const h = mapContainerRef.current?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 844);
+      map.setPadding({ top: getUnifiedGlobeTopPaddingPx(w, h), bottom: 0, left: 0, right: 0 });
+    }
 
     mapRef.current = map;
 
@@ -476,8 +501,32 @@ export default function MeteoMapView({
       setSheetState('compact');
     });
 
+    let userInteractedOverview = false;
+    const markUserInteraction = (evt) => {
+      if (evt?.originalEvent) {
+        userInteractedOverview = true;
+      }
+    };
+    map.on('dragstart', markUserInteraction);
+    map.on('zoomstart', markUserInteraction);
+    map.on('zoom', () => {
+      if (mapRef.current && typeof mapRef.current.setPadding === 'function' && mapRef.current.getZoom() >= 2.5) {
+        mapRef.current.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+      }
+    });
+
     const resizeObserver = new ResizeObserver(() => {
-      if (mapRef.current) mapRef.current.resize();
+      if (!mapRef.current || !mapContainerRef.current) return;
+      mapRef.current.resize();
+      if (!hasCoords && !userInteractedOverview && mapRef.current.getZoom() < 2.5) {
+        const w = mapContainerRef.current.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390);
+        const h = mapContainerRef.current.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 844);
+        mapRef.current.jumpTo({
+          center: [12, 24],
+          zoom: computeMapLibreGlobeZoom(w, h, 24),
+          padding: { top: getUnifiedGlobeTopPaddingPx(w, h), bottom: 0, left: 0, right: 0 },
+        });
+      }
     });
     resizeObserver.observe(mapContainerRef.current);
 
@@ -499,9 +548,14 @@ export default function MeteoMapView({
       const el = mapRef.current.getContainer?.();
       const w = el?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390);
       const h = el?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 844);
-      const minDim = Math.max(Math.min(w, h), 180);
-      const resetZoom = Math.max(0.2, Math.min(1.8, Math.log2(minDim / 242) * 0.95));
-      mapRef.current.flyTo({ center: [12, 24], zoom: resetZoom, duration: 800, essential: true });
+      const resetZoom = computeMapLibreGlobeZoom(w, h, 24);
+      mapRef.current.flyTo({
+        center: [12, 24],
+        zoom: resetZoom,
+        padding: { top: getUnifiedGlobeTopPaddingPx(w, h), bottom: 0, left: 0, right: 0 },
+        duration: 800,
+        essential: true,
+      });
       return;
     }
     if (!hasCoords) return;
@@ -509,6 +563,7 @@ export default function MeteoMapView({
     mapRef.current.flyTo({
       center: [activeLng, activeLat],
       zoom: targetZoom,
+      padding: { top: 0, bottom: 0, left: 0, right: 0 },
       duration: 850,
       essential: true,
     });
@@ -548,20 +603,32 @@ export default function MeteoMapView({
           maxzoom: 12,
           attribution: '© DWD Deutscher Wetterdienst Open Data',
         });
-        map.addLayer({
-          id: layerId,
-          type: 'raster',
-          source: sourceId,
-          paint: { 'raster-opacity': 0.62 },
-        });
+        const beforeLayerId = map.getLayer('meteo-pins-clusters')
+          ? 'meteo-pins-clusters'
+          : map.getLayer('meteo-pins-unclustered')
+            ? 'meteo-pins-unclustered'
+            : undefined;
+        map.addLayer(
+          {
+            id: layerId,
+            type: 'raster',
+            source: sourceId,
+            paint: { 'raster-opacity': 0.62 },
+          },
+          beforeLayerId
+        );
       } catch {
         // ignore transient style reload errors
       }
     };
 
     if (typeof map.isStyleLoaded === 'function' && !map.isStyleLoaded()) {
+      map.once('style.load', applyRadarTile);
       map.once('load', applyRadarTile);
-      return () => map.off('load', applyRadarTile);
+      return () => {
+        map.off('style.load', applyRadarTile);
+        map.off('load', applyRadarTile);
+      };
     }
     applyRadarTile();
   }, [radarEnabled, radarHost, radarFrames, radarFrameIdx]);
@@ -710,13 +777,15 @@ export default function MeteoMapView({
           source: sourceId,
           filter: ['!', ['has', 'point_count']],
           paint: {
-            'circle-color': ['get', 'color'],
-            'circle-radius': 8,
-            'circle-stroke-width': 2,
-            'circle-stroke-color': '#09090b',
+            'circle-color': ['coalesce', ['get', 'color'], '#00ff66'],
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 4.5, 6, 6.0, 12, 8.5],
+            'circle-stroke-width': 2.0,
+            'circle-stroke-color': '#ffffff',
           },
         });
 
+        map.off('click', clusterLayerId, handleClusterClick);
+        map.off('click', unclusteredLayerId, handlePinClick);
         map.on('click', clusterLayerId, handleClusterClick);
         map.on('click', unclusteredLayerId, handlePinClick);
       } catch {
@@ -725,8 +794,10 @@ export default function MeteoMapView({
     };
 
     if (typeof map.isStyleLoaded === 'function' && !map.isStyleLoaded()) {
+      map.once('style.load', applyClusteredPins);
       map.once('load', applyClusteredPins);
       return () => {
+        map.off('style.load', applyClusteredPins);
         map.off('load', applyClusteredPins);
         map.off('click', clusterLayerId, handleClusterClick);
         map.off('click', unclusteredLayerId, handlePinClick);

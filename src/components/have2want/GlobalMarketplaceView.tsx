@@ -870,16 +870,10 @@ export function GlobalMarketplaceView({
         isOpen={Boolean(selectedListingDetail)}
         listing={selectedListingDetail ? mapListingToDetail(selectedListingDetail) : null}
         onClose={() => setSelectedListingDetail(null)}
-        onProposeBarter={() => {
-          const target = selectedListingDetail;
-          setSelectedListingDetail(null);
-          if (target && onSelectListingForTrade) onSelectListingForTrade(target);
-        }}
         onContactSeller={() => {
           const target = selectedListingDetail;
           setSelectedListingDetail(null);
           if (target && onOpenChatWithSeller) onOpenChatWithSeller(target);
-          else if (target && onSelectListingForTrade) onSelectListingForTrade(target);
         }}
         onLocateOnMap={
           onLocateListing

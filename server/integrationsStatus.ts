@@ -20,6 +20,8 @@ export const INTEGRATION_KEYS = [
   'CLOUDINARY_CLOUD_NAME',
   'CLOUDINARY_UPLOAD_PRESET',
   'GROQ_API_KEY',
+  'AD_SESSION_SECRET',
+  'PI_EXT_WALLET_PUBLIC_KEY',
 ] as const;
 
 export type IntegrationKey = (typeof INTEGRATION_KEYS)[number];
@@ -34,7 +36,9 @@ export type IntegrationGroup =
   | 'posthog'
   | 'tomtom'
   | 'windy'
-  | 'groq';
+  | 'groq'
+  | 'adSession'
+  | 'externalWallet';
 
 export interface IntegrationsStatusResponse {
   success: true;
@@ -65,6 +69,8 @@ export function buildIntegrationsStatus(env: IntegrationsEnv = {}): Integrations
     tomtom: ok('TOMTOM_API_KEY'),
     windy: ok('WINDY_WEBCAMS_API_KEY'),
     groq: ok('GROQ_API_KEY'),
+    adSession: ok('AD_SESSION_SECRET'),
+    externalWallet: ok('PI_EXT_WALLET_PUBLIC_KEY'),
   };
 
   return {

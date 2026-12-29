@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
+import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
@@ -11,13 +11,9 @@ import {
   Navigation,
   ChevronDown,
   ChevronUp,
-  Globe,
-  CloudSun,
-  CloudRain,
   Maximize2,
   Minimize2,
   Search,
-  Play,
   Radar,
   Mountain,
   Camera,
@@ -31,6 +27,10 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import {
+  computeMapLibreGlobeZoom,
+  getUnifiedGlobeTopPaddingPx,
+} from '@/lib/invertedTNavigation';
 import WorldNavigatorModal from './WorldNavigatorModal';
 import LiveWebcamsModal from './LiveWebcamsModal';
 import Google3DUrbanLayer, { getConfiguredGoogleMapsKey } from './Google3DUrbanLayer';
@@ -329,7 +329,6 @@ export default function Urbano3D({
   filteredListings = [],
   onSelectListing = undefined,
   selectedListing = null,
-  onBackToGlobe = undefined,
   sponsoredBusinesses = [],
   onOpenVoiceChat = undefined,
   onSelectExternalPlace = undefined,
@@ -399,7 +398,7 @@ export default function Urbano3D({
   const [radarHost, setRadarHost] = useState('https://maps.dwd.de/geoserver/dwd/wms');
   const [radarFrames, setRadarFrames] = useState([]);
   const [radarFrameIdx, setRadarFrameIdx] = useState(0);
-  const [radarPlaying, setRadarPlaying] = useState(false);
+  const [radarPlaying] = useState(false);
 
   // Modali & strumenti
   const [showWorldModal, setShowWorldModal] = useState(false);
@@ -815,7 +814,7 @@ export default function Urbano3D({
           filter: ['!', ['has', 'point_count']],
           paint: {
             'circle-color': ['coalesce', ['get', 'color'], '#00ff66'],
-            'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 3.0, 6, 4.8, 12, 7.5],
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 4.2, 6, 5.5, 12, 8.0],
             'circle-stroke-width': 2.0,
             'circle-stroke-color': '#ffffff',
           },
@@ -902,10 +901,11 @@ export default function Urbano3D({
 
     const containerW = mapContainerRef.current.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390);
     const containerH = mapContainerRef.current.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 844);
-    const minDim = Math.max(Math.min(containerW, containerH), 180);
-    const responsiveGlobeZoom = Math.max(0.2, Math.min(1.8, Math.log2(minDim / 242) * 0.95));
+    const responsiveGlobeZoom = computeMapLibreGlobeZoom(containerW, containerH, 24);
     const initialZoom = hasValidCoords ? (placeData?.defaultZoom ?? 15.5) : responsiveGlobeZoom;
     const initialPitch = hasValidCoords && initialZoom >= 12 ? 60 : 0;
+
+    const responsiveGlobeTopPad = getUnifiedGlobeTopPaddingPx(containerW, containerH);
 
     const map = new maplibregl.Map({
       container: mapContainerRef.current,
@@ -920,7 +920,12 @@ export default function Urbano3D({
       minPitch: 0,
       maxPitch: 85,
       antialias: true,
+      ...(hasValidCoords ? {} : { padding: { top: responsiveGlobeTopPad, bottom: 0, left: 0, right: 0 } }),
     });
+
+    if (!hasValidCoords && typeof map.setPadding === 'function') {
+      map.setPadding({ top: responsiveGlobeTopPad, bottom: 0, left: 0, right: 0 });
+    }
 
     mapRef.current = map;
 
@@ -928,6 +933,11 @@ export default function Urbano3D({
       try {
         if (typeof map.setProjection === 'function') {
           map.setProjection({ type: 'globe' });
+        }
+        if (!hasValidCoords && typeof map.setPadding === 'function') {
+          const w = mapContainerRef.current?.clientWidth || containerW;
+          const h = mapContainerRef.current?.clientHeight || containerH;
+          map.setPadding({ top: getUnifiedGlobeTopPaddingPx(w, h), bottom: 0, left: 0, right: 0 });
         }
         if (typeof map.setSky === 'function') {
           map.setSky({
@@ -1033,7 +1043,37 @@ export default function Urbano3D({
       loadAreaContext(cLat, cLng, Math.max(map.getZoom(), 12));
     });
 
+    let userInteractedOverview = false;
+    const markUserInteraction = (evt) => {
+      if (evt?.originalEvent) {
+        userInteractedOverview = true;
+      }
+    };
+    map.on('dragstart', markUserInteraction);
+    map.on('zoomstart', markUserInteraction);
+    map.on('zoom', () => {
+      if (mapRef.current && typeof mapRef.current.setPadding === 'function' && mapRef.current.getZoom() >= 2.5) {
+        mapRef.current.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+      }
+    });
+
+    const resizeObserver = new ResizeObserver(() => {
+      if (!mapRef.current || !mapContainerRef.current) return;
+      mapRef.current.resize();
+      if (!hasValidCoords && !userInteractedOverview && mapRef.current.getZoom() < 2.5) {
+        const w = mapContainerRef.current.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390);
+        const h = mapContainerRef.current.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 844);
+        mapRef.current.jumpTo({
+          center: [12, 24],
+          zoom: computeMapLibreGlobeZoom(w, h, 24),
+          padding: { top: getUnifiedGlobeTopPaddingPx(w, h), bottom: 0, left: 0, right: 0 },
+        });
+      }
+    });
+    resizeObserver.observe(mapContainerRef.current);
+
     return () => {
+      resizeObserver.disconnect();
       map.remove();
       mapRef.current = null;
     };

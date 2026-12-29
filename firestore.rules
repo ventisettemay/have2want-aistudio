@@ -962,5 +962,47 @@ service cloud.firestore {
     match /pi_payments/{paymentId} {
       allow read, write: if false;
     }
+
+    // =========================================================================
+    // FASE 2 — Nuove collezioni External Engine & Affiliate Engine
+    // Tutte le letture/scritture client sono negate (deny-by-default).
+    // Accesso e mutazioni finanziarie/audit consentiti esclusivamente via backend
+    // autenticato e Service Account server-side.
+    // =========================================================================
+    match /external_orders/{orderId} {
+      allow read, write: if false;
+    }
+
+    match /external_requests/{requestId} {
+      allow read, write: if false;
+    }
+
+    match /pi_transactions/{txId} {
+      allow read, write: if false;
+    }
+
+    match /order_events/{eventId} {
+      allow read, write: if false;
+    }
+
+    match /exchange_transactions/{txId} {
+      allow read, write: if false;
+    }
+
+    match /supplier_transactions/{txId} {
+      allow read, write: if false;
+    }
+
+    match /deliveries/{deliveryId} {
+      allow read, write: if false;
+    }
+
+    match /affiliate_links/{linkId} {
+      allow read, write: if false;
+    }
+
+    match /affiliate_clicks/{clickId} {
+      allow read, write: if false;
+    }
   }
 }

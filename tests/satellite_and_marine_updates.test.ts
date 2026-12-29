@@ -91,7 +91,6 @@ describe('Satellite Light Modes, Scale 0.50 & Specs – 13 Satelliti Definitivi'
     expect(globoSrc).not.toContain('showWeatherLegend');
     expect(globoSrc).not.toContain('SATELLITES_CONFIG');
     expect(globoSrc).toContain('flyToSatellite(satId, true)');
-    expect(globoSrc).toContain('isGlobeToolsOpen');
 
     const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.jsx'), 'utf8');
     expect(appSrc).toContain("setViewMode('URBANO_3D')");

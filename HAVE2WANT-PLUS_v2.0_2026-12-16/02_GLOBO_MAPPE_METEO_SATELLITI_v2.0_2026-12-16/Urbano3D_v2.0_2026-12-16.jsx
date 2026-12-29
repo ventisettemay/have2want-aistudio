@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
+import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
@@ -11,13 +11,9 @@ import {
   Navigation,
   ChevronDown,
   ChevronUp,
-  Globe,
-  CloudSun,
-  CloudRain,
   Maximize2,
   Minimize2,
   Search,
-  Play,
   Radar,
   Mountain,
   Camera,
@@ -329,7 +325,6 @@ export default function Urbano3D({
   filteredListings = [],
   onSelectListing = undefined,
   selectedListing = null,
-  onBackToGlobe = undefined,
   sponsoredBusinesses = [],
   onOpenVoiceChat = undefined,
   onSelectExternalPlace = undefined,
@@ -399,7 +394,7 @@ export default function Urbano3D({
   const [radarHost, setRadarHost] = useState('https://maps.dwd.de/geoserver/dwd/wms');
   const [radarFrames, setRadarFrames] = useState([]);
   const [radarFrameIdx, setRadarFrameIdx] = useState(0);
-  const [radarPlaying, setRadarPlaying] = useState(false);
+  const [radarPlaying] = useState(false);
 
   // Modali & strumenti
   const [showWorldModal, setShowWorldModal] = useState(false);

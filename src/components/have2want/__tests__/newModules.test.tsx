@@ -19,7 +19,6 @@ import {
   getConfirmedSatelliteById,
 } from '@/lib/confirmedSatellites';
 import { resolveSatelliteChannel } from '@/lib/satelliteModularEngine';
-import TextTailsBackdrop from '@/components/have2want/TextTailsBackdrop';
 import VideoBannerAndPin from '@/components/have2want/VideoBannerAndPin';
 import RadarProximityModal from '@/components/have2want/RadarProximityModal';
 import PiChatUnifiedHub from '@/components/have2want/PiChatUnifiedHub';
@@ -118,17 +117,6 @@ describe('Zero-Cost Client Services & 13 Confirmed Satellites Suite', () => {
     expect(resolveSatelliteChannel('PUBLISH_STORE_SAT')).toBe('PUBLISH_STORE');
     expect(resolveSatelliteChannel('WORLD_PRODUCTS_SAT')).toBe('WORLD_PRODUCTS');
     expect(resolveSatelliteChannel('TRACKTRICK_SAT')).toBe('TRACKTRICK');
-  });
-
-  it('renderizza correttamente TextTailsBackdrop con 6 code ondulate blu e oro', () => {
-    const html = renderToStaticMarkup(
-      React.createElement(TextTailsBackdrop, { showLogo: true, label: 'HAVE2WANT PLUS' })
-    );
-    expect(html).toContain('#1e3a8a');
-    expect(html).toContain('#d4af37');
-    expect(html).toContain('HAVE2WANT PLUS');
-    expect(html).toContain('tail-1');
-    expect(html).toContain('tail-6');
   });
 
   it('renderizza VideoBannerAndPin in modalità PIN e BANNER', () => {
@@ -252,17 +240,9 @@ describe('Zero-Cost Client Services & 13 Confirmed Satellites Suite', () => {
     expect(archiveHtml).toContain('DEFIANCE PULSE');
   });
 
-  it('garantisce globo pulito con TextTailsBackdrop senza riquadro duplicato e barra rotante con Auto/Fermo', async () => {
+  it('garantisce globo puro e barra unificata con navigazione a T rovesciata', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
-
-    const backdropHtml = renderToStaticMarkup(
-      React.createElement(TextTailsBackdrop, { showLogo: false, label: 'HAVE2WANT PLUS' })
-    );
-    expect(backdropHtml).toContain('COSA HAI · COSA CERCHI · SCAMBI DIRETTI P2P');
-    expect(backdropHtml).toContain('h2w-tail-glow-blue');
-    expect(backdropHtml).toContain('h2w-tail-glow-gold');
-    expect(backdropHtml).not.toContain('top-3 left-3');
 
     const mapContainerSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/have2want/MapView3DContainer.jsx'),
@@ -271,7 +251,6 @@ describe('Zero-Cost Client Services & 13 Confirmed Satellites Suite', () => {
     expect(mapContainerSrc).not.toContain('isNeutralGlobe');
     expect(mapContainerSrc).toContain("verticalLevel === 3 ? 'WEATHER' : activeSatellite");
     expect(mapContainerSrc).toContain('listings={filteredListings}');
-    expect(mapContainerSrc).not.toContain('<TextTailsBackdrop');
 
     const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.jsx'), 'utf8');
     expect(appSrc).not.toContain('📜');

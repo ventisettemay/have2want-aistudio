@@ -1,5 +1,3 @@
-import React from 'react';
-
 export function Button({ className = '', children, disabled, onClick, type = 'button', ...props }) {
   return (
     <button

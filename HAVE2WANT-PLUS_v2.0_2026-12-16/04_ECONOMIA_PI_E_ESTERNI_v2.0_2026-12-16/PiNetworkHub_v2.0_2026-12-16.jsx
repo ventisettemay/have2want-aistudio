@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Globe, Zap, Megaphone, Mic, Store, X, Copy, Check } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -6,7 +6,6 @@ export default function PiNetworkHub({
   isOpen = false,
   onClose = () => {},
   onOpenAdModal = () => {},
-  onOpenRewardsHub: _onOpenRewardsHub = () => {},
 }) {
   const [copiedUrl, setCopiedUrl] = useState(false);
 

@@ -1,10 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { getCachedForexRates, convertCurrency } from '../src/lib/forexService';
+import {
+  getUsdToCurrency,
+  resetFxCacheForTests,
+  type FetchLike,
+} from '../server/pricing/frankfurter';
 import {
   getCachedPiMarketData,
   calculateRealPiEquivalent,
-  PI_COMMUNITY_BASELINE_EUR,
-  PI_COMMUNITY_BASELINE_USD,
 } from '../src/lib/piRealPriceService';
 import {
   getDefaultTerritoryCoordinates,
@@ -16,27 +18,54 @@ import {
 describe('Forex Central Bank Exchange & Pi Multi-Tier Pricing', () => {
   beforeEach(() => {
     localStorage.clear();
+    resetFxCacheForTests();
   });
 
-  it('dovrebbe caricare correttamente i tassi di cambio della Banca Centrale Europea (Forex)', () => {
-    const data = getCachedForexRates();
-    expect(data).toBeDefined();
-    expect(data.base).toBe('EUR');
-    expect(data.rates.USD).toBeGreaterThan(1.0);
-    expect(data.rates.GBP).toBeLessThan(1.0);
-    expect(data.rates.JPY).toBeGreaterThan(100);
+  it('dovrebbe caricare correttamente i tassi BCE reali da Frankfurter API v2 senza stimare valute non coperte', async () => {
+    const mockFetch: FetchLike = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => [
+        { quote: 'EUR', rate: 0.92, date: '2026-12-19' },
+        { quote: 'GBP', rate: 0.79, date: '2026-12-19' },
+        { quote: 'JPY', rate: 156.4, date: '2026-12-19' },
+      ],
+    });
+
+    const eur = await getUsdToCurrency('EUR', mockFetch);
+    expect(eur.ok).toBe(true);
+    if (eur.ok) {
+      expect(eur.rate).toBeCloseTo(0.92, 4);
+      expect(eur.rateDate).toBe('2026-12-19');
+      expect(eur.source).toBe('frankfurter-v2:BCE');
+    }
+
+    const jpy = await getUsdToCurrency('JPY', mockFetch);
+    expect(jpy.ok).toBe(true);
+    if (jpy.ok) {
+      expect(jpy.rate).toBeGreaterThan(100);
+    }
+
+    const usd = await getUsdToCurrency('USD', mockFetch);
+    expect(usd.ok).toBe(true);
+    if (usd.ok) {
+      expect(usd.rate).toBe(1);
+    }
+
+    const uncovered = await getUsdToCurrency('XYZ', mockFetch);
+    expect(uncovered.ok).toBe(false);
   });
 
-  it('dovrebbe convertire correttamente valute internazionali tra venditore e acquirente', () => {
-    // 100 EUR in USD
-    const res = convertCurrency(100, 'EUR', 'USD');
-    expect(res.convertedAmount).toBeGreaterThan(100);
-    expect(res.rateUsed).toBeGreaterThan(1.0);
-    expect(res.source).toBeDefined();
-
-    // 150 USD in EUR
-    const resBack = convertCurrency(150, 'USD', 'EUR');
-    expect(resBack.convertedAmount).toBeLessThan(150);
+  it('dovrebbe segnalare errore esplicito se Frankfurter non è raggiungibile senza inventare tassi', async () => {
+    const offlineFetch: FetchLike = async () => {
+      throw new Error('offline');
+    };
+    const res = await getUsdToCurrency('EUR', offlineFetch);
+    expect(res.ok).toBe(false);
+    expect('reason' in res).toBe(true);
+    if ('reason' in res) {
+      expect(res.reason).toContain('frankfurter-unavailable');
+    }
   });
 
   it('dovrebbe gestire la valutazione reale Pi Network basata su CoinMarketCap e CoinGecko', () => {

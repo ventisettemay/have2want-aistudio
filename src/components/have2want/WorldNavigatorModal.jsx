@@ -1,14 +1,10 @@
-import React, { useState, useEffect, useTransition } from 'react';
+import { useState, useEffect, useTransition } from 'react';
 import {
   Search,
   Globe,
-  MapPin,
   X,
   Compass,
   ArrowRight,
-  Sparkles,
-  Building,
-  Flag,
   Languages,
   Coins,
   Loader2,
@@ -31,15 +27,14 @@ export default function WorldNavigatorModal({
   isOpen,
   onClose,
   onSelectLocation,
-  currentCountry = '',
-  currentCity = ''
+  currentCountry = ''
 }) {
   const [activeTab, setActiveTab] = useState('TERRITORI'); // 'TERRITORI' | 'BACHECA_MONDIALE' | 'SEARCH' | 'MONDO' | 'METROPOLI'
   const [selectedContinent, setSelectedContinent] = useState('Tutti');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [isSearching, setIsSearching] = useState(false);
-  const [isPending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
 
   // Stato Gerarchico Multi-Livello (Stato -> Regione -> Provincia -> Comune)
   const initialCountryMatch = findCountryByNameOrCode(currentCountry);
@@ -103,7 +98,7 @@ export default function WorldNavigatorModal({
           setSearchResults(places);
           setIsSearching(false);
         });
-      } catch (e) {
+      } catch {
         setIsSearching(false);
       }
     }, 280);
@@ -112,10 +107,6 @@ export default function WorldNavigatorModal({
   }, [searchQuery]);
 
   if (!isOpen) return null;
-
-  // Tutte le regioni italiane con capoluoghi dal database Italia
-  const italiaCountry = WORLD_COUNTRIES.find((c) => c.code === 'IT');
-  const regioniItalia = italiaCountry?.regions || [];
 
   // Filtro stati per continente
   const filteredCountries = WORLD_COUNTRIES.filter((c) => {
@@ -185,24 +176,7 @@ export default function WorldNavigatorModal({
     });
   };
 
-  const handleSelectRegione = (regione) => {
-    onSelectLocation({
-      lat: regione.lat,
-      lng: regione.lng,
-      name: regione.capital,
-      displayName: `🇮🇹 ${regione.name} (Capoluogo: ${regione.capital})`,
-      countryName: 'Italia',
-      countryCode: 'IT',
-      stateOrRegion: regione.name,
-      flag: '🇮🇹',
-      language: italiaCountry.language,
-      currency: italiaCountry.currency,
-      timezone: italiaCountry.timezone,
-      greeting: `Benvenuto in ${regione.name}!`,
-    });
-    onClose();
-    toast.success(`🚀 Volo 3D su ${regione.name} (Capoluogo: ${regione.capital})!`);
-  };
+
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">

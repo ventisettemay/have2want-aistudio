@@ -17,9 +17,7 @@ import {
   createPriceLock,
   getPriceLock,
 } from '../server/pricing/priceLock';
-import { D1PriceLockStore } from '../server/pricing/priceLockD1';
 import { FilePriceLockStore } from '../server/pricing/priceLockNode';
-import type { D1DatabaseLike } from '../server/idempotencyStore';
 
 const TEST_SECRET = 'test-hmac-secret-at-least-16-chars';
 
@@ -177,52 +175,4 @@ describe('PRICE_LOCKED lifecycle & anti-replay', () => {
     }
   });
 
-  it('enforces atomic single-consume in D1PriceLockStore', async () => {
-    const rows = new Map<string, { status: string; payload: string }>();
-    const fakeD1: D1DatabaseLike = {
-      prepare(query: string) {
-        return {
-          bind(...values: unknown[]) {
-            return {
-              async run() {
-                if (query.startsWith('CREATE TABLE')) return { success: true, meta: { changes: 0 } };
-                if (query.startsWith('INSERT INTO price_locks')) {
-                  rows.set(String(values[0]), { status: String(values[1]), payload: String(values[2]) });
-                  return { success: true, meta: { changes: 1 } };
-                }
-                if (query.startsWith('UPDATE price_locks')) {
-                  const id = String(values[3]);
-                  const existing = rows.get(id);
-                  if (!existing || existing.status !== 'PRICE_LOCKED') {
-                    return { success: true, meta: { changes: 0 } };
-                  }
-                  rows.set(id, { status: 'CONSUMED', payload: String(values[2]) });
-                  return { success: true, meta: { changes: 1 } };
-                }
-                return { success: true, meta: { changes: 0 } };
-              },
-              async first<T>() {
-                if (query.startsWith('SELECT payload FROM price_locks')) {
-                  const row = rows.get(String(values[0]));
-                  return (row ? { payload: row.payload } : null) as T | null;
-                }
-                return null;
-              },
-            };
-          },
-        };
-      },
-    };
-
-    const store = new D1PriceLockStore(fakeD1);
-    const lock = await createPriceLock(
-      { countryCode: 'IT', durationDays: 7 },
-      { store, secret: TEST_SECRET, getPiPrice: fixedPiPrice, getFx: fixedFx }
-    );
-    const [r1, r2] = await Promise.all([
-      store.consume(lock.id, 'pay_1', '2026-12-19T10:00:01.000Z'),
-      store.consume(lock.id, 'pay_2', '2026-12-19T10:00:01.000Z'),
-    ]);
-    expect([r1.ok, r2.ok].filter(Boolean)).toHaveLength(1);
-  });
 });

@@ -434,10 +434,10 @@ export function computeInstantaneousOrbitTrack(
  */
 export function altitudeKmToGlobeRadius(altitudeKm: number | null, earthRadius = 60): number {
   if (typeof altitudeKm !== 'number' || !Number.isFinite(altitudeKm) || altitudeKm <= 0) {
-    return earthRadius * 1.25;
+    return earthRadius * 1.22;
   }
-  const scaledOffset = 8 + Math.log10(1 + altitudeKm / 250) * 12.2;
-  return earthRadius + Math.min(36, Math.max(8, scaledOffset));
+  const scaledOffset = 5.5 + Math.log10(1 + altitudeKm / 250) * 8.0;
+  return earthRadius + Math.min(22.8, Math.max(5.5, scaledOffset));
 }
 
 export async function fetchSatelliteOmmFromCelesTrak(

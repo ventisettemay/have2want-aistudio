@@ -1,14 +1,17 @@
-// Persistenza dei prelievi A2U: paymentId, txid, importo e stato.
-// Ordine di preferenza: D1 (globale Cloudflare) -> Firestore (globale) -> memoria (singolo isolate).
-// Serve alla riconciliazione: se la transazione è già on-chain, si ritenta solo il complete.
+// Persistenza dei prelievi A2U per server Express (zero Cloudflare D1, zero httpClient.ts).
+// Ordine di preferenza: Firestore nominato del progetto -> file JSON locale atomico -> memoria.
+// Serve alla riconciliazione: se la transazione è già on-chain, si ritenta solo /complete.
 
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   getGoogleDatastoreAccessToken,
   resolveFirebaseServiceAccount,
   type FirebaseTokenEnv,
 } from './firebaseAuthToken';
-import { httpRequest } from './httpClient';
-import type { D1DatabaseLike } from './idempotencyStore';
+
+const DEFAULT_FIRESTORE_DATABASE_ID = 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa';
+const DEFAULT_A2U_STORE_PATH = path.resolve(process.cwd(), '.runtime-a2u-payments.json');
 
 export type A2uWithdrawalStatus =
   | 'pending'
@@ -35,26 +38,65 @@ export interface A2uWithdrawalRecord {
 }
 
 export interface A2uStoreEnv extends FirebaseTokenEnv {
-  DB?: D1DatabaseLike;
+  FIREBASE_FIRESTORE_DATABASE_ID?: string;
+  A2U_STORE_FILE_PATH?: string;
+  /** Sovrascrive il path del file locale (utile per test isolati). */
+  filePath?: string;
+  /** Disabilita esplicitamente la persistenza su file locale. */
+  disableLocalFile?: boolean;
 }
 
 const memoryRecords = new Map<string, A2uWithdrawalRecord>();
-let d1TableReady = false;
 
 export function resetA2uStoreForTests(): void {
   memoryRecords.clear();
-  d1TableReady = false;
 }
 
-async function ensureD1Table(db: D1DatabaseLike): Promise<void> {
-  if (d1TableReady) return;
-  await db
-    .prepare(
-      'CREATE TABLE IF NOT EXISTS pi_a2u_payments (payment_id TEXT PRIMARY KEY, uid TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL, updated_at TEXT NOT NULL)'
-    )
-    .bind()
-    .run();
-  d1TableReady = true;
+function resolveDatabaseId(env: A2uStoreEnv, saDatabaseId?: string): string {
+  const fromEnv =
+    (typeof env?.FIREBASE_FIRESTORE_DATABASE_ID === 'string' &&
+      env.FIREBASE_FIRESTORE_DATABASE_ID.trim()) ||
+    (typeof env?.FIREBASE_DATABASE_ID === 'string' && env.FIREBASE_DATABASE_ID.trim()) ||
+    (typeof saDatabaseId === 'string' && saDatabaseId.trim()) ||
+    '';
+  return fromEnv || DEFAULT_FIRESTORE_DATABASE_ID;
+}
+
+function resolveLocalFilePath(env: A2uStoreEnv): string | null {
+  if (env?.disableLocalFile) return null;
+  if (typeof env?.filePath === 'string' && env.filePath.trim()) {
+    return path.resolve(env.filePath.trim());
+  }
+  if (typeof env?.A2U_STORE_FILE_PATH === 'string' && env.A2U_STORE_FILE_PATH.trim()) {
+    return path.resolve(env.A2U_STORE_FILE_PATH.trim());
+  }
+  if (process.env.NODE_ENV === 'test') {
+    return null;
+  }
+  return DEFAULT_A2U_STORE_PATH;
+}
+
+function readLocalFileMap(filePath: string): Record<string, A2uWithdrawalRecord> {
+  try {
+    if (!fs.existsSync(filePath)) return {};
+    const raw = fs.readFileSync(filePath, 'utf8');
+    if (!raw.trim()) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed as Record<string, A2uWithdrawalRecord>;
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalFileMapAtomic(filePath: string, data: Record<string, A2uWithdrawalRecord>): void {
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+  fs.renameSync(tmpPath, filePath);
 }
 
 function serialize(record: A2uWithdrawalRecord): string {
@@ -72,14 +114,13 @@ function deserialize(raw: unknown): A2uWithdrawalRecord | null {
   }
 }
 
-function firestoreDocUrl(env: A2uStoreEnv, paymentId: string): { url: string; token: string } | null {
+function firestoreDocUrl(env: A2uStoreEnv, paymentId: string): string | null {
   const sa = resolveFirebaseServiceAccount(env);
   if (!sa) return null;
-  const databaseId = (sa as any).database_id || '(default)';
-  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+  const databaseId = resolveDatabaseId(env, sa.database_id);
+  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     sa.project_id
   )}/databases/${encodeURIComponent(databaseId)}/documents/a2u_payments/${encodeURIComponent(paymentId)}`;
-  return { url, token: '' };
 }
 
 export async function saveA2uRecord(
@@ -90,36 +131,31 @@ export async function saveA2uRecord(
     ...record,
     updatedAt: record.updatedAt || Date.now(),
   };
+
   memoryRecords.set(normalized.paymentId, normalized);
 
-  if (env?.DB) {
+  const localPath = resolveLocalFilePath(env);
+  if (localPath) {
     try {
-      await ensureD1Table(env.DB);
-      await env.DB.prepare(
-        'INSERT INTO pi_a2u_payments (payment_id, uid, status, payload, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(payment_id) DO UPDATE SET uid = excluded.uid, status = excluded.status, payload = excluded.payload, updated_at = excluded.updated_at'
-      )
-        .bind(
-          normalized.paymentId,
-          normalized.uid,
-          normalized.status,
-          serialize(normalized),
-          new Date(normalized.updatedAt).toISOString()
-        )
-        .run();
-      return;
+      const current = readLocalFileMap(localPath);
+      current[normalized.paymentId] = normalized;
+      writeLocalFileMapAtomic(localPath, current);
     } catch (err) {
-      console.error('[A2U] salvataggio D1 fallito, uso fallback', err);
+      console.error('[A2U] salvataggio file locale fallito, resta in memoria', err);
     }
   }
 
   const sa = resolveFirebaseServiceAccount(env);
-  const doc = firestoreDocUrl(env, normalized.paymentId);
-  if (sa && doc) {
+  const url = firestoreDocUrl(env, normalized.paymentId);
+  if (sa && url) {
     try {
       const token = await getGoogleDatastoreAccessToken(sa);
-      await httpRequest(doc.url, {
+      await fetch(url, {
         method: 'PATCH',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
         body: JSON.stringify({
           fields: {
             uid: { stringValue: normalized.uid },
@@ -128,10 +164,10 @@ export async function saveA2uRecord(
             updatedAt: { integerValue: String(normalized.updatedAt) },
           },
         }),
-        redirect: 'manual',
+        redirect: 'error',
       });
     } catch (err) {
-      console.error('[A2U] salvataggio Firestore fallito, resta in memoria', err);
+      console.error('[A2U] salvataggio Firestore fallito, persistenza locale attiva', err);
     }
   }
 }
@@ -140,36 +176,30 @@ export async function getA2uRecord(
   paymentId: string,
   env: A2uStoreEnv = {}
 ): Promise<A2uWithdrawalRecord | null> {
+  if (!paymentId) return null;
+
   const cached = memoryRecords.get(paymentId);
   if (cached) return cached;
 
-  if (env?.DB) {
-    try {
-      await ensureD1Table(env.DB);
-      const row = await env.DB.prepare(
-        'SELECT payload FROM pi_a2u_payments WHERE payment_id = ?'
-      )
-        .bind(paymentId)
-        .first<{ payload: string }>();
-      const parsed = deserialize(row?.payload);
-      if (parsed) {
-        memoryRecords.set(parsed.paymentId, parsed);
-        return parsed;
-      }
-    } catch (err) {
-      console.error('[A2U] lettura D1 fallita', err);
+  const localPath = resolveLocalFilePath(env);
+  if (localPath) {
+    const fileMap = readLocalFileMap(localPath);
+    const fromFile = fileMap[paymentId];
+    if (fromFile?.paymentId && fromFile?.uid) {
+      memoryRecords.set(fromFile.paymentId, fromFile);
+      return fromFile;
     }
   }
 
   const sa = resolveFirebaseServiceAccount(env);
-  const doc = firestoreDocUrl(env, paymentId);
-  if (sa && doc) {
+  const url = firestoreDocUrl(env, paymentId);
+  if (sa && url) {
     try {
       const token = await getGoogleDatastoreAccessToken(sa);
-      const res = await httpRequest(doc.url, {
+      const res = await fetch(url, {
         method: 'GET',
         headers: { Authorization: `Bearer ${token}` },
-        redirect: 'manual',
+        redirect: 'error',
       });
       if (res.ok) {
         const body: any = await res.json().catch(() => null);

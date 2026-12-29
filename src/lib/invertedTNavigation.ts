@@ -305,3 +305,64 @@ export function classifySwipeDirection(
   }
   return null;
 }
+
+export const UNIFIED_GLOBE_DIAMETER_RATIO = 0.68;
+const MAPLIBRE_DEFAULT_FOV_RAD = 0.6435011087932844; // 2 * atan(1/3)
+const MAPLIBRE_CAM_DIST_FACTOR = 0.5 / Math.tan(MAPLIBRE_DEFAULT_FOV_RAD / 2); // 1.5
+
+export function getUnifiedGlobeDiameterPx(width: number, height: number): number {
+  const safeW = Math.max(Number.isFinite(width) && width > 0 ? width : 390, 180);
+  const safeH = Math.max(Number.isFinite(height) && height > 0 ? height : 844, 180);
+  return Math.max(120, Math.min(safeW, safeH) * UNIFIED_GLOBE_DIAMETER_RATIO);
+}
+
+export function computeThreeGlobeCameraDistance(
+  width: number,
+  height: number,
+  earthRadius = 60,
+  fovDeg = 45
+): number {
+  const safeH = Math.max(Number.isFinite(height) && height > 0 ? height : 844, 180);
+  const p = getUnifiedGlobeDiameterPx(width, safeH) / 2;
+  const tanHalfVFov = Math.tan(((fovDeg * Math.PI) / 180) / 2);
+  const k = (safeH / 2) / (p * tanHalfVFov);
+  return Math.max(earthRadius * 1.65, earthRadius * Math.sqrt(1 + k * k));
+}
+
+export function computeMapLibreGlobeZoom(
+  width: number,
+  height: number,
+  centerLatDeg = 24
+): number {
+  const safeH = Math.max(Number.isFinite(height) && height > 0 ? height : 844, 180);
+  const p = getUnifiedGlobeDiameterPx(width, safeH) / 2;
+  const camDist = MAPLIBRE_CAM_DIST_FACTOR * safeH;
+  const globeRadiusPx = (p * p + p * Math.sqrt(p * p + camDist * camDist)) / camDist;
+  const clampedLat = Math.max(-60, Math.min(60, Number.isFinite(centerLatDeg) ? centerLatDeg : 24));
+  const worldSize = globeRadiusPx * 2 * Math.PI * Math.cos((clampedLat * Math.PI) / 180);
+  return Math.max(0.05, Math.min(2.4, Math.log2(worldSize / 512)));
+}
+
+export function getUnifiedGlobeTopPaddingPx(width: number, height: number): number {
+  const safeW = Math.max(Number.isFinite(width) && width > 0 ? width : 390, 180);
+  const safeH = Math.max(Number.isFinite(height) && height > 0 ? height : 844, 180);
+  if (safeW < safeH) {
+    return Math.round(Math.min(92, Math.max(64, safeH * 0.11)));
+  }
+  return Math.round(Math.min(44, Math.max(18, safeH * 0.04)));
+}
+
+export function computeThreeGlobeTargetOffsetY(
+  width: number,
+  height: number,
+  cameraDistance: number,
+  fovDeg = 45
+): number {
+  const safeH = Math.max(Number.isFinite(height) && height > 0 ? height : 844, 180);
+  const shiftPx = getUnifiedGlobeTopPaddingPx(width, safeH) / 2;
+  const tanHalfVFov = Math.tan(((fovDeg * Math.PI) / 180) / 2);
+  const worldHalfH = Math.max(cameraDistance, 100) * tanHalfVFov;
+  return (shiftPx / (safeH / 2)) * worldHalfH;
+}
+
+

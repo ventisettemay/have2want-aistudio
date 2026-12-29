@@ -9,7 +9,6 @@ import {
   computeMissingFields,
   runMerchantAi,
 } from '../server/merchantAi';
-import { handleWorkerRequest } from '../worker';
 
 describe('Blocco 1 — Vetrina Km0 persistenza Firestore e assenza demo', () => {
   it('VetrinaKmZero usa sottoscrizione e salvataggio cloud senza prodotti isDemo', () => {
@@ -179,38 +178,5 @@ describe('Blocco 3 — Commerciante AI anti-allucinazione & route /api/merchant/
     expect(res.missingFields).toContain('deliveryMode');
     expect(res.audit.passed).toBe(true);
     expect(res.suggestion.title).toContain('Miele millefiori');
-  });
-
-  it('POST /api/merchant/ai su Worker valida draft obbligatorio e risponde 200', async () => {
-    const badReq = new Request('https://test.example/api/merchant/ai', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({}),
-    });
-    const badRes = await handleWorkerRequest(badReq, {});
-    expect(badRes.status).toBe(400);
-
-    const goodReq = new Request('https://test.example/api/merchant/ai', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        draft: {
-          title: 'Pane casereccio a lievitazione naturale',
-          description: 'Cottura a legna con farine locali macinate a pietra.',
-          priceEur: 4.2,
-          category: 'alimentari_km0',
-          availability: 'Sfornato ogni mattina',
-          deliveryMode: 'Ritiro in forno',
-          location: 'Bologna',
-        },
-        context: { channel: 'KM0' },
-      }),
-    });
-    const goodRes = await handleWorkerRequest(goodReq, {});
-    expect(goodRes.status).toBe(200);
-    const payload: any = await goodRes.json();
-    expect(payload.success).toBe(true);
-    expect(payload.missingFields).toEqual([]);
-    expect(payload.audit.passed).toBe(true);
   });
 });

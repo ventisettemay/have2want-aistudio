@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect } from 'react';
 import {
   getPioneerRewardsState,
   subscribeRewardsState,
@@ -41,9 +41,9 @@ function buildSyncedUser(baseUser, rewardsState) {
 /** @type {React.Context<{ user: any; login: (userData?: Record<string, any>) => void; logout: () => void; updateUser: (updates?: Record<string, any>) => void }>} */
 const AuthContext = createContext({
   user: buildSyncedUser(DEFAULT_USER_BASE, getPioneerRewardsState()),
-  login: (_userData) => {},
+  login: () => {},
   logout: () => {},
-  updateUser: (_updates) => {},
+  updateUser: () => {},
 });
 
 export function AuthProvider({ children }) {
@@ -108,9 +108,9 @@ export function useAuth() {
   if (!context) {
     return {
       user: buildSyncedUser(DEFAULT_USER_BASE, getPioneerRewardsState()),
-      login: (_userData) => {},
+      login: () => {},
       logout: () => {},
-      updateUser: (_updates) => {},
+      updateUser: () => {},
     };
   }
   return context;

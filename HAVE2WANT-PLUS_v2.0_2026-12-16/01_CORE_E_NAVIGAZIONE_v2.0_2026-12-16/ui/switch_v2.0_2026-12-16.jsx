@@ -1,5 +1,3 @@
-import React from 'react';
-
 export function Switch({ checked = false, onCheckedChange, disabled = false, className = '' }) {
   return (
     <button

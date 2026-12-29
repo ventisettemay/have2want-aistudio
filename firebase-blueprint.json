@@ -486,6 +486,194 @@
         "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "userUid", "planId", "amountPi", "paymentId", "txid", "status"]
+    },
+    "ExternalOrder": {
+      "title": "ExternalOrder",
+      "description": "Ordine commerciale dell'External Engine (wallet Pi Mainnet indipendente). Scrittura esclusivamente server-side.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "flow": { "type": "string", "enum": ["EXTERNAL"] },
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["GIFT_CARD", "DIGITAL_TOPUP", "PHYSICAL_PRODUCT", "DIGITAL_SERVICE", "OTHER"] },
+        "status": { "type": "string", "enum": ["CREATED", "AWAITING_PAYMENT", "PAYMENT_DETECTED", "PAYMENT_CONFIRMED", "PROCESSING", "SUPPLIER_PAID", "DELIVERED", "FAILED", "REFUND_PENDING", "REFUNDED"] },
+        "amountPiExpected": { "type": "number" },
+        "amountStroopsExpected": { "type": "string", "maxLength": 32 },
+        "currencyRef": { "type": "string", "maxLength": 12 },
+        "amountFiatRef": { "type": "number" },
+        "priceLockId": { "type": "string", "maxLength": 128 },
+        "paymentMemoCode": { "type": "string", "maxLength": 28 },
+        "idempotencyKey": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "paymentTxHash": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "failureReason": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "expiresAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "flow", "userUid", "productId", "category", "status", "amountPiExpected", "amountStroopsExpected", "paymentMemoCode", "idempotencyKey", "createdAt", "updatedAt", "expiresAt"]
+    },
+    "ExternalRequest": {
+      "title": "ExternalRequest",
+      "description": "Coda operativa idempotente per richieste esterne (verifica, exchange, fornitore, consegna, rimborso).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "flow": { "type": "string", "enum": ["EXTERNAL"] },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestType": { "type": "string", "enum": ["VERIFY_PAYMENT", "EXCHANGE_CONVERT", "SUPPLIER_ORDER", "DELIVER_ITEM", "REFUND_REVIEW"] },
+        "status": { "type": "string", "enum": ["PENDING", "IN_PROGRESS", "SUCCEEDED", "RETRY_SCHEDULED", "FAILED", "CANCELLED"] },
+        "idempotencyKey": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "attempts": { "type": "number" },
+        "maxAttempts": { "type": "number" },
+        "lastError": { "type": "string", "maxLength": 500 },
+        "nextAttemptAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "flow", "orderId", "requestType", "status", "idempotencyKey", "attempts", "maxAttempts", "createdAt", "updatedAt"]
+    },
+    "PiTransaction": {
+      "title": "PiTransaction",
+      "description": "Transazione in ingresso rilevata/verificata su blockchain Pi Mainnet per l'External Engine (separata da pi_payments).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "flow": { "type": "string", "enum": ["EXTERNAL"] },
+        "txHash": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "destinationAddress": { "type": "string", "minLength": 56, "maxLength": 56, "pattern": "^G[A-Z2-7]{55}$" },
+        "memoCode": { "type": "string", "maxLength": 28 },
+        "amountPi": { "type": "number" },
+        "amountStroops": { "type": "string", "maxLength": 32 },
+        "ledger": { "type": "number" },
+        "confirmations": { "type": "number" },
+        "verificationStatus": { "type": "string", "enum": ["DETECTED", "CONFIRMED", "UNDERPAID", "OVERPAID", "INVALID_DESTINATION", "DUPLICATE", "UNCONFIRMED", "REJECTED"] },
+        "detectedAt": { "type": "string", "maxLength": 64 },
+        "confirmedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "flow", "txHash", "orderId", "destinationAddress", "amountPi", "amountStroops", "confirmations", "verificationStatus", "detectedAt", "createdAt"]
+    },
+    "OrderEvent": {
+      "title": "OrderEvent",
+      "description": "Registro audit append-only immutabile delle transizioni di stato degli ordini esterni.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "flow": { "type": "string", "enum": ["EXTERNAL"] },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventType": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "fromState": { "type": "string", "maxLength": 32 },
+        "toState": { "type": "string", "maxLength": 32 },
+        "actorType": { "type": "string", "enum": ["SYSTEM", "USER", "ADMIN", "BLOCKCHAIN_MONITOR", "SUPPLIER", "EXCHANGE"] },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "correlationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "flow", "orderId", "eventType", "actorType", "correlationId", "idempotencyKey", "createdAt"]
+    },
+    "ExchangeTransaction": {
+      "title": "ExchangeTransaction",
+      "description": "Tracciamento server-only di eventuali conversioni Exchange opzionali per ordini esterni.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "flow": { "type": "string", "enum": ["EXTERNAL"] },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "provider": { "type": "string", "maxLength": 64 },
+        "pair": { "type": "string", "maxLength": 24 },
+        "side": { "type": "string", "enum": ["SELL", "BUY"] },
+        "amountIn": { "type": "number" },
+        "amountOut": { "type": "number" },
+        "status": { "type": "string", "enum": ["PENDING", "SUBMITTED", "FILLED", "FAILED", "MANUAL_REQUIRED"] },
+        "externalRef": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "flow", "orderId", "provider", "pair", "side", "amountIn", "status", "idempotencyKey", "createdAt", "updatedAt"]
+    },
+    "SupplierTransaction": {
+      "title": "SupplierTransaction",
+      "description": "Tracciamento server-only degli approvvigionamenti presso fornitori commerciali.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "flow": { "type": "string", "enum": ["EXTERNAL"] },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "paymentMethod": { "type": "string", "maxLength": 64 },
+        "amountRef": { "type": "number" },
+        "currencyRef": { "type": "string", "maxLength": 12 },
+        "status": { "type": "string", "enum": ["PENDING", "SUBMITTED", "PAID", "CONFIRMED", "FAILED", "MANUAL_REQUIRED"] },
+        "supplierOrderRef": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "flow", "orderId", "supplierId", "paymentMethod", "amountRef", "currencyRef", "status", "idempotencyKey", "createdAt", "updatedAt"]
+    },
+    "DeliveryRecord": {
+      "title": "DeliveryRecord",
+      "description": "Consegna digitale/conferma associata a un ordine esterno (payload sensibili sempre cifrati).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "flow": { "type": "string", "enum": ["EXTERNAL"] },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "deliveryType": { "type": "string", "enum": ["CODE", "LINK", "CONFIRMATION", "SHIPMENT_TRACKING"] },
+        "status": { "type": "string", "enum": ["PENDING", "READY", "DELIVERED", "FAILED"] },
+        "encryptedPayloadRef": { "type": "string", "maxLength": 256 },
+        "attempts": { "type": "number" },
+        "idempotencyKey": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "deliveredAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "flow", "orderId", "ownerUid", "deliveryType", "status", "attempts", "idempotencyKey", "createdAt", "updatedAt"]
+    },
+    "AffiliateLink": {
+      "title": "AffiliateLink",
+      "description": "Link affiliato validato verso venditori esterni autorizzati (zero pagamenti diretti).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "flow": { "type": "string", "enum": ["AFFILIATE"] },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partnerNetwork": { "type": "string", "maxLength": 64 },
+        "merchantDomain": { "type": "string", "maxLength": 128 },
+        "targetUrl": { "type": "string", "maxLength": 2048 },
+        "trackingParam": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "maxLength": 64 },
+        "countryCode": { "type": "string", "maxLength": 8 },
+        "isActive": { "type": "boolean" },
+        "priceRef": { "type": "number" },
+        "currencyRef": { "type": "string", "maxLength": 12 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "flow", "productId", "partnerNetwork", "merchantDomain", "targetUrl", "category", "isActive", "createdAt", "updatedAt"]
+    },
+    "AffiliateClick": {
+      "title": "AffiliateClick",
+      "description": "Evento append-only server-side di clic su link affiliati.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "flow": { "type": "string", "enum": ["AFFILIATE"] },
+        "linkId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "countryCode": { "type": "string", "maxLength": 8 },
+        "referrerDomain": { "type": "string", "maxLength": 128 },
+        "userAgentHash": { "type": "string", "maxLength": 128 },
+        "dedupHash": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "clickedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "flow", "linkId", "dedupHash", "clickedAt"]
     }
   },
   "firestore": {
@@ -596,6 +784,42 @@
     "/plan_purchases/{purchaseId}": {
       "schema": { "$ref": "#/entities/PlanPurchase" },
       "description": "Storico acquisti verificati piani commerciali Pi."
+    },
+    "/external_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/ExternalOrder" },
+      "description": "Ordini commerciali dell'External Engine (deny-by-default lato client, server-only)."
+    },
+    "/external_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/ExternalRequest" },
+      "description": "Coda operativa idempotente per richieste esterne (deny-by-default lato client, server-only)."
+    },
+    "/pi_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/PiTransaction" },
+      "description": "Transazioni Pi Mainnet dell'External Engine (deny-by-default lato client, server-only)."
+    },
+    "/order_events/{eventId}": {
+      "schema": { "$ref": "#/entities/OrderEvent" },
+      "description": "Audit append-only degli ordini esterni (deny-by-default lato client, server-only)."
+    },
+    "/exchange_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/ExchangeTransaction" },
+      "description": "Transazioni Exchange opzionali per External Engine (deny-by-default lato client, server-only)."
+    },
+    "/supplier_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/SupplierTransaction" },
+      "description": "Transazioni fornitori commerciali (deny-by-default lato client, server-only)."
+    },
+    "/deliveries/{deliveryId}": {
+      "schema": { "$ref": "#/entities/DeliveryRecord" },
+      "description": "Consegne ordini esterni con payload cifrato (deny-by-default lato client, server-only)."
+    },
+    "/affiliate_links/{linkId}": {
+      "schema": { "$ref": "#/entities/AffiliateLink" },
+      "description": "Catalogo link affiliati validati (deny-by-default lato client, server-only)."
+    },
+    "/affiliate_clicks/{clickId}": {
+      "schema": { "$ref": "#/entities/AffiliateClick" },
+      "description": "Eventi append-only di clic su link affiliati (deny-by-default lato client, server-only)."
     }
   }
 }

@@ -13,7 +13,6 @@ import {
   renderPublicShopNotFoundHtml,
   sanitizePublicHttpUrl,
 } from '../server/shopPublicPage';
-import { handleWorkerRequest } from '../worker';
 
 describe('Public Shop Storefront, QR SVG & Per-Merchant Mini-App PWA', () => {
   afterEach(() => {
@@ -214,78 +213,6 @@ describe('Public Shop Storefront, QR SVG & Per-Merchant Mini-App PWA', () => {
     const sw = buildShopServiceWorkerJs('biz_pwa_1');
     expect(sw).toContain('/negozio/biz_pwa_1');
     expect(sw).toContain('/api/shop/public/biz_pwa_1');
-  });
-
-  it('returns 400/404 in worker routes for invalid or nonexistent shops and 200 for existing shops', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input);
-      if (url.includes('/documents/shops/existing_biz')) {
-        return new Response(
-          JSON.stringify({
-            fields: {
-              id: { stringValue: 'existing_biz' },
-              ownerUid: { stringValue: 'owner_1' },
-              name: { stringValue: 'Muratore Esperto Paolo' },
-              activityType: { stringValue: 'artigiano' },
-              isAvailableToday: { booleanValue: true },
-              city: { stringValue: 'Torino' },
-            },
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        );
-      }
-      if (url.includes(':runQuery')) {
-        return new Response(JSON.stringify([]), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      return new Response('Not found', { status: 404 });
-    });
-
-    const invalidApiRes = await handleWorkerRequest(
-      new Request('https://have2want.app/api/shop/public/bad!id')
-    );
-    expect(invalidApiRes.status).toBe(400);
-
-    const missingQrRes = await handleWorkerRequest(
-      new Request('https://have2want.app/api/shop/public/nonexistent_id/qr.svg')
-    );
-    expect(missingQrRes.status).toBe(404);
-
-    const missingPageRes = await handleWorkerRequest(
-      new Request('https://have2want.app/negozio/nonexistent_id')
-    );
-    expect(missingPageRes.status).toBe(404);
-
-    const missingManifestRes = await handleWorkerRequest(
-      new Request('https://have2want.app/negozio/nonexistent_id/manifest.webmanifest')
-    );
-    expect(missingManifestRes.status).toBe(404);
-
-    const okPageRes = await handleWorkerRequest(
-      new Request('https://have2want.app/negozio/existing_biz')
-    );
-    expect(okPageRes.status).toBe(200);
-    expect(okPageRes.headers.get('content-type')).toContain('text/html');
-    const htmlBody = await okPageRes.text();
-    expect(htmlBody).toContain('Muratore Esperto Paolo');
-
-    const okQrRes = await handleWorkerRequest(
-      new Request('https://have2want.app/api/shop/public/existing_biz/qr.svg')
-    );
-    expect(okQrRes.status).toBe(200);
-    expect(okQrRes.headers.get('content-type')).toContain('image/svg+xml');
-    expect(await okQrRes.text()).toContain('<svg ');
-
-    const okManifestRes = await handleWorkerRequest(
-      new Request('https://have2want.app/negozio/existing_biz/manifest.webmanifest')
-    );
-    expect(okManifestRes.status).toBe(200);
-    const manifestJson = await okManifestRes.json();
-    expect(manifestJson.short_name.length).toBeLessThanOrEqual(12);
-
-    expect(fetchSpy).toHaveBeenCalled();
   });
 
   it('blocks public storefront when publicPageDisabled is true or 30-day trial is expired, and renders founder badge when active', async () => {

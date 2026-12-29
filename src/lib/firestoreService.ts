@@ -154,33 +154,6 @@ export async function publishListingToCloud(listing: HaveWantListing): Promise<b
 }
 
 /**
- * Aggiorna campi parziali di un annuncio su Firestore (es. handshake, visibilità, sospensione)
- */
-export async function updateListingInCloud(
-  listingId: string,
-  updates: Record<string, any>
-): Promise<boolean> {
-  if (!listingId) return false;
-  if (!auth.currentUser?.uid) {
-    return false;
-  }
-  const path = `${LISTINGS_COLLECTION}/${listingId}`;
-  try {
-    const docRef = doc(db, LISTINGS_COLLECTION, listingId);
-    const payload = cleanData({
-      ...updates,
-      updatedAt: new Date().toISOString(),
-      serverTimestamp: serverTimestamp(),
-    });
-    await setDoc(docRef, payload, { merge: true });
-    return true;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path, { silentReturn: true });
-    return false;
-  }
-}
-
-/**
  * Persiste e ascolta i negozi / attività sponsorizzate su Cloud Firestore
  */
 export async function publishShopToCloud(shop: Record<string, any>): Promise<boolean> {
@@ -650,62 +623,6 @@ export function subscribeToWalletCloud(
     );
   } catch {
     return () => {};
-  }
-}
-
-export async function submitHandshakeProposalToCloud(
-  listingId: string,
-  proposal: {
-    listingId: string;
-    ownerUid?: string;
-    buyerUsername: string;
-    note?: string;
-    status?: 'pending' | 'completed';
-  }
-): Promise<{ ok: boolean; error?: string }> {
-  const authenticatedUid = auth.currentUser?.uid;
-  if (!authenticatedUid) {
-    return { ok: false, error: 'Autenticazione Pi / Firebase richiesta per registrare la stretta di mano.' };
-  }
-  const safeListingId = String(listingId || '').trim();
-  if (!safeListingId) return { ok: false, error: 'ID annuncio mancante.' };
-
-  const handshakePath = `${LISTINGS_COLLECTION}/${safeListingId}/handshakes/${authenticatedUid}`;
-  try {
-    let resolvedOwnerUid = String(proposal.ownerUid || '').trim();
-    if (!resolvedOwnerUid) {
-      const parentSnap = await getDoc(doc(db, LISTINGS_COLLECTION, safeListingId));
-      if (parentSnap.exists()) {
-        resolvedOwnerUid = String(parentSnap.data()?.ownerUid || '').trim();
-      }
-    }
-    if (!resolvedOwnerUid) {
-      return { ok: false, error: 'Proprietario annuncio non trovato su Firestore.' };
-    }
-    if (resolvedOwnerUid === authenticatedUid) {
-      return { ok: false, error: 'Non puoi inviare una proposta di ritiro al tuo stesso annuncio.' };
-    }
-
-    await setDoc(
-      doc(db, LISTINGS_COLLECTION, safeListingId, 'handshakes', authenticatedUid),
-      cleanData({
-        id: authenticatedUid,
-        listingId: safeListingId,
-        proposerUid: authenticatedUid,
-        buyerUid: authenticatedUid,
-        ownerUid: resolvedOwnerUid,
-        buyerUsername: String(proposal.buyerUsername || '@pioneer').slice(0, 64),
-        status: proposal.status || 'pending',
-        note: String(proposal.note || '').slice(0, 300),
-        createdAt: new Date().toISOString(),
-        serverTimestamp: serverTimestamp(),
-      }),
-      { merge: true }
-    );
-    return { ok: true };
-  } catch (error: any) {
-    handleFirestoreError(error, OperationType.WRITE, handshakePath, { silentReturn: true });
-    return { ok: false, error: error?.message || 'Errore scrittura handshake su Firestore.' };
   }
 }
 

@@ -171,6 +171,8 @@ export default function MarketplaceOrderModal({
         handshakeTxId: resolvedTxId || undefined,
       });
 
+      // Nota sicurezza: manualTxId è solo un appunto P2P/Km 0 locale, non certifica alcun pagamento on-chain
+      // né può essere usato per confermare ordini dell'External Engine.
       refreshOrders();
       setManualTxId('');
       setActiveTab('STORICO');
@@ -361,9 +363,12 @@ export default function MarketplaceOrderModal({
                   type="text"
                   value={manualTxId}
                   onChange={(e) => setManualTxId(e.target.value)}
-                  placeholder="TX Hash / Ricevuta Pi Wallet (opzionale fuori da Pi Browser)"
+                  placeholder="Nota TX Hash P2P opzionale (non costituisce verifica blockchain)"
                   className="w-full p-2 rounded-xl bg-black border border-zinc-800 text-[11px] font-mono text-white focus:border-[#00ff66] focus:outline-none"
                 />
+                <p className="text-[10px] text-zinc-400">
+                  Le conferme di pagamento commerciali richiedono verifica automatica server-side su blockchain.
+                </p>
               </div>
 
               {/* Riepilogo prezzi diretto zero-commissioni */}

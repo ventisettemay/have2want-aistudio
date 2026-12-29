@@ -34,7 +34,7 @@
 
 - **`01_CORE_E_NAVIGAZIONE_v2.0_2026-12-16/`** (20 file): Entry point applicazione, App principale, contesto stato, motore navigazione T rovesciata (13 pagine x 4 livelli verticali), header, UI base e tipi TypeScript.
 - **`02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/`** (27 file): Globo 3D interattivo (195 Paesi, zero PIN commerciali su HOME neutro), Mappa Urbana 3D MapLibre/Urbano3D, Meteo Live & Radar DWD/MET Norway (solo meteo senza PIN commerciali o dock), tracciamento reale 13 satelliti orbitali.
-- **`03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/`** (40 file): Moduli operativi e pagine verticali/orizzontali: TrackTrick AI, ActionFlow, DefiancePulse, Creative Studio, Video Creator, Chat/Video/Voce P2P, PuntoIncontro, Km0, Lavoro P2P, Carpool, Soccorso, AppTutorModal/AutoTutorPill (off di default), Shield Legale, urlSafety e Certificato Paternità.
+- **`03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/`** (39 file): Moduli operativi e pagine verticali/orizzontali: TrackTrick AI, ActionFlow, DefiancePulse, Creative Studio, Video Creator, Chat/Video/Voce P2P, Km0, Lavoro P2P, Carpool, Soccorso, AppTutorModal/AutoTutorPill (off di default), Shield Legale, urlSafety e Certificato Paternità.
 - **`04_ECONOMIA_PI_E_ESTERNI_v2.0_2026-12-16/`** (47 file): Separazione netta economie: Pi Network (π) interno e Testnet, Prodotti del Mondo, PriceLockCheckout, Comparatore Universale & PriceComparator (trasparenza neutrale commercianti), Recensioni verificate/OrderReviewModal, Piani commerciali, Vetrina PIN, Market Esterni e quote pubblicitarie locali (-50% su Pi/Fiat live).
 - **`05_BACKEND_SERVER_E_WORKER_v2.0_2026-12-16/`** (36 file): Backend Express (server.ts), moduli server (pricing live CoinGecko/Frankfurter + Price Lock D1/Node, A2U reconciliation/store, adsStore, handshakeService, mediaStore, securityHeaders, AI multi-provider gratuita, testnet Pi, DB flat), Cloudflare Worker (worker.ts), wrangler.toml e contratto OpenAPI.
 - **`06_CONFIG_DATABASE_E_REGOLE_v2.0_2026-12-16/`** (24 file): Configurazione build/test/Firebase/Firestore, regole sicurezza firestore.rules, connettori API, variabili .env.example e script build asset.
@@ -106,9 +106,9 @@ _Globo 3D interattivo (195 Paesi, zero PIN commerciali su HOME neutro), Mappa Ur
 | 26 | `src/components/have2want/WeatherAtmosphereOverlay.jsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/WeatherAtmosphereOverlay_v2.0_2026-12-16.jsx` | 5053 |
 | 27 | `src/components/have2want/WorldNavigatorModal.jsx` | `02_GLOBO_MAPPE_METEO_SATELLITI_v2.0_2026-12-16/WorldNavigatorModal_v2.0_2026-12-16.jsx` | 45194 |
 
-### 03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16 (40 file)
+### 03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16 (39 file)
 
-_Moduli operativi e pagine verticali/orizzontali: TrackTrick AI, ActionFlow, DefiancePulse, Creative Studio, Video Creator, Chat/Video/Voce P2P, PuntoIncontro, Km0, Lavoro P2P, Carpool, Soccorso, AppTutorModal/AutoTutorPill (off di default), Shield Legale, urlSafety e Certificato Paternità._
+_Moduli operativi e pagine verticali/orizzontali: TrackTrick AI, ActionFlow, DefiancePulse, Creative Studio, Video Creator, Chat/Video/Voce P2P, Km0, Lavoro P2P, Carpool, Soccorso, AppTutorModal/AutoTutorPill (off di default), Shield Legale, urlSafety e Certificato Paternità._
 
 | # | File Originale nel Workspace | File Identificato in Versione 2.0 | Dimensione (byte) |
 |---:|---|---|---:|
@@ -139,7 +139,6 @@ _Moduli operativi e pagine verticali/orizzontali: TrackTrick AI, ActionFlow, Def
 | 24 | `src/components/have2want/LocalCurrencyModal.jsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/LocalCurrencyModal_v2.0_2026-12-16.jsx` | 10369 |
 | 25 | `src/components/have2want/PiChatUnifiedHub.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/PiChatUnifiedHub_v2.0_2026-12-16.tsx` | 4883 |
 | 26 | `src/components/PiVerificationModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/PiVerificationModal_v2.0_2026-12-16.tsx` | 16364 |
-| 27 | `src/components/have2want/PuntoIncontro.jsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/PuntoIncontro_v2.0_2026-12-16.jsx` | 15372 |
 | 28 | `src/components/have2want/RadarProximityModal.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/RadarProximityModal_v2.0_2026-12-16.tsx` | 6982 |
 | 29 | `src/components/SalvavatuttoArchive.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/SalvavatuttoArchive_v2.0_2026-12-16.tsx` | 21740 |
 | 30 | `src/components/have2want/TerritorialAdBanner.tsx` | `03_MODULI_PAGINE_E_CREATIVE_v2.0_2026-12-16/TerritorialAdBanner_v2.0_2026-12-16.tsx` | 2744 |

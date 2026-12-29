@@ -24,7 +24,6 @@ const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minuti di cache client (server ha 20 
 // Converte symbol_code di MET Norway in label, icone e categorie standard
 export function interpretMetNoSymbol(symbolCode, isDay = true, temperature = 20) {
   const code = (symbolCode || '').toLowerCase();
-  const dayOrNight = isDay ? 'day' : 'night';
 
   // Se temperatura al suolo <= 1.5 °C e ci sono precipitazioni, è neve
   const isNearFreezing = typeof temperature === 'number' && temperature <= 1.5;

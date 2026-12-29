@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Store, Megaphone, X, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -47,7 +47,7 @@ export default function BusinessSponsorModal({
   const [description, setDescription] = useState('');
   const [promo, setPromo] = useState('');
   const [flyerUrl, setFlyerUrl] = useState('');
-  const [videoAdUrl, setVideoAdUrl] = useState('');
+  const [videoAdUrl] = useState('');
   const [phone, setPhone] = useState('');
   const [website, setWebsite] = useState('');
   const [hours, setHours] = useState('Lun-Sab: 09:00 - 19:30');

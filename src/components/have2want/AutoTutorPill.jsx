@@ -1,19 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
-  Lightbulb,
   X,
   SlidersHorizontal,
   GraduationCap,
-  Sparkles,
-  MessageCircle,
-  HelpCircle,
   ChevronRight
 } from 'lucide-react';
 import { CONTEXTUAL_AI_AGENTS, getContextualAgentHint } from '@/lib/contextualAiAgents';
 
 export default function AutoTutorPill({
   currentView = 'GLOBO',
-  isDiscreetMode = true,
   activeFilter = null,
   selectedCountry = null,
   hasActiveModal = false,
@@ -22,9 +17,8 @@ export default function AutoTutorPill({
   onTriggerAgent,
   activeListingCount = 0,
   isEnabled: externalIsEnabled,
-  onToggleEnabled: externalToggleEnabled,
 }) {
-  const [internalEnabled, setInternalEnabled] = useState(() => {
+  const [internalEnabled] = useState(() => {
     try {
       const saved = localStorage.getItem('h2w_auto_tutor_enabled');
       return saved !== null ? JSON.parse(saved) : false;
@@ -40,18 +34,6 @@ export default function AutoTutorPill({
   const [isMinimized, setIsMinimized] = useState(false);
   const [currentTip, setCurrentTip] = useState(null);
   const [isDismissedTemporarily, setIsDismissedTemporarily] = useState(false);
-
-  const toggleEnabled = () => {
-    if (externalToggleEnabled) {
-      externalToggleEnabled();
-    } else {
-      const next = !internalEnabled;
-      setInternalEnabled(next);
-      try {
-        localStorage.setItem('h2w_auto_tutor_enabled', JSON.stringify(next));
-      } catch {}
-    }
-  };
 
   // Suggerimento iniziale amichevole
   useEffect(() => {

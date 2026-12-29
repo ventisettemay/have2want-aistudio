@@ -27,13 +27,30 @@ import {
   type PiA2uEnv,
 } from './server/piA2uService';
 import {
+  getA2uRecord,
+  type A2uStoreEnv,
+} from './server/a2uStore';
+import {
+  persistA2uOutcome,
+  reconcileA2uWithdrawal,
+  shouldRefundPoints,
+} from './server/a2uReconciliation';
+import {
   executeServerWalletPointsSync,
   refundWithdrawalPoints,
   reserveAndDebitWithdrawalPoints,
   recordPiPayment,
-  syncWalletPointsAtomically,
   type WalletSyncEnv,
 } from './server/firestoreWalletSync';
+import {
+  A2U_COMMERCIAL_SUPPLIER_BLOCK_REASON,
+  ZERO_REWARD_BLOCK_REASON,
+  isCommercialSupplierA2uAttempt,
+  isZeroRewardMode,
+  type ZeroRewardEnv,
+} from './server/zeroRewardPolicy';
+import { registerMarketplaceRoutes } from './server/marketplace/routes';
+import { authenticateRequest as adAuthenticateRequest } from './server/adSecurity';
 import {
   loadTestnetFlatDb,
   parseMultipartTestnetBody,
@@ -46,6 +63,7 @@ import {
   listAllCampaigns as adListAllCampaigns,
   saveCampaign as adSaveCampaign,
 } from './server/adStore';
+import { registerAdsReadOnlyRoutes } from './server/adsReadOnlyRoutes';
 import {
   buildIntegrationsStatus,
   isApiPath,
@@ -250,17 +268,102 @@ function createLocalFileHooks(): LocalFilePersistenceHooks {
 
 const localFileHooks = createLocalFileHooks();
 
-function getServerEnv(): FirebaseTokenEnv & PiA2uEnv & WalletSyncEnv {
+function getServerEnv(): FirebaseTokenEnv & PiA2uEnv & WalletSyncEnv & A2uStoreEnv & ZeroRewardEnv & {
+  MARKETPLACE_ADMIN_UIDS?: string;
+  MARKETPLACE_ADMIN_EMAILS?: string;
+  PI_EXT_WALLET_PUBLIC_KEY?: string;
+  PI_EXT_WALLET_NETWORK?: string;
+  PI_EXT_MIN_CONFIRMATIONS?: string;
+  DELIVERY_CODE_ENCRYPTION_KEY?: string;
+  ADMIN_TELEGRAM_BOT_TOKEN?: string;
+  ADMIN_TELEGRAM_CHAT_ID?: string;
+  ADMIN_APP_URL?: string;
+  CONNECTOR_ALLOWED_HOSTS?: string;
+  EXCHANGE_CONNECTOR_PROVIDER?: string;
+  EXCHANGE_CONNECTOR_API_URL?: string;
+  EXCHANGE_CONNECTOR_AUTH_MODE?: string;
+  EXCHANGE_CONNECTOR_API_KEY?: string;
+  EXCHANGE_CONNECTOR_API_SECRET?: string;
+  EXCHANGE_CONNECTOR_OAUTH_TOKEN_URL?: string;
+  EXCHANGE_CONNECTOR_OAUTH_CLIENT_ID?: string;
+  EXCHANGE_CONNECTOR_OAUTH_CLIENT_SECRET?: string;
+  EXCHANGE_CONNECTOR_OAUTH_AUDIENCE?: string;
+  EXCHANGE_CONNECTOR_OAUTH_SCOPE?: string;
+  SUPPLIER_CONNECTOR_PROVIDER?: string;
+  SUPPLIER_CONNECTOR_API_URL?: string;
+  SUPPLIER_CONNECTOR_AUTH_MODE?: string;
+  SUPPLIER_CONNECTOR_API_KEY?: string;
+  SUPPLIER_CONNECTOR_API_SECRET?: string;
+  SUPPLIER_CONNECTOR_OAUTH_TOKEN_URL?: string;
+  SUPPLIER_CONNECTOR_OAUTH_CLIENT_ID?: string;
+  SUPPLIER_CONNECTOR_OAUTH_CLIENT_SECRET?: string;
+  SUPPLIER_CONNECTOR_OAUTH_AUDIENCE?: string;
+  SUPPLIER_CONNECTOR_OAUTH_SCOPE?: string;
+  USER_NOTIFICATION_WEBHOOK_URL?: string;
+  USER_NOTIFICATION_AUTH_MODE?: string;
+  USER_NOTIFICATION_API_KEY?: string;
+  USER_NOTIFICATION_API_SECRET?: string;
+  USER_NOTIFICATION_OAUTH_TOKEN_URL?: string;
+  USER_NOTIFICATION_OAUTH_CLIENT_ID?: string;
+  USER_NOTIFICATION_OAUTH_CLIENT_SECRET?: string;
+  USER_NOTIFICATION_OAUTH_AUDIENCE?: string;
+  USER_NOTIFICATION_OAUTH_SCOPE?: string;
+  USER_NOTIFICATION_APP_URL?: string;
+  AFFILIATE_ALLOWED_DOMAINS?: string;
+} {
   return {
     PI_API_KEY: process.env.PI_API_KEY,
     PI_WALLET_SEED: process.env.PI_WALLET_SEED,
     PI_WALLET_PUBLIC_KEY: process.env.PI_WALLET_PUBLIC_KEY,
+    PI_EXT_WALLET_PUBLIC_KEY: process.env.PI_EXT_WALLET_PUBLIC_KEY,
+    PI_EXT_WALLET_NETWORK: process.env.PI_EXT_WALLET_NETWORK,
+    PI_EXT_MIN_CONFIRMATIONS: process.env.PI_EXT_MIN_CONFIRMATIONS,
+    DELIVERY_CODE_ENCRYPTION_KEY: process.env.DELIVERY_CODE_ENCRYPTION_KEY,
+    ADMIN_TELEGRAM_BOT_TOKEN: process.env.ADMIN_TELEGRAM_BOT_TOKEN,
+    ADMIN_TELEGRAM_CHAT_ID: process.env.ADMIN_TELEGRAM_CHAT_ID,
+    ADMIN_APP_URL: process.env.ADMIN_APP_URL,
+    CONNECTOR_ALLOWED_HOSTS: process.env.CONNECTOR_ALLOWED_HOSTS,
+    EXCHANGE_CONNECTOR_PROVIDER: process.env.EXCHANGE_CONNECTOR_PROVIDER,
+    EXCHANGE_CONNECTOR_API_URL: process.env.EXCHANGE_CONNECTOR_API_URL,
+    EXCHANGE_CONNECTOR_AUTH_MODE: process.env.EXCHANGE_CONNECTOR_AUTH_MODE,
+    EXCHANGE_CONNECTOR_API_KEY: process.env.EXCHANGE_CONNECTOR_API_KEY,
+    EXCHANGE_CONNECTOR_API_SECRET: process.env.EXCHANGE_CONNECTOR_API_SECRET,
+    EXCHANGE_CONNECTOR_OAUTH_TOKEN_URL: process.env.EXCHANGE_CONNECTOR_OAUTH_TOKEN_URL,
+    EXCHANGE_CONNECTOR_OAUTH_CLIENT_ID: process.env.EXCHANGE_CONNECTOR_OAUTH_CLIENT_ID,
+    EXCHANGE_CONNECTOR_OAUTH_CLIENT_SECRET: process.env.EXCHANGE_CONNECTOR_OAUTH_CLIENT_SECRET,
+    EXCHANGE_CONNECTOR_OAUTH_AUDIENCE: process.env.EXCHANGE_CONNECTOR_OAUTH_AUDIENCE,
+    EXCHANGE_CONNECTOR_OAUTH_SCOPE: process.env.EXCHANGE_CONNECTOR_OAUTH_SCOPE,
+    SUPPLIER_CONNECTOR_PROVIDER: process.env.SUPPLIER_CONNECTOR_PROVIDER,
+    SUPPLIER_CONNECTOR_API_URL: process.env.SUPPLIER_CONNECTOR_API_URL,
+    SUPPLIER_CONNECTOR_AUTH_MODE: process.env.SUPPLIER_CONNECTOR_AUTH_MODE,
+    SUPPLIER_CONNECTOR_API_KEY: process.env.SUPPLIER_CONNECTOR_API_KEY,
+    SUPPLIER_CONNECTOR_API_SECRET: process.env.SUPPLIER_CONNECTOR_API_SECRET,
+    SUPPLIER_CONNECTOR_OAUTH_TOKEN_URL: process.env.SUPPLIER_CONNECTOR_OAUTH_TOKEN_URL,
+    SUPPLIER_CONNECTOR_OAUTH_CLIENT_ID: process.env.SUPPLIER_CONNECTOR_OAUTH_CLIENT_ID,
+    SUPPLIER_CONNECTOR_OAUTH_CLIENT_SECRET: process.env.SUPPLIER_CONNECTOR_OAUTH_CLIENT_SECRET,
+    SUPPLIER_CONNECTOR_OAUTH_AUDIENCE: process.env.SUPPLIER_CONNECTOR_OAUTH_AUDIENCE,
+    SUPPLIER_CONNECTOR_OAUTH_SCOPE: process.env.SUPPLIER_CONNECTOR_OAUTH_SCOPE,
+    USER_NOTIFICATION_WEBHOOK_URL: process.env.USER_NOTIFICATION_WEBHOOK_URL,
+    USER_NOTIFICATION_AUTH_MODE: process.env.USER_NOTIFICATION_AUTH_MODE,
+    USER_NOTIFICATION_API_KEY: process.env.USER_NOTIFICATION_API_KEY,
+    USER_NOTIFICATION_API_SECRET: process.env.USER_NOTIFICATION_API_SECRET,
+    USER_NOTIFICATION_OAUTH_TOKEN_URL: process.env.USER_NOTIFICATION_OAUTH_TOKEN_URL,
+    USER_NOTIFICATION_OAUTH_CLIENT_ID: process.env.USER_NOTIFICATION_OAUTH_CLIENT_ID,
+    USER_NOTIFICATION_OAUTH_CLIENT_SECRET: process.env.USER_NOTIFICATION_OAUTH_CLIENT_SECRET,
+    USER_NOTIFICATION_OAUTH_AUDIENCE: process.env.USER_NOTIFICATION_OAUTH_AUDIENCE,
+    USER_NOTIFICATION_OAUTH_SCOPE: process.env.USER_NOTIFICATION_OAUTH_SCOPE,
+    USER_NOTIFICATION_APP_URL: process.env.USER_NOTIFICATION_APP_URL,
+    AFFILIATE_ALLOWED_DOMAINS: process.env.AFFILIATE_ALLOWED_DOMAINS,
     VITE_PI_SANDBOX: process.env.VITE_PI_SANDBOX,
+    ZERO_REWARD_MODE: process.env.ZERO_REWARD_MODE,
+    MARKETPLACE_ADMIN_UIDS: process.env.MARKETPLACE_ADMIN_UIDS,
+    MARKETPLACE_ADMIN_EMAILS: process.env.MARKETPLACE_ADMIN_EMAILS,
     FIREBASE_SERVICE_ACCOUNT_JSON: process.env.FIREBASE_SERVICE_ACCOUNT_JSON,
     FIREBASE_CLIENT_EMAIL: process.env.FIREBASE_CLIENT_EMAIL,
     FIREBASE_PRIVATE_KEY: process.env.FIREBASE_PRIVATE_KEY,
     FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID,
     FIREBASE_DATABASE_ID: process.env.FIREBASE_DATABASE_ID,
+    FIREBASE_FIRESTORE_DATABASE_ID: process.env.FIREBASE_FIRESTORE_DATABASE_ID,
     FIREBASE_WEB_API_KEY: process.env.FIREBASE_WEB_API_KEY,
   };
 }
@@ -538,16 +641,16 @@ async function startServer() {
     next();
   });
 
-  // Limiter globale (/api/*: 100 req / 15 min) e stretto (/api/ai, /api/merchant, /api/testnet, /api/pricing, /api/osm: 20 req / 15 min) prima di tutte le rotte
+  // Limiter globale (/api/*: 500 req / 15 min) e stretto (/api/ai, /api/merchant, /api/testnet, /api/pricing, /api/osm: 120 req / 15 min) prima di tutte le rotte
   const fifteenMinutesMs = 15 * 60 * 1000;
   const globalApiLimiter = createApiRateLimiter({
     windowMs: fifteenMinutesMs,
-    maxRequests: 100,
+    maxRequests: 500,
     scope: 'api-global',
   });
   const strictApiLimiter = createApiRateLimiter({
     windowMs: fifteenMinutesMs,
-    maxRequests: 20,
+    maxRequests: 120,
     scope: 'api-strict',
   });
   app.use(['/api/ai', '/api/merchant', '/api/testnet', '/api/pricing', '/api/osm'], strictApiLimiter);
@@ -2477,6 +2580,26 @@ async function startServer() {
 
   // Pi Network App-to-User (A2U) Withdrawal Endpoint (/api/pi/withdraw)
   app.post('/api/pi/withdraw', async (req, res) => {
+    const env = getServerEnv();
+    if (isCommercialSupplierA2uAttempt(req.body)) {
+      console.warn('[AUDIT] /api/pi/withdraw BLOCKED: commercial supplier A2U attempt');
+      return res.status(403).json({
+        success: false,
+        blocked: true,
+        code: 'A2U_COMMERCIAL_SUPPLIER_FORBIDDEN',
+        error: A2U_COMMERCIAL_SUPPLIER_BLOCK_REASON,
+      });
+    }
+    if (isZeroRewardMode(env)) {
+      console.info('[AUDIT] /api/pi/withdraw BLOCKED: server-side Zero-Reward mode active');
+      return res.status(403).json({
+        success: false,
+        blocked: true,
+        code: 'ZERO_REWARD_MODE',
+        error: ZERO_REWARD_BLOCK_REASON,
+      });
+    }
+
     const { requestedPi, walletAddress, pioneerUsername, uid } = req.body || {};
     const amountNum = Number(requestedPi);
     if (!Number.isFinite(amountNum) || amountNum < 0.5 || amountNum > 100) {
@@ -2497,7 +2620,6 @@ async function startServer() {
       (typeof req.body?.idempotencyKey === 'string' && req.body.idempotencyKey) ||
       '';
     const idempotencyKey = rawIdempotencyKey.trim();
-    const env = getServerEnv();
     const feeDeducted = 0.01;
     const netPiSent = Number((amountNum - feeDeducted).toFixed(4));
     const apiKey = getConfiguredPiApiKey();
@@ -2600,7 +2722,33 @@ async function startServer() {
           env,
         });
 
-        if (!payoutResult.createdRemotePayment && payoutResult.status >= 400) {
+        const a2uPaymentId =
+          typeof payoutResult.body?.paymentId === 'string'
+            ? payoutResult.body.paymentId.trim()
+            : '';
+        if (a2uPaymentId) {
+          await persistA2uOutcome(
+            {
+              paymentId: a2uPaymentId,
+              uid,
+              requestedPi: amountNum,
+              netPiSent,
+              feeDeducted,
+              destinationAddress: walletAddress.trim(),
+              idempotencyKey,
+            },
+            payoutResult,
+            env
+          ).catch((err) => {
+            console.error('[A2U] errore persistenza esito prelievo', err);
+          });
+        }
+
+        if (
+          shouldRefundPoints(payoutResult) &&
+          !payoutResult.createdRemotePayment &&
+          payoutResult.status >= 400
+        ) {
           if (debitedPoints > 0) {
             await refundWithdrawalPoints(
               {
@@ -2664,6 +2812,136 @@ async function startServer() {
       mode: 'unconfigured',
       error: 'PI_API_KEY non configurata: prelievi A2U reali non disponibili. Configurare PI_API_KEY, PI_WALLET_SEED e PI_WALLET_PUBLIC_KEY per operazioni reali.',
     });
+  });
+
+  // Riconciliazione A2U sicura: verifica Bearer /v2/me, ritenta SOLO /complete (mai secondo pagamento).
+  app.post('/api/pi/a2u/reconcile', async (req, res) => {
+    const paymentId =
+      typeof req.body?.paymentId === 'string' ? req.body.paymentId.trim() : '';
+    if (!isValidPiIdentifier(paymentId)) {
+      return res.status(400).json({
+        success: false,
+        code: 'A2U_INVALID_PAYMENT_ID',
+        error: 'paymentId valido obbligatorio per la riconciliazione A2U.',
+      });
+    }
+
+    const accessToken = extractBearerToken(req);
+    if (!accessToken) {
+      return res.status(401).json({
+        success: false,
+        code: 'A2U_AUTH_REQUIRED',
+        error: 'Header Authorization Bearer (accessToken Pi Pioneer) obbligatorio.',
+      });
+    }
+
+    const apiKey = getConfiguredPiApiKey();
+    if (!apiKey) {
+      if (process.env.NODE_ENV === 'production') {
+        console.error('[AUDIT] /api/pi/a2u/reconcile FAIL-CLOSED production: PI_API_KEY not configured');
+        return res.status(503).json({
+          success: false,
+          mode: 'unconfigured',
+          error: 'PI_API_KEY non configurata in produzione: riconciliazione A2U sospesa.',
+        });
+      }
+      console.warn('[AUDIT] /api/pi/a2u/reconcile REJECTED: PI_API_KEY not configured (dev mode)');
+      return res.status(501).json({
+        success: false,
+        mode: 'unconfigured',
+        error: 'PI_API_KEY non configurata: riconciliazione A2U reale non disponibile.',
+      });
+    }
+
+    let verifiedUid = '';
+    try {
+      const meRes = await fetch(`${PI_API_BASE}/me`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        redirect: 'error',
+      });
+      if (!meRes.ok) {
+        return res.status(401).json({
+          success: false,
+          mode: 'live_pi_api',
+          code: 'A2U_INVALID_SESSION',
+          error: 'Sessione Pi Pioneer non valida o scaduta (/v2/me).',
+        });
+      }
+      const meData: any = await meRes.json().catch(() => ({}));
+      verifiedUid = typeof meData?.uid === 'string' ? meData.uid.trim() : '';
+      if (!verifiedUid) {
+        return res.status(401).json({
+          success: false,
+          mode: 'live_pi_api',
+          code: 'A2U_INVALID_SESSION',
+          error: 'Risposta /v2/me priva di uid valido.',
+        });
+      }
+    } catch (err: any) {
+      return res.status(502).json({
+        success: false,
+        mode: 'live_pi_api',
+        error: err?.message || 'Errore verifica sessione Pi Pioneer (/v2/me).',
+      });
+    }
+
+    const bodyUid = typeof req.body?.uid === 'string' ? req.body.uid.trim() : '';
+    if (bodyUid && bodyUid !== verifiedUid) {
+      return res.status(403).json({
+        success: false,
+        mode: 'live_pi_api',
+        code: 'A2U_UID_MISMATCH',
+        error: 'Corrispondenza uid Pi Pioneer non valida.',
+      });
+    }
+
+    const env = getServerEnv();
+    try {
+      const result = await reconcileA2uWithdrawal({
+        apiKey,
+        paymentId,
+        uid: verifiedUid,
+        env,
+        localHooks: localFileHooks,
+      });
+
+      if (
+        result.body?.status === 'completed' &&
+        !result.body?.idempotent &&
+        typeof result.body?.txid === 'string' &&
+        result.body.txid.trim()
+      ) {
+        const stored = await getA2uRecord(paymentId, env);
+        await recordPiPayment(
+          {
+            paymentId: stored?.idempotencyKey ? `a2u_${stored.idempotencyKey}` : paymentId,
+            txid: result.body.txid.trim(),
+            amountPi: stored?.netPiSent ?? 0,
+            status: 'completed',
+            uid: verifiedUid,
+            walletAddress: stored?.destinationAddress || '',
+            metadata: {
+              type: 'a2u_withdrawal',
+              reconciled: true,
+              piPaymentId: paymentId,
+              requestedPi: stored?.requestedPi ?? 0,
+              feeDeducted: stored?.feeDeducted ?? 0,
+              idempotencyKey: stored?.idempotencyKey || '',
+            },
+          },
+          env
+        ).catch(() => {});
+      }
+
+      return res.status(result.status).json(result.body);
+    } catch (err: any) {
+      return res.status(502).json({
+        success: false,
+        mode: 'live_pi_api',
+        error: err?.message || 'Errore rete Pi Platform API durante riconciliazione A2U.',
+      });
+    }
   });
 
   // Sincronizzazione server-side autenticata punti wallet su Cloud Firestore (/api/wallet/points)
@@ -3388,294 +3666,6 @@ async function startServer() {
     }
   });
 
-  // ==================== STRETTA DI MANO BILATERALE API ====================
-  app.post('/api/handshakes/propose', async (req, res) => {
-    const { listingId, ownerUid, buyerUsername, note } = req.body || {};
-    if (!listingId || !isValidPiIdentifier(listingId)) {
-      return res.status(400).json({ success: false, error: 'listingId mancante o non valido' });
-    }
-
-    const env = getServerEnv();
-    const authUser = await resolveAuthenticatedUser(req, env);
-    if (!authUser.ok) {
-      return res.status(authUser.status).json({ success: false, error: authUser.error });
-    }
-
-    const callerUid = authUser.uid;
-    if (ownerUid && isSameParticipantUid(callerUid, String(ownerUid))) {
-      return res.status(403).json({
-        success: false,
-        error: 'Non puoi inviare una proposta di stretta di mano al tuo stesso annuncio.',
-      });
-    }
-
-    const sa = resolveFirebaseServiceAccount(env);
-    if (!sa) {
-      return res.status(201).json({
-        success: true,
-        listingId,
-        status: 'pending',
-        proposerUid: callerUid,
-        pointsAwarded: 0,
-        serverVerified: false,
-        mode: 'stateless_verified',
-      });
-    }
-
-    try {
-      const accessToken = await getGoogleDatastoreAccessToken(sa);
-      const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
-
-      const listingRes = await fetch(`${baseUrl}/listings/${encodeURIComponent(listingId)}`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-
-      let resolvedOwnerUid = String(ownerUid || '').trim();
-      if (listingRes.ok) {
-        const listingDoc: any = await listingRes.json().catch(() => null);
-        const docOwner = listingDoc?.fields?.ownerUid?.stringValue || '';
-        const docStatus = listingDoc?.fields?.status?.stringValue || 'active';
-        if (docOwner) resolvedOwnerUid = docOwner;
-        if (docStatus === 'completed') {
-          return res.status(409).json({
-            success: false,
-            error: 'Scambio già completato su questo annuncio.',
-          });
-        }
-      }
-
-      if (resolvedOwnerUid && isSameParticipantUid(callerUid, resolvedOwnerUid)) {
-        return res.status(403).json({
-          success: false,
-          error: 'Non puoi inviare una proposta di stretta di mano al tuo stesso annuncio.',
-        });
-      }
-
-      const now = new Date().toISOString();
-      const proposerDocId =
-        authUser.provider === 'pi' ? normalizePiFirebaseUid(callerUid) : callerUid;
-
-      await fetch(
-        `${baseUrl}/listings/${encodeURIComponent(listingId)}/handshakes/${encodeURIComponent(proposerDocId)}`,
-        {
-          method: 'PATCH',
-          headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            fields: {
-              id: { stringValue: proposerDocId },
-              listingId: { stringValue: listingId },
-              proposerUid: { stringValue: proposerDocId },
-              buyerUid: { stringValue: proposerDocId },
-              ...(resolvedOwnerUid ? { ownerUid: { stringValue: resolvedOwnerUid } } : {}),
-              buyerUsername: { stringValue: String(buyerUsername || authUser.username || '@pioneer').slice(0, 64) },
-              status: { stringValue: 'pending' },
-              note: { stringValue: String(note || '').slice(0, 300) },
-              createdAt: { stringValue: now },
-            },
-          }),
-        }
-      );
-
-      if (listingRes.ok) {
-        await fetch(
-          `${baseUrl}/listings/${encodeURIComponent(listingId)}?updateMask.fieldPaths=status&updateMask.fieldPaths=handshakeBuyerUid&updateMask.fieldPaths=handshake_confirmed&updateMask.fieldPaths=handshake_timestamp&updateMask.fieldPaths=updatedAt`,
-          {
-            method: 'PATCH',
-            headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              fields: {
-                status: { stringValue: 'pending' },
-                handshakeBuyerUid: { stringValue: proposerDocId },
-                handshake_confirmed: { booleanValue: false },
-                handshake_timestamp: { stringValue: now },
-                updatedAt: { stringValue: now },
-              },
-            }),
-          }
-        );
-      }
-
-      return res.status(201).json({
-        success: true,
-        listingId,
-        status: 'pending',
-        proposerUid: proposerDocId,
-        pointsAwarded: 0,
-        serverVerified: true,
-      });
-    } catch (err: any) {
-      return res.status(502).json({
-        success: false,
-        error: err?.message || 'Errore registrazione proposta stretta di mano',
-      });
-    }
-  });
-
-  app.post('/api/handshakes/confirm', async (req, res) => {
-    const { listingId, counterpartyUid, pinCode } = req.body || {};
-    if (!listingId || !isValidPiIdentifier(listingId)) {
-      return res.status(400).json({ success: false, error: 'listingId mancante o non valido' });
-    }
-
-    const env = getServerEnv();
-    const authUser = await resolveAuthenticatedUser(req, env);
-    if (!authUser.ok) {
-      return res.status(authUser.status).json({ success: false, error: authUser.error });
-    }
-
-    const callerUid = authUser.uid;
-    const callerWalletUid =
-      authUser.provider === 'pi' ? normalizePiFirebaseUid(callerUid) : callerUid;
-    const sa = resolveFirebaseServiceAccount(env);
-
-    let accessToken = '';
-    let baseUrl = '';
-    let listingDocExists = false;
-    let docBuyerUid = '';
-
-    try {
-      if (sa) {
-        accessToken = await getGoogleDatastoreAccessToken(sa);
-        baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
-
-        const listingRes = await fetch(`${baseUrl}/listings/${encodeURIComponent(listingId)}`, {
-          headers: { Authorization: `Bearer ${accessToken}` },
-        });
-        if (listingRes.ok) {
-          listingDocExists = true;
-          const listingDoc: any = await listingRes.json().catch(() => null);
-          const ownerUid = listingDoc?.fields?.ownerUid?.stringValue || '';
-          docBuyerUid = listingDoc?.fields?.handshakeBuyerUid?.stringValue || '';
-          const status = listingDoc?.fields?.status?.stringValue || 'active';
-          const expectedPin = listingDoc?.fields?.handshake_pin?.stringValue || '';
-
-          if (status === 'completed') {
-            return res.status(409).json({
-              success: false,
-              duplicate: true,
-              error: 'Stretta di mano già completata su questo annuncio.',
-            });
-          }
-
-          if (expectedPin && String(pinCode || '').trim() !== String(expectedPin).trim()) {
-            return res.status(400).json({
-              success: false,
-              error: 'Codice PIN stretta di mano non valido.',
-            });
-          }
-
-          const resolvedCounterparty = docBuyerUid || String(counterpartyUid || '').trim();
-          const isParticipant =
-            isSameParticipantUid(callerUid, ownerUid) ||
-            (docBuyerUid && isSameParticipantUid(callerUid, docBuyerUid));
-          const hasDistinctCounterparty =
-            Boolean(ownerUid) &&
-            Boolean(resolvedCounterparty) &&
-            !isSameParticipantUid(ownerUid, resolvedCounterparty);
-
-          if (!isParticipant || !hasDistinctCounterparty) {
-            return res.status(403).json({
-              success: false,
-              error: 'Conferma consentita solo tra due partecipanti distinti coinvolti nello scambio.',
-            });
-          }
-        }
-      }
-
-      if (!listingDocExists) {
-        const cleanCounterparty = String(counterpartyUid || '').trim();
-        if (!cleanCounterparty || !isValidPiIdentifier(cleanCounterparty) || isSameParticipantUid(callerUid, cleanCounterparty)) {
-          return res.status(400).json({
-            success: false,
-            error: 'Controparte distinta richiesta per la conferma bilaterale.',
-          });
-        }
-      }
-
-      const lockRes = await acquireIdempotencyLock(
-        `handshake_confirm:${listingId}`,
-        JSON.stringify({
-          listingId,
-          confirmedBy: callerWalletUid,
-          confirmedAt: new Date().toISOString(),
-        }),
-        env,
-        localFileHooks
-      );
-
-      if (!lockRes.acquired) {
-        return res.status(409).json({
-          success: false,
-          duplicate: true,
-          error: 'Premio stretta di mano già erogato per questo annuncio.',
-        });
-      }
-
-      let walletSync: any = null;
-      if (sa && accessToken && baseUrl) {
-        const now = new Date().toISOString();
-        if (listingDocExists) {
-          await fetch(
-            `${baseUrl}/listings/${encodeURIComponent(listingId)}?updateMask.fieldPaths=status&updateMask.fieldPaths=handshake_confirmed&updateMask.fieldPaths=handshake_timestamp&updateMask.fieldPaths=updatedAt`,
-            {
-              method: 'PATCH',
-              headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                fields: {
-                  status: { stringValue: 'completed' },
-                  handshake_confirmed: { booleanValue: true },
-                  handshake_timestamp: { stringValue: now },
-                  updatedAt: { stringValue: now },
-                },
-              }),
-            }
-          );
-          if (docBuyerUid) {
-            await fetch(
-              `${baseUrl}/listings/${encodeURIComponent(listingId)}/handshakes/${encodeURIComponent(docBuyerUid)}?updateMask.fieldPaths=status&updateMask.fieldPaths=updatedAt`,
-              {
-                method: 'PATCH',
-                headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  fields: {
-                    status: { stringValue: 'confirmed' },
-                    updatedAt: { stringValue: now },
-                  },
-                }),
-              }
-            ).catch(() => {});
-          }
-        }
-
-        walletSync = await syncWalletPointsAtomically(
-          {
-            walletId: callerWalletUid,
-            pioneerUsername: authUser.username,
-            pointsDelta: 250,
-            actionType: 'REAL_EXCHANGE_CONCLUDED',
-            description: `Stretta di mano bilaterale confermata (${listingId})`,
-            txId: `handshake_${listingId}_${callerWalletUid}`,
-          },
-          env
-        ).catch(() => null);
-      }
-
-      return res.status(200).json({
-        success: true,
-        listingId,
-        status: 'completed',
-        pointsAwarded: 250,
-        serverVerified: Boolean(sa),
-        walletSync,
-      });
-    } catch (err: any) {
-      return res.status(502).json({
-        success: false,
-        error: err?.message || 'Errore conferma stretta di mano',
-      });
-    }
-  });
-
   // === Rotte sistema pubblicitario HAVE2WANT ADS (Punti 4-8) ===
   app.post(
     '/api/campaigns',
@@ -3702,6 +3692,8 @@ async function startServer() {
       }
     }
   );
+
+  registerAdsReadOnlyRoutes(app);
 
   app.get('/api/ads/campaigns', async (_req, res) => {
     try {
@@ -5299,6 +5291,20 @@ async function startServer() {
     return res.status(200).send(renderPublicShopHtml(shop, origin, qrSvg));
   });
 
+  // Fasi 2–5: rotte isolate per Core Interno, External Engine (wallet, monitor, ordini) e Affiliate Engine
+  registerMarketplaceRoutes(app, {
+    getEnv: getServerEnv,
+    getPriceLockDeps: () => ({
+      store: priceLockStore,
+      secret: getPriceLockSecret(),
+    }),
+    verifyRequestUser: async (req) => {
+      const auth = await adAuthenticateRequest(req);
+      if (!auth.authenticated || !auth.userId) return null;
+      return { uid: auth.userId };
+    },
+  });
+
   // Catch-all JSON 404 per rotte /api/* inesistenti (impedisce fallback HTML SPA)
   app.use('/api', (_req, res) => {
     return res.status(404).json({ error: 'Not found' });
@@ -5310,6 +5316,9 @@ async function startServer() {
   const isProd = process.env.NODE_ENV === 'production' || (isRunningCompiledServer && hasBuiltDist);
 
   if (!isProd) {
+    if (!process.env.DISABLE_HMR) {
+      process.env.DISABLE_HMR = 'true';
+    }
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
@@ -5387,6 +5396,55 @@ async function startServer() {
 
       next();
     });
+
+    if (process.env.DISABLE_HMR !== 'false') {
+      app.get('/@vite/client', (_req, res) => {
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(200).send(`
+export class ErrorOverlay extends HTMLElement {}
+const sheetsMap = new Map();
+export function updateStyle(id, content) {
+  if (typeof document === 'undefined') return;
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    document.head.appendChild(style);
+    sheetsMap.set(id, style);
+  } else {
+    style.textContent = content;
+  }
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style && style.parentNode) {
+    style.parentNode.removeChild(style);
+    sheetsMap.delete(id);
+  }
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    invalidate() {},
+    decline() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export function injectQuery(id) {
+  return id;
+}
+`);
+      });
+    }
 
     app.use(vite.middlewares);
   } else {

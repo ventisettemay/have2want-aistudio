@@ -1,8 +1,7 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import { Toaster, toast } from 'sonner';
 import MapView3DContainer from '@/components/have2want/MapView3DContainer';
-import PuntoIncontro from '@/components/have2want/PuntoIncontro';
 import { CreateListingModal } from '@/components/CreateListingModal';
 import { CertifiedMeetingPointsModal } from '@/components/CertifiedMeetingPointsModal';
 import { DiscreetAIAssistant } from '@/components/DiscreetAIAssistant';
@@ -72,34 +71,13 @@ import {
   Wrench,
   ExternalLink,
   ChevronDown,
-  Radar,
 } from 'lucide-react';
 
 // Le funzioni geoPrivacy e Visibility Manager sono centralizzate e re-esportate da @/lib/geoPrivacy.
 
 function buildUserAgreementsBackupMarkdown({ listings = [], user }) {
   const nowIso = new Date().toISOString();
-  let handshakes = [];
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const raw = localStorage.getItem('h2w_digital_handshakes');
-      const parsed = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(parsed)) handshakes = parsed;
-    }
-  } catch {
-    handshakes = [];
-  }
   const orders = listMarketplaceOrders();
-
-  const handshakeSection =
-    handshakes.length > 0
-      ? handshakes
-          .map(
-            (h, idx) =>
-              `${idx + 1}. **${h.listingTitle || h.title || 'Accordo P2P'}** (${h.intent || 'SCAMBIO'}) · Stato: \`${h.status || 'attivo'}\` · Importo: **${h.piAmount ?? 0} π** · Codice: \`${h.handshakeCode || h.id || '-'}\``
-          )
-          .join('\n')
-      : "_Nessun Punto d'Incontro digitale registrato localmente al momento._";
 
   const listingSection =
     listings.length > 0
@@ -122,17 +100,14 @@ function buildUserAgreementsBackupMarkdown({ listings = [], user }) {
           .join('\n')
       : '_Nessun ordine marketplace registrato localmente al momento._';
 
-  return `# HAVE2WANT PLUS — BACKUP ACCORDI, ANNUNCI & ORDINI (PI COIN π)
+  return `# HAVE2WANT PLUS — BACKUP ANNUNCI & ORDINI (PI COIN π)
 Esportato il: ${nowIso}
 Account: ${user?.name || 'Utente Have2Want'} (${user?.username || '@utente_locale'})
 
-## 1. Strette di Mano & Accordi P2P (${handshakes.length})
-${handshakeSection}
-
-## 2. Annunci Pubblicati & Scadenze (${listings.length})
+## 1. Annunci Pubblicati & Scadenze (${listings.length})
 ${listingSection}
 
-## 3. Ordini Marketplace & Ritiro Km 0 (${orders.length})
+## 2. Ordini Marketplace & Ritiro Km 0 (${orders.length})
 ${ordersSection}
 `;
 }
@@ -152,7 +127,6 @@ function Have2WantPlusMain() {
 
   // 3. PREFERENZE DI VICINANZA: 'NEAR_YOU' | 'COMMUNITY' | 'EVERYWHERE'
   const [proximityPreference, setProximityPreference] = useState('EVERYWHERE');
-  const [showFilterMenu, setShowFilterMenu] = useState(false);
 
   // 4. SELETTORE VISTA: 'GLOBO' | 'URBANO_3D'
   const [viewMode, setViewMode] = useState('GLOBO');
@@ -218,19 +192,6 @@ function Have2WantPlusMain() {
     };
   }, []);
 
-  // Conteggio annunci per ogni categoria (per la Barra Rotante)
-  const listingsCountsByCategory = useMemo(() => {
-    const counts = {};
-    listings.forEach((item) => {
-      const cat = item.category || item.category_key;
-      if (cat) counts[cat] = (counts[cat] || 0) + 1;
-    });
-    return counts;
-  }, [listings]);
-
-  // 5. 3. LOGICA "PUNTO D'INCONTRO" (Transaction Flow Modal)
-  const [selectedHandshakeListing, setSelectedHandshakeListing] = useState(null);
-
   // Modali secondarie
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showAIAssistant, setShowAIAssistant] = useState(false);
@@ -239,7 +200,7 @@ function Have2WantPlusMain() {
   const [showDriveExport, setShowDriveExport] = useState(false);
   const [showLegalShield, setShowLegalShield] = useState(false);
   const [showProfileWalletModal, setShowProfileWalletModal] = useState(false);
-  const [profileModalInitialTab, setProfileModalInitialTab] = useState('PROFILO');
+  const [profileModalInitialTab] = useState('PROFILO');
   const [savedUserCity, setSavedUserCity] = useState(() => {
     try {
       return localStorage.getItem('have2want_user_city') || '';
@@ -251,8 +212,8 @@ function Have2WantPlusMain() {
   const [showEmergencyModal, setShowEmergencyModal] = useState(false);
   const [showCarpoolModal, setShowCarpoolModal] = useState(false);
   const [activeSatelliteChannel, setActiveSatelliteChannel] = useState(null);
-  const [focusedSatelliteId, setFocusedSatelliteId] = useState(null);
-  const [focusSatelliteTrigger, setFocusSatelliteTrigger] = useState(0);
+  const [focusedSatelliteId] = useState(null);
+  const [focusSatelliteTrigger] = useState(0);
   const [showPiVerification, setShowPiVerification] = useState(false);
 
   // HAVE2WANT PLUS — Navigazione T rovesciata (Torta orizzontale continua + Ruota verticale da HOME)
@@ -294,24 +255,8 @@ function Have2WantPlusMain() {
     verifiedKYC: Boolean(user?.verified_kyc),
   };
 
-  // Gestione toggle filtri ed esigenze utente (VENDO, SCAMBIO, CERCO, TRASFERTE, SERVIZI, LIBRI)
-  const handleFilterClick = (filterName) => {
-    if (activeFilter === filterName) {
-      setActiveFilter(null);
-      toast.info('🌍 Filtro rimosso: Mostro tutti gli annunci');
-    } else {
-      setActiveFilter(filterName);
-      if (filterName === 'VENDO') toast.success('🟢 Filtro attivo: Annunci e oggetti disponibili');
-      else if (filterName === 'SCAMBIO' || filterName === 'BARATTO') toast.success('🟡 Filtro attivo: Baratto e scambi diretti');
-      else if (filterName === 'CERCO') toast.success('🔵 Filtro attivo: Richieste di cose cercate');
-      else if (filterName === 'TRASFERTE') toast.success('🚗 Filtro attivo: Passaggi auto e viaggi condivisi');
-      else if (filterName === 'SERVIZI') toast.success('🛠️ Filtro attivo: Servizi, manodopera e riparazioni');
-      else if (filterName === 'LIBRI') toast.success('🎓 Filtro attivo: Libri e testi scolastici');
-    }
-  };
-
   // 3 SCHEDE CHIAVE (VENDO, SCAMBIO, CERCO) basate sulla ricerca e sulla categoria
-  const { matchedListings, vendoCount, scambioCount, cercoCount } = useMemo(() => {
+  const { vendoCount, scambioCount, cercoCount } = useMemo(() => {
     let pool = listings;
 
     // Filtro per categoria se selezionata
@@ -345,7 +290,6 @@ function Have2WantPlusMain() {
     const cerco = pool.filter((item) => item.action_type === 'cerco' || item.intent === 'ACQUISTO_CERCO' || item.intent === 'CERCO');
 
     return {
-      matchedListings: pool,
       vendoCount: vendo.length,
       scambioCount: scambio.length,
       cercoCount: cerco.length,
@@ -522,8 +466,8 @@ function Have2WantPlusMain() {
   const [openPiHubCount, setOpenPiHubCount] = useState(0);
   const [openAdModalCount, setOpenAdModalCount] = useState(0);
   const [openVoiceChatCount, setOpenVoiceChatCount] = useState(0);
-  const [openCreativeStudioCount, setOpenCreativeStudioCount] = useState(0);
-  const [openVideoCreatorCount, setOpenVideoCreatorCount] = useState(0);
+  const [openCreativeStudioCount] = useState(0);
+  const [openVideoCreatorCount] = useState(0);
   const [openZoneListingsCount, setOpenZoneListingsCount] = useState(0);
 
   const ensureGlobeMountedForAction = () => {
@@ -545,16 +489,6 @@ function Have2WantPlusMain() {
     ensureGlobeMountedForAction();
     handleHorizontalIndexChange(5);
     setOpenVoiceChatCount((prev) => prev + 1);
-  };
-  const handleOpenCreativeStudio = () => {
-    ensureGlobeMountedForAction();
-    handleHorizontalIndexChange(2);
-    setOpenCreativeStudioCount((prev) => prev + 1);
-  };
-  const handleOpenVideoCreator = () => {
-    ensureGlobeMountedForAction();
-    handleHorizontalIndexChange(4);
-    setOpenVideoCreatorCount((prev) => prev + 1);
   };
   const handleOpenZoneListings = () => {
     setViewMode('URBANO_3D');
@@ -590,14 +524,6 @@ function Have2WantPlusMain() {
     }
   };
 
-  // Attivazione flusso protetto "Consegna a Mano" da popup o scheda
-  const handleTriggerHandshake = (listing) => {
-    setSelectedHandshakeListing(listing);
-    toast.info('🤝 Inizializzazione Consegna a Mano Protetta', {
-      description: `Accordo sicuro di persona con ${listing?.author?.name || 'l\'offerente'}.`,
-    });
-  };
-
   const handleAddListing = async (newListing) => {
     setListings((prev) => [newListing, ...prev]);
     try {
@@ -627,8 +553,7 @@ function Have2WantPlusMain() {
     showAuthorshipModal ||
     showCountrySelector ||
     showInterruttoriModal ||
-    showTutorModal ||
-    selectedHandshakeListing
+    showTutorModal
   );
 
   return (
@@ -1040,7 +965,6 @@ function Have2WantPlusMain() {
             onToggleDiscreetMode={handleToggleDiscreetMode}
             proximityPreference={proximityPreference}
             onProximityPreferenceChange={setProximityPreference}
-            onTriggerHandshake={handleTriggerHandshake}
             onAddListing={handleAddListing}
             onReportAbuse={async (payload) => {
               const ok = await submitAbuseReportToCloud({
@@ -1130,41 +1054,6 @@ function Have2WantPlusMain() {
         />
       )}
 
-      {/* =================================================================
-          3. LOGICA "PUNTO D'INCONTRO" (Transaction Flow Modal)
-          Accordo sicuro e anonimo tra chi offre e chi cerca con messaggio
-          di conferma a schermo.
-          ================================================================= */}
-      {selectedHandshakeListing && (
-        <div
-          id="handshake-flow-overlay"
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200"
-        >
-          <div className="relative w-full max-w-md">
-            <button
-              onClick={() => setSelectedHandshakeListing(null)}
-              className="absolute -top-3 -right-3 z-20 p-2 rounded-full bg-[#070b19] hover:bg-slate-800 text-slate-200 border border-slate-700 shadow-xl cursor-pointer"
-              title="Chiudi accordo"
-            >
-              ✕
-            </button>
-            <PuntoIncontro
-              listing={selectedHandshakeListing}
-              currentProfile={pioneerUser}
-              onVerificationSuccess={() => {
-                // Aggiornamento locale dello stato dell'annuncio
-                setListings((prev) =>
-                  prev.map((l) =>
-                    l.id === selectedHandshakeListing.id ? { ...l, handshake_confirmed: true, status: 'completed' } : l
-                  )
-                );
-              }}
-              onClose={() => setSelectedHandshakeListing(null)}
-            />
-          </div>
-        </div>
-      )}
-
       {/* CREATE LISTING MODAL */}
       <CreateListingModal
         isOpen={showCreateModal}
@@ -1233,10 +1122,10 @@ function Have2WantPlusMain() {
       {/* PUNTI D'INCONTRO CERTIFICATI */}
       {showMeetingPoints && (
         <CertifiedMeetingPointsModal
-          city={selectedHandshakeListing?.city || user?.city || selectedCountry?.name || "Territorio"}
-          country={selectedHandshakeListing?.country || selectedCountry?.name || ''}
-          lat={selectedHandshakeListing?.lat ?? selectedCountry?.lat}
-          lng={selectedHandshakeListing?.lng ?? selectedCountry?.lng}
+          city={user?.city || selectedCountry?.name || "Territorio"}
+          country={selectedCountry?.name || ''}
+          lat={selectedCountry?.lat}
+          lng={selectedCountry?.lng}
           onSelectMeetingPoint={(point) => {
             toast.success(`Punto Certificato selezionato: ${point.name} (${point.address})`);
             setShowMeetingPoints(false);

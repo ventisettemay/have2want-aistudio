@@ -1,5 +1,3 @@
-import React from 'react';
-
 export function Input({ className = '', type = 'text', value, onChange, placeholder, maxLength, ...props }) {
   return (
     <input

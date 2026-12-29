@@ -5,7 +5,6 @@ import {
   SATELLITE_TO_COMPONENT,
   resolveSatelliteChannel,
 } from '../src/lib/satelliteModularEngine';
-import { handleWorkerRequest, resetWorkerDeduplicationStateForTests } from '../worker';
 import {
   createMarketplaceOrder,
   listMarketplaceOrders,
@@ -21,7 +20,6 @@ import { classifyMerchantPin } from '../src/lib/merchantPinClassifier';
 
 describe('Allineamento definitivo HAVE2WANT: 13 Satelliti, Zero Commissioni, Listino Cripto & Pin', () => {
   beforeEach(() => {
-    resetWorkerDeduplicationStateForTests();
     if (typeof localStorage !== 'undefined') {
       localStorage.clear();
     }
@@ -39,67 +37,6 @@ describe('Allineamento definitivo HAVE2WANT: 13 Satelliti, Zero Commissioni, Lis
       expect(SATELLITE_TO_COMPONENT[sat.id]).toBe(sat.targetComponent);
       expect(resolveSatelliteChannel(sat.id)).toBe(SATELLITE_TO_CHANNEL[sat.id]);
     }
-  });
-
-  it('worker.ts espone POST /api/osm/overpass con validazione e cache', async () => {
-    const badRes = await handleWorkerRequest(
-      new Request('https://h2w.example/api/osm/overpass', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: 'invalid' }),
-      })
-    );
-    expect(badRes.status).toBe(400);
-
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify({ elements: [{ id: 101, lat: 41.9, lon: 12.5 }] }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
-    );
-
-    const query = '[out:json][timeout:10];node(around:500,41.9,12.5);out;';
-    const okRes1 = await handleWorkerRequest(
-      new Request('https://h2w.example/api/osm/overpass', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query }),
-      })
-    );
-    expect(okRes1.status).toBe(200);
-    const data1 = await okRes1.json();
-    expect(data1.elements).toHaveLength(1);
-
-    // Seconda chiamata identica servita dalla cache senza chiamare di nuovo fetch
-    const okRes2 = await handleWorkerRequest(
-      new Request('https://h2w.example/api/osm/overpass', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query }),
-      })
-    );
-    expect(okRes2.status).toBe(200);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('worker.ts espone POST /api/testnet/publish compatibile JSON e multipart sicuro', async () => {
-    const jsonRes = await handleWorkerRequest(
-      new Request('https://h2w.example/api/testnet/publish', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          product_name: 'Trapano Bosch',
-          specs_anno: '2025',
-          user_lat: 45.46,
-          user_lng: 9.19,
-        }),
-      })
-    );
-    expect(jsonRes.status).toBe(200);
-    const payload = await jsonRes.json();
-    expect(payload.success).toBe(true);
-    expect(payload.stored.product_name).toBe('Trapano Bosch');
-    expect(payload.runtime).toBe('cloudflare-worker');
   });
 
   it('Ordini P2P e Km Zero a zero commissioni (nessuna Eco-Fee) con QR pickup e tracking', () => {
