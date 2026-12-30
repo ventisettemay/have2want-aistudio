@@ -382,6 +382,7 @@ export default function NuovoAnnuncioMarketPage({
           items={autoBarItems}
           visible={isBarVisible}
           onReveal={() => setIsBarVisible(true)}
+          onHide={() => setIsBarVisible(false)}
           ariaLabel="Comandi Nuovo Annuncio"
         />
 

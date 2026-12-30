@@ -121,7 +121,11 @@ export interface ExternalOrderCategoryMeta {
   providerCode?: string;
   denominationLabel?: string;
   regionCode?: string;
+  currencyCode?: string;
 }
+
+export type ExternalPaymentChannel = 'PI_SDK_APP_WALLET' | 'EXTERNAL_WALLET_2';
+export type ExternalAccountingWallet = 'WALLET_1_APP' | 'WALLET_2_EXTERNAL';
 
 export interface ExternalOrderDeliverySummary {
   deliveryType: 'CODE' | 'LINK' | 'CONFIRMATION' | 'SHIPMENT_TRACKING';
@@ -139,6 +143,9 @@ export interface ExternalOrderRecord {
   category: ExternalProductCategory;
   categoryMeta?: ExternalOrderCategoryMeta;
   status: ExternalOrderState;
+  paymentChannel?: ExternalPaymentChannel;
+  accountingWallet?: ExternalAccountingWallet;
+  piSdkPaymentId?: string;
   amountPiExpected: number;
   amountStroopsExpected: string;
   currencyRef: string;

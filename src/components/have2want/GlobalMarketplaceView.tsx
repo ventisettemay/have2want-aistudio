@@ -34,8 +34,6 @@ import BachecaLavoroP2P from './BachecaLavoroP2P';
 import DisappearingAdBanner from './DisappearingAdBanner';
 import { TerritorialAdBanner } from './TerritorialAdBanner';
 import { ListingDetailModal, ListingDetailItem } from './ListingDetailModal';
-import UniversalComparatorPanel from './UniversalComparatorPanel';
-import PriceComparator from './PriceComparator';
 import CommercialPlansModal from './CommercialPlansModal';
 import ShowcaseAutoBar, { type ShowcaseAutoBarItem } from './ShowcaseAutoBar';
 import { getMarketplaces } from '@/lib/externalMarketplaces';
@@ -324,11 +322,13 @@ export function GlobalMarketplaceView({
     },
     {
       id: 'comparatore',
-      label: 'Comparatore',
+      label: 'Track & Trick',
       icon: <Scale className="w-4 h-4 shrink-0" />,
-      active: activeSection === 'COMPARATOR',
+      active: false,
       accent: 'sky',
-      onSelect: () => setActiveSection('COMPARATOR'),
+      onSelect: () => {
+        onVerifyListingPrice?.({ title: searchQuery.trim() } as HaveWantListing);
+      },
     },
     {
       id: 'lavoro',
@@ -408,6 +408,7 @@ export function GlobalMarketplaceView({
           items={autoBarItems}
           visible={isBarVisible}
           onReveal={() => setIsBarVisible(true)}
+          onHide={() => setIsBarVisible(false)}
           ariaLabel="Comandi Market"
         />
 
@@ -459,27 +460,24 @@ export function GlobalMarketplaceView({
               />
             </div>
           ) : activeSection === 'COMPARATOR' ? (
-            <div className="space-y-4">
-              <PriceComparator
-                listings={listings}
-                internalMerchants={internalMerchants}
-                embedded={embedded}
-                onOpenTrackTrick={(q) => onVerifyListingPrice?.({ title: q } as HaveWantListing)}
-              />
-              <UniversalComparatorPanel
-                listings={listings}
-                internalMerchants={internalMerchants}
-                initialQuery={searchQuery}
-                countryCode={countryCode || 'GLOBAL'}
-                userUid={auth?.currentUser?.uid || currentUser?.username || 'guest'}
-                username={currentUser?.username}
-                onSelectOrderTarget={(target) => {
-                  setShowOrdersModal(false);
-                  setOrderTarget(target);
-                }}
-                onOpenListing={(item) => setSelectedListingDetail(item)}
-                onOpenTrackTrick={(q) => onVerifyListingPrice?.({ title: q } as HaveWantListing)}
-              />
+            <div className="rounded-2xl p-6 text-center bg-white/[0.06] border border-white/12 space-y-3">
+              <Scale className="w-7 h-7 text-sky-300 mx-auto" />
+              <h3 className="text-base font-semibold text-white">
+                Comparatore unico in Track &amp; Trick
+              </h3>
+              <p className="text-sm text-slate-300 max-w-md mx-auto">
+                Il confronto prezzi è centralizzato unicamente nella sezione Track &amp; Trick.
+              </p>
+              <button
+                type="button"
+                id="btn-open-tracktrick-comparator"
+                onClick={() =>
+                  onVerifyListingPrice?.({ title: searchQuery.trim() } as HaveWantListing)
+                }
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-sm font-semibold cursor-pointer transition-colors"
+              >
+                Apri Track &amp; Trick
+              </button>
             </div>
           ) : activeSection === 'ANNUNCI_P2P' ? (
             <div className="space-y-4">

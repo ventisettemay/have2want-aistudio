@@ -396,8 +396,8 @@ export async function syncWalletPointsAtomically(
 
     let exists = false;
     let updateTime: string | undefined;
-    let currentPoints = 120;
-    let currentEarned = 120;
+    let currentPoints = 0;
+    let currentEarned = 0;
     let currentMerchantPi = 0;
     let currentUsername = input.pioneerUsername || '@pioniere';
     let currentWalletAddr = '';
@@ -409,7 +409,7 @@ export async function syncWalletPointsAtomically(
       exists = true;
       updateTime = existingDoc.updateTime;
       const f = existingDoc.fields || {};
-      currentPoints = readNumField(f, 'pointsBalance', 120);
+      currentPoints = readNumField(f, 'pointsBalance', 0);
       currentEarned = readNumField(f, 'totalPointsEarned', currentPoints);
       currentMerchantPi = readNumField(f, 'merchantPiBalance', 0);
       currentUsername = readStrField(f, 'pioneerUsername', currentUsername);

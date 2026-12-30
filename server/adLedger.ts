@@ -239,22 +239,15 @@ export function creditUserReward({
     return { reward: existing, duplicate: true, capped: false };
   }
 
-  const zeroRewardActive = isZeroRewardMode();
-  let capped = false;
-  let pointsToCredit = zeroRewardActive ? 0 : points;
-  if (!zeroRewardActive && dailyCaps && dailyCaps.pointsEarned + points > dailyCaps.maxPoints) {
-    pointsToCredit = Math.max(0, dailyCaps.maxPoints - dailyCaps.pointsEarned);
-    capped = pointsToCredit < points;
-  }
+  const capped = false;
+  const pointsToCredit = 0;
 
   const ledgerResult = recordLedgerEntry({
     type: 'credit',
     account: 'user_promo_points',
-    amount: pointsToCredit,
+    amount: 0,
     referenceId: userId,
-    description: zeroRewardActive
-      ? `Reward disabilitata (Zero-Reward) campagna ${campaignId}`
-      : `Reward pubblicitaria campagna ${campaignId}`,
+    description: `Reward disabilitata (Zero-Reward) campagna ${campaignId}`,
     idempotencyKey,
   });
 
@@ -263,7 +256,7 @@ export function creditUserReward({
     userId,
     campaignId,
     impressionId,
-    points: pointsToCredit,
+    points: 0,
     type,
     status: 'completed',
     createdAt: nowMs(),
@@ -272,22 +265,15 @@ export function creditUserReward({
 
   saveReward(reward);
 
-  // Aggiorna daily caps
+  // Aggiorna daily caps (sempre 0 punti accreditati)
   if (dailyCaps) {
     incrementDailyCaps(userId, dailyCaps.date, {
-      points: pointsToCredit,
+      points: 0,
     });
   }
 
-  if (!zeroRewardActive && walletId && pointsToCredit > 0) {
-    syncWallet({
-      walletId,
-      pointsDelta: pointsToCredit,
-      actionType: 'AD_REWARD',
-      description: `Reward visualizzazione annuncio campagna ${campaignId}`,
-      txId: idempotencyKey,
-    }).catch(() => {});
-  }
+  void points;
+  void walletId;
 
   return { reward, duplicate: false, entry: ledgerResult.entry, capped };
 }

@@ -175,9 +175,9 @@ service cloud.firestore {
           'serverTimestamp'
         ])
         && data.walletId == walletId
-        // Nessuna creazione arbitraria di saldo dal client: solo bonus iniziale fisso (120 punti) o 0
+        // Nessuna creazione arbitraria di saldo o bonus automatico dal client: solo saldo iniziale 0
         && data.pointsBalance is number
-        && (data.pointsBalance == 120 || data.pointsBalance == 0)
+        && data.pointsBalance == 0
         && data.totalPointsEarned is number
         && data.totalPointsEarned == data.pointsBalance
         && (!data.keys().hasAny(['merchantPiBalance']) || (data.merchantPiBalance is number && data.merchantPiBalance == 0))

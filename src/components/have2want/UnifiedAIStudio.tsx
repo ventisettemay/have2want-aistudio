@@ -296,6 +296,7 @@ export default function UnifiedAIStudio({
         items={barItems}
         visible={barVisible}
         onReveal={() => setBarVisible(true)}
+        onHide={() => setBarVisible(false)}
         ariaLabel="Sezioni AI Studio Unificato"
       />
 

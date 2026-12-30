@@ -524,6 +524,7 @@ export default function ProdottiMondoPage({
           items={autoBarItems}
           visible={isBarVisible}
           onReveal={() => setIsBarVisible(true)}
+          onHide={() => setIsBarVisible(false)}
           ariaLabel="Comandi Specialità del Mondo"
         />
 

@@ -26,6 +26,7 @@ import {
   isValidIdempotencyKey,
 } from './accessGuard';
 import {
+  INTERNAL_PI_SDK_WALLET_ADDRESS,
   buildExternalPaymentInstructions,
   generateOrderPaymentMemoCode,
   resolveExternalWalletNetwork,
@@ -33,6 +34,8 @@ import {
   type ExternalPaymentInstructions,
   type ExternalWalletEnv,
 } from './externalWalletManager';
+import { getPiPrice, type PiPriceQuote } from '../pricing/coingecko';
+import { computeCatalogItemPiAmount, getManagedCatalogItem } from './managedCatalog';
 import {
   buildAppendOnlyOrderEvent,
   canTransitionExternalOrderState,
@@ -66,10 +69,12 @@ import {
   EXTERNAL_ORDER_STATES,
   EXTERNAL_PRODUCT_CATEGORIES,
   MARKETPLACE_COLLECTIONS,
+  type ExternalAccountingWallet,
   type ExternalOrderCategoryMeta,
   type ExternalOrderDeliverySummary,
   type ExternalOrderRecord,
   type ExternalOrderState,
+  type ExternalPaymentChannel,
   type ExternalProductCategory,
   type OrderEventRecord,
 } from './types';
@@ -81,7 +86,9 @@ export type OrderManagerEnv = MarketplaceDbEnv &
   ExternalWalletEnv &
   PiMonitorEnv &
   DeliveryCipherEnv &
-  NotificationServiceEnv;
+  NotificationServiceEnv & {
+    PI_API_KEY?: string;
+  };
 
 export interface OrderActor {
   type: 'USER' | 'ADMIN' | 'SYSTEM' | 'BLOCKCHAIN_MONITOR';
@@ -126,6 +133,10 @@ export interface ExternalOrderPersistenceAdapters {
   ) => Promise<{ ok: true; record: StoredOrderWithMeta | null } | { ok: false; status: number; error: string }>;
   listOrdersByUser?: (
     userUid: string,
+    limit: number,
+    env: OrderManagerEnv
+  ) => Promise<{ ok: true; orders: ExternalOrderRecord[] } | { ok: false; status: number; error: string }>;
+  listAllOrders?: (
     limit: number,
     env: OrderManagerEnv
   ) => Promise<{ ok: true; orders: ExternalOrderRecord[] } | { ok: false; status: number; error: string }>;
@@ -303,10 +314,17 @@ export function validateCategoryMetadata(
   }
   if (rec.regionCode !== undefined) {
     const region = String(rec.regionCode).trim().toUpperCase();
-    if (!/^[A-Z]{2,3}$/.test(region)) {
-      return { ok: false, error: 'regionCode non valido (es. IT, US, EU).' };
+    if (!/^(GLOBAL|[A-Z]{2,3})$/.test(region)) {
+      return { ok: false, error: 'regionCode non valido (es. PH, NG, IT, US, EU, GLOBAL).' };
     }
     out.regionCode = region;
+  }
+  if (rec.currencyCode !== undefined) {
+    const cur = String(rec.currencyCode).trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(cur)) {
+      return { ok: false, error: 'currencyCode non valida (codice ISO 3 lettere, es. PHP, NGN, EUR, USD).' };
+    }
+    out.currencyCode = cur;
   }
 
   if (
@@ -470,10 +488,37 @@ function stripEncryptedDeliveryFields(order: ExternalOrderRecord): ExternalOrder
   return safeOrder;
 }
 
+function buildSdkAppWalletInstructions(
+  order: ExternalOrderRecord,
+  env: OrderManagerEnv
+): ExternalPaymentInstructions {
+  const network = resolveExternalWalletNetwork(env);
+  const destinationAddress =
+    typeof env.PI_WALLET_PUBLIC_KEY === 'string' && /^G[A-Z2-7]{55}$/.test(env.PI_WALLET_PUBLIC_KEY.trim())
+      ? env.PI_WALLET_PUBLIC_KEY.trim()
+      : INTERNAL_PI_SDK_WALLET_ADDRESS;
+  return {
+    orderId: order.id,
+    destinationAddress,
+    amountPi: order.amountPiExpected,
+    amountStroops: order.amountStroopsExpected,
+    memoCode: order.paymentMemoCode,
+    network,
+    horizonUrl: network === 'mainnet' ? 'https://api.mainnet.minepi.com' : 'https://api.testnet.minepi.com',
+    mode: 'receive_only',
+    spendingControl: 'external_only_no_keys_stored',
+    a2uAllowed: false,
+    expiresAt: order.expiresAt,
+  };
+}
+
 function buildReceiveInstructionsFromOrder(
   order: ExternalOrderRecord,
   env: OrderManagerEnv
 ): ExternalPaymentInstructions | null {
+  if (order.paymentChannel === 'PI_SDK_APP_WALLET') {
+    return buildSdkAppWalletInstructions(order, env);
+  }
   const res = buildExternalPaymentInstructions({
     orderId: order.id,
     amountPi: order.amountPiExpected,
@@ -494,6 +539,7 @@ export async function createExternalOrder(params: {
   env: OrderManagerEnv;
   priceLockDeps?: PriceLockDeps;
   adapters?: ExternalOrderPersistenceAdapters;
+  getPiPriceImpl?: () => Promise<PiPriceQuote>;
   nowMs?: number;
 }): Promise<
   | {
@@ -523,10 +569,27 @@ export async function createExternalOrder(params: {
   }
 
   const raw = params.body as Record<string, unknown>;
-  const productId = typeof raw.productId === 'string' ? raw.productId.trim() : '';
+  const catalogProductId = typeof raw.catalogProductId === 'string' ? raw.catalogProductId.trim() : '';
+  const catalogItem = catalogProductId ? getManagedCatalogItem(catalogProductId) : null;
+  if (catalogProductId && !catalogItem) {
+    return { ok: false, status: 404, code: 'CATALOG_ITEM_NOT_FOUND', error: 'Articolo di catalogo gestito non trovato.' };
+  }
+
+  const rawChannel = typeof raw.paymentChannel === 'string' ? raw.paymentChannel.trim().toUpperCase() : '';
+  if (rawChannel && rawChannel !== 'PI_SDK_APP_WALLET' && rawChannel !== 'EXTERNAL_WALLET_2') {
+    return { ok: false, status: 400, code: 'INVALID_PAYMENT_CHANNEL', error: 'Canale pagamento non valido.' };
+  }
+  const paymentChannel: ExternalPaymentChannel =
+    rawChannel === 'PI_SDK_APP_WALLET' || (!rawChannel && Boolean(catalogItem))
+      ? 'PI_SDK_APP_WALLET'
+      : 'EXTERNAL_WALLET_2';
+  const accountingWallet: ExternalAccountingWallet =
+    paymentChannel === 'PI_SDK_APP_WALLET' ? 'WALLET_1_APP' : 'WALLET_2_EXTERNAL';
+
+  const productId = catalogItem ? catalogItem.id : typeof raw.productId === 'string' ? raw.productId.trim() : '';
   const idempotencyKey = typeof raw.idempotencyKey === 'string' ? raw.idempotencyKey.trim() : '';
   const priceLockId = typeof raw.priceLockId === 'string' ? raw.priceLockId.trim() : '';
-  const category = normalizeCategory(raw.category);
+  const category = catalogItem ? catalogItem.category : normalizeCategory(raw.category);
 
   if (!isValidFirestoreDocId(productId)) {
     return { ok: false, status: 400, code: 'INVALID_PRODUCT_ID', error: 'productId mancante o non valido.' };
@@ -540,7 +603,7 @@ export async function createExternalOrder(params: {
     };
   }
 
-  // Fail-closed se infrastruttura esterna / Firestore / PriceLock non configurata
+  // Fail-closed se infrastruttura esterna / Firestore / Wallet o PriceLock non configurata
   const usingCustomAdapters = Boolean(params.adapters?.createOrderAtomic && params.adapters?.getOrderWithMeta);
   if (!usingCustomAdapters && !isMarketplaceFirestoreConfigured(params.env)) {
     return {
@@ -551,23 +614,16 @@ export async function createExternalOrder(params: {
     };
   }
 
-  const walletCheck = validateExternalWalletPublicKey(params.env.PI_EXT_WALLET_PUBLIC_KEY, params.env);
-  if (walletCheck.ok === false && 'error' in walletCheck) {
-    return {
-      ok: false,
-      status: 503,
-      code: 'EXTERNAL_WALLET_NOT_READY',
-      error: walletCheck.error,
-    };
-  }
-
-  if (!params.priceLockDeps || !params.priceLockDeps.secret || params.priceLockDeps.secret.trim().length < MIN_PRICE_LOCK_SECRET_LEN) {
-    return {
-      ok: false,
-      status: 503,
-      code: 'PRICE_LOCK_UNAVAILABLE',
-      error: 'Servizio PRICE_LOCKED non configurato lato server: creazione ordine bloccata (fail-closed).',
-    };
+  if (paymentChannel === 'EXTERNAL_WALLET_2') {
+    const walletCheck = validateExternalWalletPublicKey(params.env.PI_EXT_WALLET_PUBLIC_KEY, params.env);
+    if (walletCheck.ok === false && 'error' in walletCheck) {
+      return {
+        ok: false,
+        status: 503,
+        code: 'EXTERNAL_WALLET_NOT_READY',
+        error: walletCheck.error,
+      };
+    }
   }
 
   if (!category) {
@@ -578,25 +634,54 @@ export async function createExternalOrder(params: {
       error: `Categoria non valida. Ammesse: ${EXTERNAL_PRODUCT_CATEGORIES.join(', ')}.`,
     };
   }
-  if (!priceLockId) {
-    return {
-      ok: false,
-      status: 400,
-      code: 'PRICE_LOCK_REQUIRED',
-      error: 'priceLockId obbligatorio: l’importo dell’ordine è calcolato solo lato server.',
-    };
-  }
 
   const metaCheck = validateCategoryMetadata(category, raw.categoryMeta);
   if (metaCheck.ok === false && 'error' in metaCheck) {
     return { ok: false, status: 400, code: 'INVALID_CATEGORY_META', error: metaCheck.error };
+  }
+  const mergedMeta: ExternalOrderCategoryMeta | undefined = catalogItem
+    ? {
+        ...(metaCheck.meta || {}),
+        providerCode: catalogItem.providerCode,
+        denominationLabel: catalogItem.denominationLabel,
+        regionCode: catalogItem.regionCode,
+        currencyCode: catalogItem.currencyCode,
+      }
+    : metaCheck.meta;
+
+  if (catalogItem?.requiresTargetRef && !mergedMeta?.targetRef) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'TARGET_REF_REQUIRED',
+      error: `Inserire destinatario o riferimento valido (${catalogItem.targetRefHint || 'targetRef'}).`,
+    };
+  }
+
+  if (!catalogItem) {
+    if (!params.priceLockDeps || !params.priceLockDeps.secret || params.priceLockDeps.secret.trim().length < MIN_PRICE_LOCK_SECRET_LEN) {
+      return {
+        ok: false,
+        status: 503,
+        code: 'PRICE_LOCK_UNAVAILABLE',
+        error: 'Servizio PRICE_LOCKED non configurato lato server: creazione ordine bloccata (fail-closed).',
+      };
+    }
+    if (!priceLockId) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'PRICE_LOCK_REQUIRED',
+        error: 'priceLockId obbligatorio: l’importo dell’ordine è calcolato solo lato server.',
+      };
+    }
   }
 
   const orderId = deriveDeterministicOrderId(params.userUid, idempotencyKey);
   const getOrder = params.adapters?.getOrderWithMeta || defaultGetOrderWithMeta;
   const createOrder = params.adapters?.createOrderAtomic || defaultCreateOrderAtomic;
 
-  // Controllo idempotenza prima del consumo del PriceLock
+  // Controllo idempotenza prima del consumo del PriceLock / quotazione
   const existingRes = await getOrder(orderId, params.env);
   if (existingRes.ok === false && 'error' in existingRes) {
     return { ok: false, status: existingRes.status, code: 'FIRESTORE_READ_ERROR', error: existingRes.error };
@@ -607,7 +692,7 @@ export async function createExternalOrder(params: {
       existing.userUid === params.userUid &&
       existing.productId === productId &&
       existing.category === category &&
-      existing.priceLockId === priceLockId;
+      (catalogItem ? existing.priceLockId === `cat_quote_${orderId}` : existing.priceLockId === priceLockId);
     if (!samePayload) {
       return {
         ok: false,
@@ -624,91 +709,131 @@ export async function createExternalOrder(params: {
       ok: true,
       status: 200,
       idempotentReplay: true,
-      order: existing,
+      order: stripEncryptedDeliveryFields(existing),
       customerView: toCustomerOrderStatusView(existing, params.env),
       paymentInstructions: instructions,
     };
   }
 
-  // Verifica rigorosa del PriceLock HMAC lato server
   const nowMs = params.nowMs ?? Date.now();
-  let lockRecord;
-  try {
-    lockRecord = await getPriceLock(priceLockId, { ...params.priceLockDeps, now: () => nowMs });
-  } catch (err: any) {
-    const status = err instanceof PriceLockError ? err.status : 400;
-    const code = err instanceof PriceLockError ? err.code : 'INVALID_PRICE_LOCK';
-    return { ok: false, status, code, error: err?.message || 'Blocco prezzo non valido.' };
+  const nowIso = new Date(nowMs).toISOString();
+
+  let amountPiNumber: number;
+  let effectivePriceLockId: string;
+  let currencyRef: string;
+  let fiatRef: number;
+  let expiresAt: string;
+
+  if (catalogItem) {
+    let piQuote: PiPriceQuote;
+    try {
+      piQuote = await (params.getPiPriceImpl ? params.getPiPriceImpl() : getPiPrice());
+    } catch (err: any) {
+      return {
+        ok: false,
+        status: 503,
+        code: 'PI_PRICE_UNAVAILABLE',
+        error: err?.message || 'Quotazione live Pi non disponibile per il calcolo server-side.',
+      };
+    }
+    amountPiNumber = computeCatalogItemPiAmount(catalogItem.priceUsd, piQuote.usd);
+    effectivePriceLockId = `cat_quote_${orderId}`;
+    currencyRef = catalogItem.currencyCode;
+    fiatRef = catalogItem.faceValueFiat;
+    expiresAt = new Date(nowMs + DEFAULT_EXTERNAL_ORDER_TTL_MS).toISOString();
+  } else {
+    // Verifica rigorosa del PriceLock HMAC lato server
+    let lockRecord;
+    try {
+      lockRecord = await getPriceLock(priceLockId, { ...params.priceLockDeps!, now: () => nowMs });
+    } catch (err: any) {
+      const status = err instanceof PriceLockError ? err.status : 400;
+      const code = err instanceof PriceLockError ? err.code : 'INVALID_PRICE_LOCK';
+      return { ok: false, status, code, error: err?.message || 'Blocco prezzo non valido.' };
+    }
+
+    const sigValid = await verifyPriceLockSignature(lockRecord, params.priceLockDeps!.secret);
+    if (!sigValid) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'PRICE_LOCK_SIGNATURE_INVALID',
+        error: 'Firma HMAC del blocco prezzo non valida.',
+      };
+    }
+    if (isExpired(lockRecord, nowMs)) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'PRICE_LOCK_EXPIRED',
+        error: 'Blocco prezzo scaduto: richiedere un nuovo prezzo.',
+      };
+    }
+    if (lockRecord.status === 'CONSUMED') {
+      return {
+        ok: false,
+        status: 409,
+        code: 'PRICE_LOCK_ALREADY_CONSUMED',
+        error: 'Blocco prezzo già utilizzato per un altro ordine.',
+      };
+    }
+
+    // Consumo atomico del blocco prezzo prima del commit ordine per impedire riuso su 2 ordini
+    try {
+      await consumePriceLock(priceLockId, lockRecord.amountPi, orderId, {
+        ...params.priceLockDeps!,
+        now: () => nowMs,
+      });
+    } catch (err: any) {
+      const status = err instanceof PriceLockError ? err.status : 409;
+      const code = err instanceof PriceLockError ? err.code : 'PRICE_LOCK_CONSUME_FAILED';
+      return { ok: false, status, code, error: err?.message || 'Impossibile impegnare il blocco prezzo.' };
+    }
+
+    amountPiNumber = lockRecord.amountPi;
+    effectivePriceLockId = lockRecord.id;
+    const lockExpMs = Date.parse(lockRecord.expiresAt);
+    const defaultExpMs = nowMs + DEFAULT_EXTERNAL_ORDER_TTL_MS;
+    const expiresAtMs = Number.isFinite(lockExpMs) ? Math.min(lockExpMs, defaultExpMs) : defaultExpMs;
+    expiresAt = new Date(expiresAtMs).toISOString();
+    fiatRef = Number(lockRecord.localEquivalent?.amount ?? lockRecord.B) || 0;
+    currencyRef = String(lockRecord.localEquivalent?.currency ?? lockRecord.B_currency ?? 'USD').slice(0, 12);
   }
 
-  const sigValid = await verifyPriceLockSignature(lockRecord, params.priceLockDeps.secret);
-  if (!sigValid) {
-    return {
-      ok: false,
-      status: 409,
-      code: 'PRICE_LOCK_SIGNATURE_INVALID',
-      error: 'Firma HMAC del blocco prezzo non valida.',
-    };
-  }
-  if (isExpired(lockRecord, nowMs)) {
-    return {
-      ok: false,
-      status: 409,
-      code: 'PRICE_LOCK_EXPIRED',
-      error: 'Blocco prezzo scaduto: richiedere un nuovo prezzo.',
-    };
-  }
-  if (lockRecord.status === 'CONSUMED') {
-    return {
-      ok: false,
-      status: 409,
-      code: 'PRICE_LOCK_ALREADY_CONSUMED',
-      error: 'Blocco prezzo già utilizzato per un altro ordine.',
-    };
-  }
-
-  const normalizedPiStr = Number(lockRecord.amountPi).toFixed(7).replace(/\.?0+$/, '');
+  const normalizedPiStr = Number(amountPiNumber).toFixed(7).replace(/\.?0+$/, '');
   const stroopsParsed = parsePiAmountToStroops(normalizedPiStr);
   if (stroopsParsed.ok === false && 'error' in stroopsParsed) {
     return { ok: false, status: 400, code: 'INVALID_LOCKED_AMOUNT', error: stroopsParsed.error };
   }
 
-  // Consumo atomico del blocco prezzo prima del commit ordine per impedire riuso su 2 ordini
-  try {
-    await consumePriceLock(priceLockId, lockRecord.amountPi, orderId, {
-      ...params.priceLockDeps,
-      now: () => nowMs,
-    });
-  } catch (err: any) {
-    const status = err instanceof PriceLockError ? err.status : 409;
-    const code = err instanceof PriceLockError ? err.code : 'PRICE_LOCK_CONSUME_FAILED';
-    return { ok: false, status, code, error: err?.message || 'Impossibile impegnare il blocco prezzo.' };
-  }
-
-  const nowIso = new Date(nowMs).toISOString();
-  const lockExpMs = Date.parse(lockRecord.expiresAt);
-  const defaultExpMs = nowMs + DEFAULT_EXTERNAL_ORDER_TTL_MS;
-  const expiresAtMs = Number.isFinite(lockExpMs) ? Math.min(lockExpMs, defaultExpMs) : defaultExpMs;
-  const expiresAt = new Date(expiresAtMs).toISOString();
-
   const memoCode = generateOrderPaymentMemoCode(orderId);
-  const instructionsRes = buildExternalPaymentInstructions({
-    orderId,
-    amountPi: stroopsParsed.amountPi,
-    env: params.env,
-    expiresAt,
-  });
-  if (instructionsRes.ok === false && 'error' in instructionsRes) {
-    return {
-      ok: false,
-      status: 503,
-      code: instructionsRes.code,
-      error: instructionsRes.error,
-    };
+  let instructions: ExternalPaymentInstructions;
+  if (paymentChannel === 'PI_SDK_APP_WALLET') {
+    const tempOrder = {
+      id: orderId,
+      amountPiExpected: stroopsParsed.amountPi,
+      amountStroopsExpected: stroopsParsed.stroopsString,
+      paymentMemoCode: memoCode,
+      expiresAt,
+    } as ExternalOrderRecord;
+    instructions = buildSdkAppWalletInstructions(tempOrder, params.env);
+  } else {
+    const instructionsRes = buildExternalPaymentInstructions({
+      orderId,
+      amountPi: stroopsParsed.amountPi,
+      env: params.env,
+      expiresAt,
+    });
+    if (instructionsRes.ok === false && 'error' in instructionsRes) {
+      return {
+        ok: false,
+        status: 503,
+        code: instructionsRes.code,
+        error: instructionsRes.error,
+      };
+    }
+    instructions = instructionsRes.instructions;
   }
-
-  const fiatRef = lockRecord.localEquivalent?.amount ?? lockRecord.B;
-  const currencyRef = lockRecord.localEquivalent?.currency ?? lockRecord.B_currency;
 
   const order: ExternalOrderRecord = {
     id: orderId,
@@ -716,13 +841,14 @@ export async function createExternalOrder(params: {
     userUid: params.userUid,
     productId,
     category,
-    ...(metaCheck.meta ? { categoryMeta: metaCheck.meta } : {}),
+    ...(mergedMeta ? { categoryMeta: mergedMeta } : {}),
     status: 'AWAITING_PAYMENT',
+    ...(rawChannel || catalogItem ? { paymentChannel, accountingWallet } : {}),
     amountPiExpected: stroopsParsed.amountPi,
     amountStroopsExpected: stroopsParsed.stroopsString,
-    currencyRef: String(currencyRef || 'USD').slice(0, 12),
-    amountFiatRef: Number(fiatRef) || 0,
-    priceLockId: lockRecord.id,
+    currencyRef,
+    amountFiatRef: fiatRef,
+    priceLockId: effectivePriceLockId,
     paymentMemoCode: memoCode,
     idempotencyKey,
     createdAt: nowIso,
@@ -737,7 +863,7 @@ export async function createExternalOrder(params: {
     toState: 'CREATED',
     actorType: 'USER',
     actorUid: params.userUid,
-    reason: `Ordine creato per categoria ${category}.`,
+    reason: `Ordine creato per categoria ${category} (${accountingWallet}).`,
     correlationId: orderId,
     idempotencyKey: `ord_evt:${orderId}:CREATED`,
     nowIso,
@@ -776,9 +902,9 @@ export async function createExternalOrder(params: {
     ok: true,
     status: 201,
     idempotentReplay: false,
-    order,
+    order: stripEncryptedDeliveryFields(order),
     customerView: toCustomerOrderStatusView(order, params.env),
-    paymentInstructions: instructionsRes.instructions,
+    paymentInstructions: instructions,
   };
 }
 
@@ -1670,5 +1796,472 @@ export async function listExternalOrdersForUser(params: {
   return {
     ok: true,
     orders: res.orders.map((o) => toCustomerOrderStatusView(o, params.env)),
+  };
+}
+
+export type PiPlatformFetchLike = (
+  url: string,
+  init?: { method?: string; headers?: Record<string, string> }
+) => Promise<{
+  ok: boolean;
+  status: number;
+  json: () => Promise<unknown>;
+}>;
+
+/**
+ * Ponte server-authoritative tra `Pi.createPayment` (Wallet 1 dell'App) e `external_orders`.
+ * Interroga direttamente `https://api.minepi.com/v2/payments/:paymentId` con `PI_API_KEY`,
+ * verifica importo esatto, completamento on-chain e binding con `orderId`, poi registra
+ * atomicamente `PAYMENT_CONFIRMED` e notifica l'Admin (Telegram + audit).
+ */
+export async function confirmExternalOrderWithPiSdkPayment(params: {
+  orderId: string;
+  paymentId: unknown;
+  actor: OrderActor;
+  env: OrderManagerEnv;
+  fetchImpl?: PiPlatformFetchLike;
+  adapters?: ExternalOrderPersistenceAdapters;
+  telegramFetchImpl?: TelegramFetchLike;
+  nowMs?: number;
+}): Promise<
+  | {
+      ok: true;
+      order: ExternalOrderRecord;
+      customerView: CustomerOrderView;
+      alreadyProcessed: boolean;
+      advanced: boolean;
+      adminNotified: boolean;
+      piSdkPaymentId: string;
+      txId: string;
+    }
+  | { ok: false; status: number; code: string; error: string }
+> {
+  if (!isValidFirestoreDocId(params.orderId)) {
+    return { ok: false, status: 400, code: 'INVALID_ORDER_ID', error: 'orderId non valido.' };
+  }
+  const cleanPaymentId = typeof params.paymentId === 'string' ? params.paymentId.trim() : '';
+  if (!/^[a-zA-Z0-9_-]{6,128}$/.test(cleanPaymentId)) {
+    return { ok: false, status: 400, code: 'INVALID_PI_PAYMENT_ID', error: 'paymentId Pi SDK non valido.' };
+  }
+
+  const piApiKey = typeof params.env.PI_API_KEY === 'string' ? params.env.PI_API_KEY.trim() : '';
+  if (!piApiKey || piApiKey === 'MY_PI_API_KEY' || piApiKey === 'PLACEHOLDER') {
+    return {
+      ok: false,
+      status: 503,
+      code: 'PI_API_KEY_NOT_CONFIGURED',
+      error: 'PI_API_KEY non configurata lato server: verifica pagamento Pi SDK bloccata (fail-closed).',
+    };
+  }
+
+  const getOrder = params.adapters?.getOrderWithMeta || defaultGetOrderWithMeta;
+  const orderRes = await getOrder(params.orderId, params.env);
+  if (orderRes.ok === false && 'error' in orderRes) {
+    return { ok: false, status: orderRes.status, code: 'FIRESTORE_READ_ERROR', error: orderRes.error };
+  }
+  if (!orderRes.record) {
+    return { ok: false, status: 404, code: 'ORDER_NOT_FOUND', error: 'Ordine esterno non trovato.' };
+  }
+
+  const { order: currentOrder, updateTime } = orderRes.record;
+  if (!params.actor.isAdmin && currentOrder.userUid !== params.actor.uid) {
+    return { ok: false, status: 403, code: 'ORDER_ACCESS_DENIED', error: 'Non hai accesso a questo ordine.' };
+  }
+
+  if (
+    currentOrder.status !== 'AWAITING_PAYMENT' &&
+    currentOrder.piSdkPaymentId === cleanPaymentId
+  ) {
+    return {
+      ok: true,
+      order: stripEncryptedDeliveryFields(currentOrder),
+      customerView: toCustomerOrderStatusView(currentOrder, params.env),
+      alreadyProcessed: true,
+      advanced: false,
+      adminNotified: false,
+      piSdkPaymentId: cleanPaymentId,
+      txId: currentOrder.paymentTxHash || '',
+    };
+  }
+
+  if (currentOrder.status !== 'AWAITING_PAYMENT') {
+    return {
+      ok: false,
+      status: 409,
+      code: 'INVALID_ORDER_STATE',
+      error: `Ordine in stato ${currentOrder.status}: conferma Pi SDK non applicabile.`,
+    };
+  }
+
+  const nowMs = params.nowMs ?? Date.now();
+  const expiresMs = Date.parse(currentOrder.expiresAt);
+  if (Number.isFinite(expiresMs) && nowMs > expiresMs) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'ORDER_EXPIRED',
+      error: 'Ordine scaduto: crea un nuovo ordine aggiornato.',
+    };
+  }
+
+  const fetchFn: PiPlatformFetchLike =
+    params.fetchImpl ||
+    (async (url, init) => {
+      try {
+        return (await fetch(url, {
+          ...init,
+          redirect: 'error',
+          signal: AbortSignal.timeout(10_000),
+        })) as { ok: boolean; status: number; json: () => Promise<unknown> };
+      } catch (err) {
+        throw err instanceof Error ? err : new Error(String(err));
+      }
+    });
+
+  let upstreamRes: { ok: boolean; status: number; json: () => Promise<unknown> };
+  try {
+    upstreamRes = await fetchFn(
+      `https://api.minepi.com/v2/payments/${encodeURIComponent(cleanPaymentId)}`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Key ${piApiKey}`,
+        },
+      }
+    );
+  } catch (err: any) {
+    return {
+      ok: false,
+      status: 502,
+      code: 'PI_API_UNREACHABLE',
+      error: err?.message || 'Impossibile contattare api.minepi.com per verificare il pagamento.',
+    };
+  }
+
+  if (!upstreamRes.ok) {
+    return {
+      ok: false,
+      status: upstreamRes.status === 404 ? 404 : 502,
+      code: 'PI_PAYMENT_VERIFICATION_FAILED',
+      error: `Verifica pagamento Pi rifiutata da api.minepi.com (HTTP ${upstreamRes.status}).`,
+    };
+  }
+
+  const piPayment = (await upstreamRes.json().catch(() => null)) as {
+    identifier?: string;
+    amount?: number | string;
+    memo?: string;
+    metadata?: Record<string, unknown>;
+    status?: {
+      developer_approved?: boolean;
+      transaction_verified?: boolean;
+      developer_completed?: boolean;
+      cancelled?: boolean;
+      user_cancelled?: boolean;
+    };
+    transaction?: {
+      txid?: string;
+      verified?: boolean;
+    } | null;
+  } | null;
+
+  if (!piPayment || String(piPayment.identifier || '').trim() !== cleanPaymentId) {
+    return {
+      ok: false,
+      status: 502,
+      code: 'PI_PAYMENT_PAYLOAD_INVALID',
+      error: 'Risposta api.minepi.com non coerente con il paymentId richiesto.',
+    };
+  }
+
+  if (piPayment.status?.cancelled || piPayment.status?.user_cancelled) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'PI_PAYMENT_CANCELLED',
+      error: 'Il pagamento Pi risultava annullato.',
+    };
+  }
+
+  if (
+    piPayment.status?.transaction_verified !== true ||
+    piPayment.status?.developer_completed !== true
+  ) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'PI_PAYMENT_NOT_COMPLETED',
+      error: 'Pagamento Pi non ancora completato e verificato su api.minepi.com.',
+    };
+  }
+
+  const rawTxid = typeof piPayment.transaction?.txid === 'string' ? piPayment.transaction.txid.trim() : '';
+  if (!/^[a-zA-Z0-9_-]{12,128}$/.test(rawTxid)) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'PI_PAYMENT_MISSING_TXID',
+      error: 'txid Pi non ancora presente nella transazione verificata.',
+    };
+  }
+
+  // Verifica vincolo ordine-pagamento per prevenire replay tra ordini diversi
+  const metaOrderId =
+    piPayment.metadata && typeof piPayment.metadata.externalOrderId === 'string'
+      ? piPayment.metadata.externalOrderId.trim()
+      : '';
+  const memoMatchesOrder =
+    typeof piPayment.memo === 'string' && piPayment.memo.includes(currentOrder.paymentMemoCode);
+  if (metaOrderId !== currentOrder.id && !memoMatchesOrder) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'PI_PAYMENT_ORDER_MISMATCH',
+      error: 'Il pagamento Pi verificato non corrisponde a questo ordine (metadata/memo mismatch).',
+    };
+  }
+
+  const paidNum = Number(piPayment.amount);
+  const normalizedPaid = Number.isFinite(paidNum) ? paidNum.toFixed(7).replace(/\.?0+$/, '') : '';
+  const paidStroops = parsePiAmountToStroops(normalizedPaid);
+  if (paidStroops.ok === false && 'error' in paidStroops) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'PI_PAYMENT_INVALID_AMOUNT',
+      error: 'Importo restituito da api.minepi.com non valido.',
+    };
+  }
+
+  if (paidStroops.stroopsString !== currentOrder.amountStroopsExpected) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'AMOUNT_STROOPS_MISMATCH',
+      error: `Importo pagato (${paidStroops.amountPi} Pi) diverso dall'importo atteso (${currentOrder.amountPiExpected} Pi).`,
+    };
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  const normalizedTxId = rawTxid.toLowerCase();
+
+  const nextOrder: ExternalOrderRecord = {
+    ...currentOrder,
+    status: 'PAYMENT_CONFIRMED',
+    paymentChannel: 'PI_SDK_APP_WALLET',
+    accountingWallet: 'WALLET_1_APP',
+    piSdkPaymentId: cleanPaymentId,
+    paymentTxHash: normalizedTxId,
+    updatedAt: nowIso,
+  };
+
+  const detectedEvtRes = buildAppendOnlyOrderEvent({
+    id: buildOrderEventId(currentOrder.id, `pisdk_det_${cleanPaymentId.slice(-8)}`),
+    orderId: currentOrder.id,
+    eventType: 'ORDER_STATE_PAYMENT_DETECTED',
+    fromState: 'AWAITING_PAYMENT',
+    toState: 'PAYMENT_DETECTED',
+    actorType: 'SYSTEM',
+    reason: 'Pagamento Pi SDK rilevato su api.minepi.com (App Wallet 1).',
+    correlationId: cleanPaymentId,
+    idempotencyKey: `pisdk_det:${currentOrder.id}:${cleanPaymentId}`,
+    nowIso,
+  });
+  if (detectedEvtRes.ok === false && 'error' in detectedEvtRes) {
+    return { ok: false, status: 400, code: 'EVENT_BUILD_FAILED', error: detectedEvtRes.error };
+  }
+
+  const confirmedEvtRes = buildAppendOnlyOrderEvent({
+    id: buildOrderEventId(currentOrder.id, `pisdk_cnf_${cleanPaymentId.slice(-8)}`),
+    orderId: currentOrder.id,
+    eventType: 'ORDER_STATE_PAYMENT_CONFIRMED',
+    fromState: 'PAYMENT_DETECTED',
+    toState: 'PAYMENT_CONFIRMED',
+    actorType: 'SYSTEM',
+    reason: 'Pagamento Pi SDK verificato con transaction_verified + developer_completed (App Wallet 1).',
+    correlationId: normalizedTxId,
+    idempotencyKey: `pisdk_cnf:${currentOrder.id}:${cleanPaymentId}`,
+    nowIso,
+  });
+  if (confirmedEvtRes.ok === false && 'error' in confirmedEvtRes) {
+    return { ok: false, status: 400, code: 'EVENT_BUILD_FAILED', error: confirmedEvtRes.error };
+  }
+
+  const commitFn = params.adapters?.updateOrderWithEventsAtomic || defaultUpdateOrderWithEventsAtomic;
+  const commitRes = await commitFn(
+    nextOrder,
+    updateTime,
+    [detectedEvtRes.record, confirmedEvtRes.record],
+    params.env
+  );
+  if (commitRes.ok === false && 'error' in commitRes) {
+    return {
+      ok: false,
+      status: commitRes.status,
+      code: commitRes.conflict ? 'CONCURRENT_STATE_CONFLICT' : 'FIRESTORE_COMMIT_FAILED',
+      error: commitRes.error,
+    };
+  }
+
+  const safeOrder = stripEncryptedDeliveryFields(nextOrder);
+  const hooks = await notifyOrderLifecycleHooks({
+    order: safeOrder,
+    idempotencyKey: `notif:${safeOrder.id}:PAYMENT_CONFIRMED`,
+    env: params.env,
+    telegramFetchImpl: params.telegramFetchImpl,
+    nowMs,
+  });
+
+  return {
+    ok: true,
+    order: safeOrder,
+    customerView: toCustomerOrderStatusView(safeOrder, params.env),
+    alreadyProcessed: false,
+    advanced: true,
+    adminNotified: hooks.adminNotified,
+    piSdkPaymentId: cleanPaymentId,
+    txId: normalizedTxId,
+  };
+}
+
+export interface ExternalAccountingSummary {
+  totalOrders: number;
+  wallet1AppCount: number;
+  wallet1AppConfirmedPi: number;
+  wallet2ExternalCount: number;
+  wallet2ExternalConfirmedPi: number;
+  awaitingPaymentCount: number;
+  readyToFulfillCount: number;
+  deliveredCount: number;
+  refundPendingCount: number;
+  pendingTransferWallet1ToWallet2Pi: number;
+  fulfilledWallet1Pi: number;
+}
+
+export interface AdminExternalOrderEntry {
+  order: ExternalOrderRecord;
+  customerView: CustomerOrderView;
+}
+
+function defaultListAllOrders(
+  limit: number,
+  env: OrderManagerEnv
+): Promise<{ ok: true; orders: ExternalOrderRecord[] } | { ok: false; status: number; error: string }> {
+  return queryMarketplaceDocumentsByField({
+    callerFlow: 'EXTERNAL',
+    collection: MARKETPLACE_COLLECTIONS.externalOrders,
+    fieldPath: 'flow',
+    value: 'EXTERNAL',
+    limit: Math.max(1, Math.min(100, limit)),
+    env,
+  }).then((res) => {
+    if (res.ok === false && 'error' in res) {
+      return { ok: false, status: res.status, error: res.error };
+    }
+    const orders = (res.documents as unknown as ExternalOrderRecord[]).sort((a, b) =>
+      String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+    );
+    return { ok: true, orders };
+  });
+}
+
+function roundPiAccounting(value: number): number {
+  return Math.round(value * 10000) / 10000;
+}
+
+export async function listExternalOrdersForAdmin(params: {
+  limit?: number;
+  env: OrderManagerEnv;
+  adapters?: ExternalOrderPersistenceAdapters;
+}): Promise<
+  | {
+      ok: true;
+      orders: AdminExternalOrderEntry[];
+      accountingSummary: ExternalAccountingSummary;
+    }
+  | { ok: false; status: number; code: string; error: string }
+> {
+  const listFn = params.adapters?.listAllOrders || defaultListAllOrders;
+  const boundedLimit = Math.max(1, Math.min(100, Math.floor(Number(params.limit) || 50)));
+  const res = await listFn(boundedLimit, params.env);
+  if (res.ok === false && 'error' in res) {
+    return { ok: false, status: res.status, code: 'FIRESTORE_READ_ERROR', error: res.error };
+  }
+
+  let wallet1AppCount = 0;
+  let wallet1AppConfirmedPi = 0;
+  let wallet2ExternalCount = 0;
+  let wallet2ExternalConfirmedPi = 0;
+  let awaitingPaymentCount = 0;
+  let readyToFulfillCount = 0;
+  let deliveredCount = 0;
+  let refundPendingCount = 0;
+  let pendingTransferWallet1ToWallet2Pi = 0;
+  let fulfilledWallet1Pi = 0;
+
+  const entries: AdminExternalOrderEntry[] = res.orders.map((raw) => {
+    const safe = stripEncryptedDeliveryFields(raw);
+    const wallet: ExternalAccountingWallet =
+      safe.accountingWallet ||
+      (safe.paymentChannel === 'PI_SDK_APP_WALLET' ? 'WALLET_1_APP' : 'WALLET_2_EXTERNAL');
+    const isConfirmedPaid =
+      safe.status === 'PAYMENT_CONFIRMED' ||
+      safe.status === 'PROCESSING' ||
+      safe.status === 'SUPPLIER_PAID' ||
+      safe.status === 'DELIVERED';
+
+    if (wallet === 'WALLET_1_APP') {
+      wallet1AppCount++;
+      if (isConfirmedPaid) {
+        wallet1AppConfirmedPi += Number(safe.amountPiExpected) || 0;
+        if (safe.status === 'PAYMENT_CONFIRMED' || safe.status === 'PROCESSING') {
+          pendingTransferWallet1ToWallet2Pi += Number(safe.amountPiExpected) || 0;
+        } else if (safe.status === 'SUPPLIER_PAID' || safe.status === 'DELIVERED') {
+          fulfilledWallet1Pi += Number(safe.amountPiExpected) || 0;
+        }
+      }
+    } else {
+      wallet2ExternalCount++;
+      if (isConfirmedPaid) {
+        wallet2ExternalConfirmedPi += Number(safe.amountPiExpected) || 0;
+      }
+    }
+
+    if (safe.status === 'AWAITING_PAYMENT' || safe.status === 'CREATED') {
+      awaitingPaymentCount++;
+    } else if (
+      safe.status === 'PAYMENT_CONFIRMED' ||
+      safe.status === 'PROCESSING' ||
+      safe.status === 'SUPPLIER_PAID'
+    ) {
+      readyToFulfillCount++;
+    } else if (safe.status === 'DELIVERED') {
+      deliveredCount++;
+    } else if (safe.status === 'REFUND_PENDING') {
+      refundPendingCount++;
+    }
+
+    return {
+      order: safe,
+      customerView: toCustomerOrderStatusView(safe, params.env),
+    };
+  });
+
+  return {
+    ok: true,
+    orders: entries,
+    accountingSummary: {
+      totalOrders: entries.length,
+      wallet1AppCount,
+      wallet1AppConfirmedPi: roundPiAccounting(wallet1AppConfirmedPi),
+      wallet2ExternalCount,
+      wallet2ExternalConfirmedPi: roundPiAccounting(wallet2ExternalConfirmedPi),
+      awaitingPaymentCount,
+      readyToFulfillCount,
+      deliveredCount,
+      refundPendingCount,
+      pendingTransferWallet1ToWallet2Pi: roundPiAccounting(pendingTransferWallet1ToWallet2Pi),
+      fulfilledWallet1Pi: roundPiAccounting(fulfilledWallet1Pi),
+    },
   };
 }

@@ -2,7 +2,6 @@ import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { Sparkles, X, Zap, Video, Play, Pause, Tv } from 'lucide-react';
 import { checkIsPiBrowser } from '@/lib/piSdkService';
 import { subscribeSyncMessages, publishSyncMessage, resolveCreatorMediaSource } from '@/lib/freeServicesConfig';
-import { SPONSORED_BUSINESSES } from '@/data/regions';
 import { toast } from 'sonner';
 
 export type AdaptiveAdSizeMode = 'auto' | 'mini' | 'compact' | 'video_tile' | 'card';
@@ -38,15 +37,6 @@ const DEFAULT_AD_PAIR: [AdPairSlot, AdPairSlot] = [
   },
 ];
 
-function sanitizeBannerSubtitle(text: string | undefined, fallback: string): string {
-  const cleaned = String(text || '')
-    .replace(/\s+(?:a|da|per)\s+\d+(?:[.,]\d+)?\s*(?:π|Pi)\b/gi, '')
-    .replace(/\b\d+(?:[.,]\d+)?\s*(?:π|Pi)\b/gi, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-  return cleaned || fallback;
-}
-
 function collectDynamicH2wSlots(): AdPairSlot[] {
   const results: AdPairSlot[] = [];
 
@@ -76,24 +66,7 @@ function collectDynamicH2wSlots(): AdPairSlot[] {
     // ignore storage errors
   }
 
-  SPONSORED_BUSINESSES.forEach((biz) => {
-    const bizAny = biz as typeof biz & { videoAdUrl?: string; flyerUrl?: string };
-    if (bizAny.hasAd || bizAny.isAd) {
-      results.push({
-        id: `h2w_biz_${bizAny.id}`,
-        source: 'H2W_ADS',
-        badge: bizAny.videoAdUrl ? 'H2W ADS · VIDEO SPOT' : 'H2W ADS · LOCALE',
-        title: bizAny.name,
-        subtitle: sanitizeBannerSubtitle(bizAny.adHeadline || bizAny.promo, `${bizAny.city} · Vetrina Pi`),
-        rewardPi: 0,
-        videoUrl: bizAny.videoAdUrl || undefined,
-        posterUrl: bizAny.flyerUrl || undefined,
-        city: bizAny.city,
-      });
-    }
-  });
-
-  return results.length > 0 ? results : [DEFAULT_AD_PAIR[0]];
+  return results;
 }
 
 export function useCommandAdPair(disappearAfterMs = 12000, reappearAfterMs = 9000) {
@@ -132,8 +105,10 @@ export function useCommandAdPair(disappearAfterMs = 12000, reappearAfterMs = 900
     return [...liveCreatorSlots, ...base];
   }, [liveCreatorSlots]);
 
+  const hasRealAds = h2wPool.length > 0;
+
   const activePair = useMemo<[AdPairSlot, AdPairSlot]>(() => {
-    const h2wItem = h2wPool[cycleIndex % h2wPool.length] || DEFAULT_AD_PAIR[0];
+    const h2wItem = h2wPool[cycleIndex % Math.max(1, h2wPool.length)] || DEFAULT_AD_PAIR[0];
     return [h2wItem, DEFAULT_AD_PAIR[1]];
   }, [h2wPool, cycleIndex]);
 
@@ -150,7 +125,7 @@ export function useCommandAdPair(disappearAfterMs = 12000, reappearAfterMs = 900
   }, []);
 
   useEffect(() => {
-    if (manuallyDismissed) return;
+    if (manuallyDismissed || !hasRealAds) return;
     if (visible && disappearAfterMs > 0) {
       const fadeAt = Math.max(0, disappearAfterMs - 450);
       const fadeTimer = setTimeout(() => {
@@ -173,11 +148,12 @@ export function useCommandAdPair(disappearAfterMs = 12000, reappearAfterMs = 900
       }, reappearAfterMs);
       return () => clearTimeout(timer);
     }
-  }, [visible, manuallyDismissed, disappearAfterMs, reappearAfterMs]);
+  }, [visible, manuallyDismissed, hasRealAds, disappearAfterMs, reappearAfterMs]);
 
   return {
     visible,
     isLeaving,
+    hasRealAds,
     activePair,
     cycleIndex,
     triggerCommandAdPair,
@@ -202,7 +178,7 @@ export const DisappearingAdBanner: React.FC<DisappearingAdBannerProps> = ({
   placement = 'general',
   sizeMode = 'auto',
 }) => {
-  const { visible, isLeaving, activePair, cycleIndex, dismissCommandAdPair } = useCommandAdPair(
+  const { visible, isLeaving, hasRealAds, activePair, cycleIndex, dismissCommandAdPair } = useCommandAdPair(
     disappearAfterMs,
     reappearAfterMs
   );
@@ -315,8 +291,16 @@ export const DisappearingAdBanner: React.FC<DisappearingAdBannerProps> = ({
     }
   };
 
-  if (!visible) {
-    return <div ref={hostRef} className={`w-full h-0 overflow-hidden ${className}`} aria-hidden="true" />;
+  if (!visible || !hasRealAds) {
+    return (
+      <div
+        ref={hostRef}
+        className={`w-full h-0 overflow-hidden ${className}`}
+        data-testid="disappearing-ad-banner-1plus1"
+        data-ad-empty={!hasRealAds ? 'true' : undefined}
+        aria-hidden="true"
+      />
+    );
   }
 
   const transitionCls = `transition-all duration-500 ease-out ${

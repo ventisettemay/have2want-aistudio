@@ -114,7 +114,7 @@ export const INITIAL_SATELLITES_CATALOG: SatelliteConfig[] = [
   },
   {
     id: 'GLOBAL_MARKET_SAT',
-    name: 'PRODOTTI DEL MONDO — Marketplace Interno',
+    name: 'MARKETPLACE INTERNO — Scambi & Annunci',
     codeName: 'H2W-04',
     category: 'MERCATI',
     icon: '🌍',

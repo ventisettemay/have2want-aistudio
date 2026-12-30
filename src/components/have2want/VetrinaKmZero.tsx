@@ -979,11 +979,12 @@ export default function VetrinaKmZero({
           )}
         </header>
 
-        {/* Unica barra sottile a scomparsa, auto-rotante e trascinabile col dito */}
+        {/* Barra interna a scomparsa solo immagini statiche, controllata dall'utente */}
         <ShowcaseAutoBar
           items={autoBarItems}
           visible={isBarVisible}
           onReveal={() => setIsBarVisible(true)}
+          onHide={() => setIsBarVisible(false)}
           ariaLabel="Comandi Filiera Km 0"
         />
 
@@ -1570,12 +1571,9 @@ export default function VetrinaKmZero({
                         <img
                           src={tile.imageUrl}
                           alt={tile.label}
-                          referrerPolicy="no-referrer"
-                          loading="lazy"
-                          onError={() =>
-                            setBrokenTileIds((prev) => ({ ...prev, [tile.id]: true }))
-                          }
-                          className="absolute inset-0 w-full h-full object-cover opacity-90 group-hover:scale-105 transition-transform duration-300 ease-out"
+                          loading="eager"
+                          decoding="async"
+                          className="absolute inset-0 w-full h-full object-cover opacity-95 group-hover:scale-105 transition-transform duration-300 ease-out"
                         />
                       ) : (
                         <div className="absolute inset-0 flex items-center justify-center">

@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ExternalLink, ChevronLeft, ChevronRight, X, CreditCard, Layers, Tag } from 'lucide-react';
 import { fetchExternal, ExternalListing } from '@/lib/externalMarketplaces';
+import {
+  fetchPublicAffiliateLinks,
+  resolveTrackedAffiliateGo,
+  type AffiliateLinkClient,
+} from '@/lib/marketplaceClient';
 import { toSafeExternalUrl } from '@/lib/urlSafety';
 
 import usatoTechImg from '@/assets/images/usato_tech_vintage_1798276945995.jpg';
@@ -31,6 +36,7 @@ export function ExternalListings({
   mode?: ExternalCategoryMode;
 }) {
   const [list, setList] = useState<ExternalListing[]>([]);
+  const [curatedLinks, setCuratedLinks] = useState<AffiliateLinkClient[]>([]);
   const [pendingExternalTarget, setPendingExternalTarget] = useState<{
     url: string;
     storeName: string;
@@ -40,12 +46,39 @@ export function ExternalListings({
   useEffect(() => {
     if (!query.trim() || country === 'ALL') {
       setList([]);
-      return;
+    } else {
+      setList(fetchExternal(country, query));
     }
-    setList(fetchExternal(country, query));
   }, [country, query]);
 
-  if (list.length === 0 || country === 'ALL') return null;
+  useEffect(() => {
+    let active = true;
+    const categoryParam =
+      mode === 'USATO'
+        ? 'USATO'
+        : mode === 'NUOVO'
+          ? 'NUOVO'
+          : mode === 'CARD_RICARICHE'
+            ? 'CARD_RICARICHE'
+            : undefined;
+    void fetchPublicAffiliateLinks({
+      countryCode: country === 'ALL' ? 'GLOBAL' : country,
+      category: categoryParam,
+      limit: 12,
+    }).then((res) => {
+      if (!active) return;
+      if (res.ok) {
+        setCuratedLinks(res.data.links);
+      } else {
+        setCuratedLinks([]);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [country, mode]);
+
+  if ((list.length === 0 || country === 'ALL') && curatedLinks.length === 0) return null;
 
   const rotate = (dir: -1 | 1) => {
     carouselRef.current?.scrollBy({ left: dir * 260, behavior: 'smooth' });
@@ -85,6 +118,17 @@ export function ExternalListings({
     setPendingExternalTarget({
       url: safeListingUrl,
       storeName: l.marketplace || 'Marketplace esterno',
+    });
+  };
+
+  const openCuratedAffiliateConfirm = async (e: React.MouseEvent, link: AffiliateLinkClient) => {
+    e.preventDefault();
+    const goRes = await resolveTrackedAffiliateGo(link.id, country);
+    const resolvedUrl = toSafeExternalUrl(goRes.ok ? goRes.data.targetUrl : link.targetUrl);
+    if (!resolvedUrl) return;
+    setPendingExternalTarget({
+      url: resolvedUrl,
+      storeName: link.merchantDomain || link.partnerNetwork || 'Store partner esterno',
     });
   };
 
@@ -277,6 +321,48 @@ export function ExternalListings({
               </a>
             );
           })}
+        </div>
+      )}
+
+      {curatedLinks.length > 0 && (
+        <div className="pt-3 border-t border-white/10 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h5 className="text-[11px] font-black uppercase tracking-wider text-slate-300">
+              Offerte Partner Selezionate · {country === 'ALL' ? 'GLOBAL' : country}
+            </h5>
+            <span className="text-[10px] text-slate-400">
+              Prodotto esterno non gestito da HAVE2WANT PLUS
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {curatedLinks.map((link) => {
+              const safeHref = toSafeExternalUrl(link.targetUrl);
+              return (
+                <a
+                  key={link.id}
+                  href={safeHref ?? undefined}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => void openCuratedAffiliateConfirm(e, link)}
+                  className="p-3 bg-white/[0.04] hover:bg-white/[0.08] border border-white/12 flex items-center justify-between gap-3 transition-colors"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-xs font-black text-white truncate">
+                      {link.productId} · {link.merchantDomain}
+                    </div>
+                    <div className="text-[11px] text-slate-300 truncate">
+                      {link.countryCode || 'GLOBAL'} · {link.category}
+                      {link.priceRef ? ` · ${link.priceRef} ${link.currencyRef || ''}` : ''}
+                    </div>
+                    <div className="text-[10px] text-amber-300/90 truncate">
+                      Prodotto esterno non gestito da HAVE2WANT PLUS
+                    </div>
+                  </div>
+                  <ExternalLink className="w-4 h-4 text-[#00ff66] shrink-0" />
+                </a>
+              );
+            })}
+          </div>
         </div>
       )}
 

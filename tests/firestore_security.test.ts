@@ -148,7 +148,8 @@ describe('Firebase Security Blueprint & Rules Hardening (Test Positivi & Negativ
     expect(rulesText).toContain('request.auth != null');
     expect(rulesText).toContain('incoming().ownerUid == request.auth.uid');
     expect(rulesText).toContain('allow list: if false;');
-    expect(rulesText).toContain('(data.pointsBalance == 120 || data.pointsBalance == 0)');
+    expect(rulesText).toContain('data.pointsBalance == 0');
+    expect(rulesText).not.toContain('data.pointsBalance == 120');
     expect(rulesText).toContain('incoming().pointsBalance == existing().pointsBalance');
     expect(rulesText).toContain('match /pi_idempotency/{keyHash}');
     expect(rulesText).not.toContain('pointsBalance <= 10000000');

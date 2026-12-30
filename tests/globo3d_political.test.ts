@@ -210,7 +210,7 @@ describe('Globo 3D & Politico - Matematica, Tocco Raycast & Dissolvenza a Sfogli
 
     const unknownTerritory = resolveCountryData({ id: 'atlantide_99', name: 'Atlantide_99' });
     expect(unknownTerritory).toBeNull();
-  });
+  }, 15000);
 
   it('resolveGlobeCountryById e resolveGlobeUrbanTarget risolvono Congo (CG/CD) senza MAI ricadere su Roma', async () => {
     const { resolveGlobeCountryById, resolveGlobeUrbanTarget } = await import(

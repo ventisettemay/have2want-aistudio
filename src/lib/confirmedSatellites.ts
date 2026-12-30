@@ -75,7 +75,7 @@ export const CONFIRMED_SATELLITES: ConfirmedSatellite[] = [
     id: 'GLOBAL_MARKET_SAT',
     orbitEngineId: 'GLOBAL_MARKET_SAT',
     channel: 'SUPERMARKET',
-    name: 'PRODOTTI DEL MONDO — Marketplace Interno',
+    name: 'MARKETPLACE INTERNO — Scambi & Annunci',
     codeName: 'H2W-04',
     icon: '🌍',
     color: '#a855f7',

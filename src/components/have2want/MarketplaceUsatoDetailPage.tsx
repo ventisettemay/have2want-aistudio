@@ -476,6 +476,7 @@ export default function MarketplaceUsatoDetailPage({
           items={autoBarItems}
           visible={isBarVisible}
           onReveal={() => setIsBarVisible(true)}
+          onHide={() => setIsBarVisible(false)}
           ariaLabel="Comandi Vetrina Usato"
         />
 

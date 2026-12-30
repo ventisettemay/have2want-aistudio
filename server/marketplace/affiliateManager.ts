@@ -101,8 +101,9 @@ function normalizeCountryCode(raw: unknown): { ok: true; value?: string } | { ok
   if (typeof raw !== 'string') return { ok: false, error: 'countryCode non valido.' };
   const clean = raw.trim().toUpperCase();
   if (!clean) return { ok: true, value: undefined };
+  if (clean === 'GLOBAL') return { ok: true, value: 'GLOBAL' };
   if (!SAFE_COUNTRY_CODE_REGEX.test(clean)) {
-    return { ok: false, error: 'countryCode deve essere un codice ISO a 2 lettere (es. IT, US, DE).' };
+    return { ok: false, error: 'countryCode deve essere GLOBAL o un codice ISO a 2 lettere (es. PH, NG, IT, US).' };
   }
   return { ok: true, value: clean };
 }
@@ -572,10 +573,23 @@ export async function listAffiliateCatalogLinks(params: {
     if (activeOnly && item.isActive !== true) return false;
     if (filterProduct && item.productId !== filterProduct) return false;
     if (filterCategory && String(item.category || '').toLowerCase() !== filterCategory) return false;
-    if (filterCountry && String(item.countryCode || '').toUpperCase() !== filterCountry) return false;
+    if (filterCountry && filterCountry !== 'ALL' && filterCountry !== 'GLOBAL') {
+      const itemCountry = String(item.countryCode || '').toUpperCase();
+      if (itemCountry !== filterCountry && itemCountry !== 'GLOBAL' && itemCountry !== '') {
+        return false;
+      }
+    }
     if (filterPartner && String(item.partnerNetwork || '').toLowerCase() !== filterPartner) return false;
     return true;
   });
+
+  if (filterCountry && filterCountry !== 'ALL' && filterCountry !== 'GLOBAL') {
+    filtered.sort((a, b) => {
+      const aExact = String(a.countryCode || '').toUpperCase() === filterCountry ? 0 : 1;
+      const bExact = String(b.countryCode || '').toUpperCase() === filterCountry ? 0 : 1;
+      return aExact - bExact;
+    });
+  }
 
   return { ok: true, links: filtered };
 }

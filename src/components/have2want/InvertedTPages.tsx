@@ -16,10 +16,7 @@ import {
   Tag,
   CreditCard,
   Globe,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  ChevronDown,
+  Lock,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import BusinessSponsorModal from './BusinessSponsorModal';
@@ -32,6 +29,8 @@ import MeteoMapView from './MeteoMapView';
 import DisappearingAdBanner from './DisappearingAdBanner';
 import { TerritorialAdBanner } from './TerritorialAdBanner';
 import { ExternalListings } from './ExternalListings';
+import PrivateAdminHub from './PrivateAdminHub';
+import { checkAdminMarketplaceAccess } from '@/lib/marketplaceClient';
 import { getMarketplaces } from '@/lib/externalMarketplaces';
 import { toSafeExternalUrl } from '@/lib/urlSafety';
 import { WORLD_COUNTRIES } from '@/lib/worldAtlas';
@@ -416,6 +415,10 @@ export function MarketEsterniPage({
     'ALL' | 'USATO' | 'NUOVO' | 'CARD_RICARICHE'
   >('ALL');
   const [showSearchPanel, setShowSearchPanel] = useState(false);
+  const [showAdminHub, setShowAdminHub] = useState(false);
+  const [adminSession, setAdminSession] = useState<{ isAdmin: boolean; adminUid?: string }>({
+    isAdmin: false,
+  });
   const [barVisible, setBarVisible] = useState(true);
   const lastScrollTopRef = useRef(0);
   const [pendingExternalTarget, setPendingExternalTarget] = useState<{
@@ -423,6 +426,16 @@ export function MarketEsterniPage({
     storeName: string;
   } | null>(null);
   const activeCountryKey = (externalCountryCode || 'GLOBAL').toUpperCase();
+
+  useEffect(() => {
+    let active = true;
+    void checkAdminMarketplaceAccess().then((res) => {
+      if (active) setAdminSession(res);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const quickMarketplaces = getMarketplaces(activeCountryKey);
   const defaultQueryForMode =
     externalCategoryMode === 'USATO'
@@ -487,8 +500,20 @@ export function MarketEsterniPage({
         accent: 'slate',
         onSelect: () => setShowSearchPanel((prev) => !prev),
       },
+      ...(adminSession.isAdmin
+        ? [
+            {
+              id: 'ext_private_admin',
+              label: 'Area Admin',
+              icon: <Lock className="w-4 h-4 shrink-0" />,
+              active: showAdminHub,
+              accent: 'amber' as const,
+              onSelect: () => setShowAdminHub(true),
+            },
+          ]
+        : []),
     ],
-    [externalCategoryMode, showSearchPanel]
+    [externalCategoryMode, showSearchPanel, showAdminHub, adminSession.isAdmin]
   );
 
   return (
@@ -497,6 +522,7 @@ export function MarketEsterniPage({
         items={barItems}
         visible={barVisible}
         onReveal={() => setBarVisible(true)}
+        onHide={() => setBarVisible(false)}
         ariaLabel="Categorie Market Esterni"
       />
 
@@ -741,6 +767,14 @@ export function MarketEsterniPage({
           </div>
         </div>
       )}
+
+      {adminSession.isAdmin && (
+        <PrivateAdminHub
+          isOpen={showAdminHub}
+          onClose={() => setShowAdminHub(false)}
+          adminUid={adminSession.adminUid}
+        />
+      )}
     </div>
   );
 }
@@ -811,9 +845,6 @@ export function MeteoLevel({
    - Rimosse strip invisibili laterali w-8
    - Swipe orizzontale (48px) confinato all'ultimo 20% inferiore (clientY > window.innerHeight * 0.80)
    ============================================================================ */
-// Pagine che montano già la propria ShowcaseAutoBar permanente (zero duplicati)
-const PAGES_WITH_OWN_SHOWCASE_AUTOBAR = new Set<number>([7, 8, 9, 10]);
-
 export function InvertedTNavigatorOverlay({
   horizontalIndex,
   verticalLevel,
@@ -829,45 +860,6 @@ export function InvertedTNavigatorOverlay({
   hideVerticalRail?: boolean;
 }) {
   const isHome = horizontalIndex === HOME_HORIZONTAL_INDEX;
-  const hasOwnAutoBar = PAGES_WITH_OWN_SHOWCASE_AUTOBAR.has(horizontalIndex);
-  const showPageNavigatorBar = !isHome && !hasOwnAutoBar;
-  const currentPage = getHorizontalPage(horizontalIndex);
-
-  const [isStripOpen, setIsStripOpen] = useState(false);
-  const autoHideTimerRef = useRef<number | null>(null);
-  const activeItemRef = useRef<HTMLButtonElement | null>(null);
-
-  const clearAutoHideTimer = () => {
-    if (autoHideTimerRef.current !== null && typeof window !== 'undefined') {
-      window.clearTimeout(autoHideTimerRef.current);
-      autoHideTimerRef.current = null;
-    }
-  };
-
-  const scheduleAutoHide = (delayMs = 3800) => {
-    clearAutoHideTimer();
-    if (typeof window === 'undefined') return;
-    autoHideTimerRef.current = window.setTimeout(() => {
-      setIsStripOpen(false);
-    }, delayMs);
-  };
-
-  useEffect(() => {
-    clearAutoHideTimer();
-    if (!showPageNavigatorBar) {
-      setIsStripOpen(false);
-      return;
-    }
-    setIsStripOpen(true);
-    scheduleAutoHide(3200);
-    return () => clearAutoHideTimer();
-  }, [horizontalIndex, showPageNavigatorBar]);
-
-  useEffect(() => {
-    if (isStripOpen && activeItemRef.current?.scrollIntoView) {
-      activeItemRef.current.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-    }
-  }, [isStripOpen, horizontalIndex]);
 
   const vStartRef = useRef<{ x: number; y: number } | null>(null);
   const vPointerStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -987,126 +979,7 @@ export function InvertedTNavigatorOverlay({
         </nav>
       )}
 
-      {/* Barra pagina corrente + strip a scomparsa 13 pagine ONLY sulle pagine sprovviste di ShowcaseAutoBar (mai in HOME) */}
-      {showPageNavigatorBar && (
-        <div
-          id="inverted-t-page-navigator"
-          aria-label="Navigazione pagine orizzontali"
-          className="relative z-30 shrink-0 w-full bg-[#161C27]/95 backdrop-blur-xl border-t border-white/15"
-        >
-          <div
-            id="inverted-t-page-autobar"
-            aria-hidden={!isStripOpen}
-            data-no-swipe="true"
-            onPointerDown={() => scheduleAutoHide(4500)}
-            onTouchStart={() => scheduleAutoHide(4500)}
-            onMouseEnter={clearAutoHideTimer}
-            onMouseLeave={() => {
-              if (isStripOpen) scheduleAutoHide(2600);
-            }}
-            onScroll={() => scheduleAutoHide(4000)}
-            className={`w-full overflow-x-auto no-scrollbar touch-pan-x transition-[max-height,opacity] duration-200 ease-out ${
-              isStripOpen
-                ? 'max-h-12 opacity-100 border-b border-white/10'
-                : 'max-h-0 opacity-0 pointer-events-none overflow-hidden'
-            }`}
-          >
-            <div className="flex items-center gap-1.5 px-2.5 py-1.5 min-w-max">
-              {HORIZONTAL_PAGES.map((page) => {
-                const isActive = page.index === horizontalIndex;
-                return (
-                  <button
-                    key={page.id}
-                    ref={isActive ? activeItemRef : null}
-                    type="button"
-                    id={`btn-horizontal-page-${page.id}`}
-                    tabIndex={isStripOpen ? 0 : -1}
-                    onClick={() => {
-                      clearAutoHideTimer();
-                      setIsStripOpen(false);
-                      onHorizontalChange(wrapHorizontalIndex(page.index));
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                      isActive
-                        ? 'bg-white/15 border-white/40 text-white'
-                        : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:text-white hover:bg-white/[0.1]'
-                    }`}
-                  >
-                    <span
-                      className="w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{ backgroundColor: page.accentColor }}
-                      aria-hidden="true"
-                    />
-                    <span>{page.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
 
-          <div className="h-9 px-2 flex items-center justify-between gap-2">
-            <button
-              type="button"
-              id="btn-horizontal-prev"
-              data-no-swipe="true"
-              onClick={() => onHorizontalChange(wrapHorizontalIndex(horizontalIndex - 1))}
-              aria-label={`Pagina precedente: ${getHorizontalPage(horizontalIndex - 1).label}`}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-[11px] font-bold text-zinc-200 cursor-pointer shrink-0 max-w-[34%]"
-            >
-              <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate hidden sm:inline">
-                {getHorizontalPage(horizontalIndex - 1).shortLabel}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              id="btn-toggle-page-autobar"
-              data-no-swipe="true"
-              onClick={() => {
-                setIsStripOpen((prev) => {
-                  const next = !prev;
-                  if (next) scheduleAutoHide(4500);
-                  else clearAutoHideTimer();
-                  return next;
-                });
-              }}
-              aria-expanded={isStripOpen}
-              aria-controls="inverted-t-page-autobar"
-              className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-md bg-transparent hover:bg-white/[0.08] border-0 text-xs font-black text-white cursor-pointer min-w-0"
-            >
-              <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: currentPage.accentColor }}
-                aria-hidden="true"
-              />
-              <span className="truncate">{currentPage.label}</span>
-              <span className="text-[10px] font-mono font-normal text-zinc-400 shrink-0">
-                {horizontalIndex + 1}/{HORIZONTAL_PAGES.length}
-              </span>
-              {isStripOpen ? (
-                <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-              ) : (
-                <ChevronUp className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              id="btn-horizontal-next"
-              data-no-swipe="true"
-              onClick={() => onHorizontalChange(wrapHorizontalIndex(horizontalIndex + 1))}
-              aria-label={`Pagina successiva: ${getHorizontalPage(horizontalIndex + 1).label}`}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-[11px] font-bold text-zinc-200 cursor-pointer shrink-0 max-w-[34%]"
-            >
-              <span className="truncate hidden sm:inline">
-                {getHorizontalPage(horizontalIndex + 1).shortLabel}
-              </span>
-              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Segnaposto passivi bordo superiore/inferiore in HOME (gestore swipe unico in MapView3DContainer, zero blocchi sui tocchi sotto) */}
       {isHome && (

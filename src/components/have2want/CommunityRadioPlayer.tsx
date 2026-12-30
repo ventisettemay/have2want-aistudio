@@ -19,7 +19,7 @@ import {
 } from '@/lib/voiceAdService';
 import VoiceAdCreatorModal from './VoiceAdCreatorModal';
 
-export const CommunityRadioPlayer: React.FC = () => {
+export const SpotAudioPlayer: React.FC = () => {
   const [playlist, setPlaylist] = useState<VoiceAd[]>(() => getCommunityRadioPlaylist());
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -67,7 +67,7 @@ export const CommunityRadioPlayer: React.FC = () => {
         currentItem.tone,
         currentItem.bgMusic,
         () => {
-          // Passaggio automatico al prossimo brano/spot con breve pausa radiofonica
+          // Passaggio automatico al prossimo spot audio con breve pausa
           setTimeout(() => {
             setCurrentIndex((prev) => (prev + 1) % playlist.length);
           }, 3500);
@@ -112,7 +112,7 @@ export const CommunityRadioPlayer: React.FC = () => {
       {isVisible && (
       <div className="fixed bottom-16 right-3 sm:right-6 z-40 max-w-sm w-[calc(100vw-24px)] sm:w-80 transition-all duration-300">
         {isCollapsed ? (
-          // Pillola mini-radio discreta e non invasiva
+          // Pillola mini-player Spot Audio discreta e non invasiva
           <div className="bg-zinc-950/90 backdrop-blur-md border border-zinc-800 shadow-xl rounded-full px-3 py-2 flex items-center justify-between gap-2.5 text-xs text-white">
             <button
               type="button"
@@ -121,7 +121,7 @@ export const CommunityRadioPlayer: React.FC = () => {
             >
               <div className="w-2.5 h-2.5 rounded-full bg-[#00ff66] animate-pulse shrink-0" />
               <div className="min-w-0">
-                <div className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider">Radio H2W</div>
+                <div className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider">Spot Audio</div>
                 <div className="text-[11px] font-bold truncate text-zinc-200">{currentItem.title}</div>
               </div>
             </button>
@@ -130,7 +130,7 @@ export const CommunityRadioPlayer: React.FC = () => {
               <button
                 type="button"
                 onClick={handleTogglePlay}
-                aria-label={isPlaying ? 'Pausa Radio' : 'Play Radio'}
+                aria-label={isPlaying ? 'Pausa Spot Audio' : 'Play Spot Audio'}
                 className="w-7 h-7 rounded-full bg-[#00ff66] hover:bg-[#00e65c] text-black flex items-center justify-center transition-colors cursor-pointer"
               >
                 {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
@@ -138,7 +138,7 @@ export const CommunityRadioPlayer: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsCollapsed(false)}
-                aria-label="Espandi Radio"
+                aria-label="Espandi Spot Audio"
                 className="p-1 text-zinc-400 hover:text-white cursor-pointer"
               >
                 <ChevronUp className="w-4 h-4" />
@@ -146,7 +146,7 @@ export const CommunityRadioPlayer: React.FC = () => {
               <button
                 type="button"
                 onClick={handleHide}
-                aria-label="Chiudi Radio"
+                aria-label="Chiudi Spot Audio"
                 className="p-1 text-zinc-400 hover:text-rose-400 cursor-pointer text-xs font-bold leading-none"
               >
                 ×
@@ -154,21 +154,21 @@ export const CommunityRadioPlayer: React.FC = () => {
             </div>
           </div>
         ) : (
-          // Scheda radio espansa con dettagli e chiamata all'azione
+          // Scheda Spot Audio espansa con dettagli e chiamata all'azione
           <div className="bg-zinc-950/95 backdrop-blur-lg border border-zinc-800 shadow-2xl rounded-2xl p-3.5 text-xs text-white space-y-2.5">
-            {/* Top header radio */}
+            {/* Top header Spot Audio */}
             <div className="flex items-center justify-between pb-1 border-b border-zinc-800/80">
               <div className="flex items-center gap-2">
                 <Radio className="w-4 h-4 text-[#00ff66] animate-pulse" />
                 <span className="text-[11px] font-black uppercase tracking-wider text-emerald-400">
-                  Radio Comunitaria H2W · In Onda
+                  Spot Audio · In Onda
                 </span>
               </div>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => setIsCollapsed(true)}
-                  aria-label="Riduci Radio"
+                  aria-label="Riduci Spot Audio"
                   className="p-1 text-zinc-400 hover:text-white cursor-pointer"
                 >
                   <ChevronDown className="w-4 h-4" />
@@ -176,7 +176,7 @@ export const CommunityRadioPlayer: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleHide}
-                  aria-label="Chiudi Radio"
+                  aria-label="Chiudi Spot Audio"
                   className="p-1 text-zinc-400 hover:text-rose-400 cursor-pointer text-xs font-bold leading-none"
                 >
                   ×
@@ -261,4 +261,5 @@ export const CommunityRadioPlayer: React.FC = () => {
   );
 };
 
-export default CommunityRadioPlayer;
+export const CommunityRadioPlayer = SpotAudioPlayer;
+export default SpotAudioPlayer;

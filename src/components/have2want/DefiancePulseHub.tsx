@@ -20,6 +20,7 @@ import {
   UserPlus,
   UserCheck,
   Send,
+  ExternalLink,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { resolveCreatorMediaSource, publishSyncMessage } from '@/lib/freeServicesConfig';
@@ -28,6 +29,12 @@ import {
   subscribeToCloudDefiancePosts,
 } from '@/lib/firestoreService';
 import { uploadMediaToCloudinary } from '@/lib/cloudinaryUpload';
+import {
+  fetchPublicAffiliateLinks,
+  resolveTrackedAffiliateGo,
+  type AffiliateLinkClient,
+} from '@/lib/marketplaceClient';
+import { toSafeExternalUrl } from '@/lib/urlSafety';
 import DisappearingAdBanner from './DisappearingAdBanner';
 
 export type CreatorPlacementTarget = 'PIN' | 'BANNER' | 'CREATOR_SPACE';
@@ -167,18 +174,6 @@ const INITIAL_MUSIC_TRACKS: MusicTrack[] = [
 
 const INITIAL_VIDEO_REELS: VideoReelItem[] = [
   {
-    id: 'vid_1',
-    title: 'Artigiani del Legno & Rigenerazione',
-    creator: '@bottega_storica',
-    category: 'Artigianato',
-    accentHex: '#00ff66',
-    durationSec: 45,
-    description: 'Mini-documentario sul restauro e lo scambio locale a Km 0.',
-    placement: 'CREATOR_SPACE',
-    baseLikes: 128,
-    baseShares: 19,
-  },
-  {
     id: 'vid_2',
     title: 'Sessione Live Synth & Percussioni',
     creator: '@defiance_sound',
@@ -211,6 +206,7 @@ function normalizeSection(raw?: string): PulseSection {
 export default function DefiancePulseHub({
   isOpen,
   onClose,
+  currentCountryCode = 'GLOBAL',
   initialSection = 'VIDEO',
   externalCreatorVideos = [],
   onOpenVideoCreator,
@@ -270,22 +266,19 @@ export default function DefiancePulseHub({
     readJsonStorage(STORAGE_FOLLOWS_KEY, {})
   );
   const [commentsByVideo, setCommentsByVideo] = useState<Record<string, VideoCommentItem[]>>(() =>
-    readJsonStorage(STORAGE_COMMENTS_KEY, {
-      vid_1: [
-        {
-          id: 'c_init_1',
-          author: '@marco_pi',
-          text: 'Lavoro artigianale autentico, fantastico!',
-          createdAt: Date.now() - 3600000,
-        },
-      ],
-    })
+    readJsonStorage(STORAGE_COMMENTS_KEY, {})
   );
   const [shareBonusByVideo, setShareBonusByVideo] = useState<Record<string, number>>(() =>
     readJsonStorage(STORAGE_SHARES_KEY, {})
   );
   const [isCommentsDrawerOpen, setIsCommentsDrawerOpen] = useState(false);
   const [commentDraft, setCommentDraft] = useState('');
+  const [pulseAffiliateLinks, setPulseAffiliateLinks] = useState<AffiliateLinkClient[]>([]);
+  const [pendingPulseAffiliate, setPendingPulseAffiliate] = useState<{
+    url: string;
+    domain: string;
+    productId: string;
+  } | null>(null);
 
   const videoCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
@@ -293,6 +286,25 @@ export default function DefiancePulseHub({
   const touchStartXRef = useRef<number | null>(null);
   const lastWheelAtRef = useRef<number>(0);
   const lastTapAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!isOpen && !embedded) return;
+    let active = true;
+    const countryParam =
+      currentCountryCode && currentCountryCode !== 'ALL' ? currentCountryCode : 'GLOBAL';
+    void fetchPublicAffiliateLinks({
+      countryCode: countryParam,
+      limit: 6,
+    }).then((res) => {
+      if (!active) return;
+      if (res.ok) {
+        setPulseAffiliateLinks(res.data.links);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, embedded, currentCountryCode]);
 
   useEffect(() => {
     setSection(normalizeSection(initialSection));
@@ -1025,7 +1037,7 @@ export default function DefiancePulseHub({
           </div>
 
           {/* Rail Azioni TikTok a destra dentro al video */}
-          <div className="absolute right-2.5 sm:right-4 bottom-20 z-20 flex flex-col items-center gap-4 text-white">
+          <div className="absolute right-2.5 sm:right-4 top-14 bottom-20 z-20 flex flex-col items-center justify-end gap-2.5 overflow-y-auto no-scrollbar text-white">
             {/* Avatar + Segui Creator */}
             <div className="relative flex flex-col items-center">
               <button
@@ -1263,7 +1275,79 @@ export default function DefiancePulseHub({
                 Audio originale · {currentVideo.creator} · Tocca per Musica
               </span>
             </button>
+
+            {pulseAffiliateLinks.length > 0 && (() => {
+              const activeAff = pulseAffiliateLinks[activeVideoIdx % pulseAffiliateLinks.length];
+              return (
+                <button
+                  type="button"
+                  onClick={async (e) => {
+                    e.stopPropagation();
+                    const tracked = await resolveTrackedAffiliateGo(activeAff.id, currentCountryCode);
+                    const safeUrl = toSafeExternalUrl(tracked.ok ? tracked.data.targetUrl : activeAff.targetUrl);
+                    if (!safeUrl) return;
+                    setPendingPulseAffiliate({
+                      url: safeUrl,
+                      domain: activeAff.merchantDomain,
+                      productId: activeAff.productId,
+                    });
+                  }}
+                  className="flex items-center gap-1.5 bg-black/65 hover:bg-black/85 border border-white/15 px-2.5 py-1 text-[11px] font-bold text-amber-200 cursor-pointer max-w-full"
+                >
+                  <ExternalLink className="w-3 h-3 text-[#00ff66] shrink-0" />
+                  <span className="truncate">
+                    Prodotto esterno non gestito · {activeAff.merchantDomain}
+                  </span>
+                </button>
+              );
+            })()}
           </div>
+
+          {pendingPulseAffiliate && (
+            <div
+              className="absolute inset-0 z-40 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="w-full max-w-sm bg-zinc-950 border border-white/15 p-4 text-white space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-white">Stai uscendo da HAVE2WANT PLUS</span>
+                  <button
+                    type="button"
+                    onClick={() => setPendingPulseAffiliate(null)}
+                    className="p-1 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <p className="text-xs text-zinc-300 leading-relaxed">
+                  Offerta <strong className="text-white">{pendingPulseAffiliate.productId}</strong> su{' '}
+                  <strong className="text-amber-300">{pendingPulseAffiliate.domain}</strong>. Prodotto esterno non
+                  gestito da HAVE2WANT PLUS.
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPendingPulseAffiliate(null)}
+                    className="px-3 py-1.5 bg-zinc-800 text-xs font-bold text-zinc-200 border-0 cursor-pointer"
+                  >
+                    Annulla
+                  </button>
+                  <a
+                    href={toSafeExternalUrl(pendingPulseAffiliate.url) ?? undefined}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setPendingPulseAffiliate(null)}
+                    className="px-3 py-1.5 bg-[#00ff66] text-black text-xs font-black inline-flex items-center gap-1"
+                  >
+                    <span>Apri sito esterno</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Barra avanzamento video sul fondo */}
           <div className="absolute inset-x-0 bottom-0 h-1 bg-white/15 z-20">

@@ -3088,38 +3088,47 @@ export default function Globo3D({
 
     const isWeatherOnly = activeChannel === 'WEATHER' || activeChannel === 'METEO' || isoId === 'METEO_SAT';
     const isGlobalOverview = !activeChannel && !isoId;
+    const isTerritorySatellite = isoId === 'KM0_SAT' || isoId === 'GLOBAL_MARKET_SAT' || isoId === 'PUBLISH_STORE_SAT' || isoId === 'CREATOR_ADS_SAT';
 
-    const showListingsScope =
-      isGlobalOverview ||
-      hasSelectedCountry ||
-      isoId === 'KM0_SAT' ||
-      isoId === 'GLOBAL_MARKET_SAT';
-    const showChatScope = isGlobalOverview || hasSelectedCountry || isoId === 'PI_CHAT_SAT';
+    const showListingsScope = isoId
+      ? isoId === 'KM0_SAT' || isoId === 'GLOBAL_MARKET_SAT'
+      : isGlobalOverview || activeChannel === 'KM0' || activeChannel === 'SUPERMARKET' || activeChannel === 'MARKETPLACE' || (hasSelectedCountry && !activeChannel);
+    const showMerchantScope = isoId
+      ? isoId === 'PUBLISH_STORE_SAT' || isoId === 'CREATOR_ADS_SAT'
+      : !isWeatherOnly && (isGlobalOverview || isBusinessOnly || (hasSelectedCountry && !activeChannel));
+    const showChatScope = isoId
+      ? isoId === 'PI_CHAT_SAT'
+      : !isWeatherOnly && (isGlobalOverview || isChatOnly || (hasSelectedCountry && !activeChannel));
 
     if (nationalMarkersGroupRef.current) {
-      nationalMarkersGroupRef.current.visible = !isWeatherOnly;
+      nationalMarkersGroupRef.current.visible = !isWeatherOnly && (!isoId || isTerritorySatellite);
     }
 
     globeListingEntriesRef.current.forEach(({ id, group, sprite }) => {
       if (!group) return;
       const item = (listings || []).find((l) => l?.id === id);
       const isKm0Item = String(item?.category || '').toLowerCase().includes('km') || Boolean(item?.isKmZero);
-      group.visible = showListingsScope && allowedIds.has(id) && (isKm0Item ? showKm0 : showMarket);
+      const matchesChannel = !isoId && activeChannel === 'KM0'
+        ? isKm0Item
+        : !isoId && (activeChannel === 'SUPERMARKET' || activeChannel === 'MARKETPLACE')
+          ? !isKm0Item
+          : isKm0Item ? showKm0 : showMarket;
+      group.visible = showListingsScope && allowedIds.has(id) && matchesChannel;
       if (sprite) {
-        sprite.visible = Boolean(activeChannel || isoId) || (hasSelectedCountry && allowedIds.size <= 6);
+        sprite.visible = group.visible && (Boolean(activeChannel || isoId) || (hasSelectedCountry && allowedIds.size <= 6));
       }
     });
 
     globeMerchantGroupsRef.current.forEach(({ group, sprite }) => {
       if (!group) return;
-      group.visible = !isWeatherOnly && (isGlobalOverview || isBusinessOnly || hasSelectedCountry) && (showStores || showAds);
-      if (sprite) sprite.visible = isBusinessOnly;
+      group.visible = showMerchantScope && (showStores || showAds);
+      if (sprite) sprite.visible = group.visible && isBusinessOnly;
     });
 
     globeChatGroupsRef.current.forEach(({ group, sprite }) => {
       if (!group) return;
-      group.visible = !isWeatherOnly && showChatScope && showChat;
-      if (sprite) sprite.visible = isChatOnly;
+      group.visible = showChatScope && showChat;
+      if (sprite) sprite.visible = group.visible && isChatOnly;
     });
   }, [listings, activeChannel, fleetFilterState, selectedCountryId, isolatedSatelliteId]);
 

@@ -422,19 +422,6 @@ export default function VoiceNoteChat({
           </div>
         )}
 
-        {/* Avviso trasparente su persistenza Firestore / Kilo */}
-        <div className="px-4 py-2 bg-amber-950/40 border-b border-amber-500/25 flex items-center gap-2 text-xs text-amber-200">
-          <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
-          <span className="text-[11px] leading-tight">
-            <strong className="text-white font-semibold">
-              {cloudChatStatus === 'synced' ? 'Firestore attivo:' : 'Nota di stato:'}
-            </strong>{' '}
-            {cloudChatStatus === 'synced'
-              ? 'Microfono MediaRecorder e sincronizzazione Firestore attivi.'
-              : <>Microfono reale MediaRecorder attivo. La persistenza remota richiede regole Firestore su <code className="text-amber-300">chats/messages</code> lato Kilo.</>}
-          </span>
-        </div>
-
         {/* Lista Messaggi */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-4 space-y-3 bg-[#070b19]/60">
           {chatMessages.map((msg) => {

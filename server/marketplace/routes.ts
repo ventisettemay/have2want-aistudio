@@ -11,14 +11,17 @@ import {
 } from './externalEngineScaffold';
 import {
   checkOrderPaymentOnHorizon,
+  confirmExternalOrderWithPiSdkPayment,
   createExternalOrder,
   expireStaleAwaitingPaymentOrder,
   fulfillConfirmedOrderWithCode,
   getExternalOrderForActor,
+  listExternalOrdersForAdmin,
   listExternalOrdersForUser,
   transitionExternalOrderState,
   type OrderManagerEnv,
 } from './externalOrderManager';
+import { listPricedManagedCatalog } from './managedCatalog';
 import type { PriceLockDeps } from '../pricing/priceLock';
 import {
   getAffiliateEngineStatus,
@@ -133,6 +136,26 @@ export function registerMarketplaceRoutes(app: Express, deps: MarketplaceRouteDe
     return res.status(200).json({
       success: true,
       ...getExternalWalletSummary(deps.getEnv()),
+    });
+  });
+
+  app.get('/api/external/catalog', async (req: Request, res: Response) => {
+    const countryCode = typeof req.query?.countryCode === 'string' ? req.query.countryCode : undefined;
+    const result = await listPricedManagedCatalog({ countryCode });
+    if (result.ok === false && 'error' in result) {
+      return res.status(result.status).json({
+        success: false,
+        code: result.code,
+        error: result.error,
+      });
+    }
+    return res.status(200).json({
+      success: true,
+      piPriceUsd: result.piPriceUsd,
+      piPriceSource: result.piPriceSource,
+      piPriceFetchedAt: result.piPriceFetchedAt,
+      piPriceIsStale: result.piPriceIsStale,
+      items: result.items,
     });
   });
 
@@ -281,6 +304,53 @@ export function registerMarketplaceRoutes(app: Express, deps: MarketplaceRouteDe
       advanced: result.advanced,
       alreadyProcessed: result.alreadyProcessed,
       reason: result.reason,
+    });
+  });
+
+  app.post('/api/external/orders/:orderId/confirm-pi-sdk', async (req: Request, res: Response) => {
+    const user = await deps.verifyRequestUser(req);
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        code: 'AUTH_REQUIRED',
+        error: 'Autenticazione richiesta per confermare il pagamento Pi SDK.',
+      });
+    }
+
+    if (hasForbiddenClientPaymentClaim(req.body)) {
+      return res.status(400).json({
+        success: false,
+        code: 'FORBIDDEN_CLIENT_CLAIM',
+        error:
+          'Campi dichiarati dal client (status, amountPi, verified, manualTxId) non sono consentiti: la verifica avviene solo tramite api.minepi.com con paymentId.',
+      });
+    }
+
+    const env = deps.getEnv();
+    const isAdmin = hasVerifiedAdminClaim(env, user);
+    const result = await confirmExternalOrderWithPiSdkPayment({
+      orderId: String(req.params.orderId || ''),
+      paymentId: req.body?.paymentId,
+      actor: { type: isAdmin ? 'ADMIN' : 'USER', uid: user.uid, isAdmin },
+      env,
+    });
+
+    if (result.ok === false && 'error' in result) {
+      return res.status(result.status).json({
+        success: false,
+        code: result.code,
+        error: result.error,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      order: result.customerView,
+      alreadyProcessed: result.alreadyProcessed,
+      advanced: result.advanced,
+      adminNotified: result.adminNotified,
+      piSdkPaymentId: result.piSdkPaymentId,
+      txId: result.txId,
     });
   });
 
@@ -498,7 +568,47 @@ export function registerMarketplaceRoutes(app: Express, deps: MarketplaceRouteDe
     });
   });
 
-  // 7. Transizioni ordine Admin (Fase 5 — nessuna conferma manuale di pagamento ammessa)
+  // 7. Lista & Transizioni ordine Admin (Fase 5–9 — nessuna conferma manuale di pagamento ammessa)
+  app.get('/api/admin/external/orders', async (req: Request, res: Response) => {
+    const user = await deps.verifyRequestUser(req);
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        code: 'AUTH_REQUIRED',
+        error: 'Autenticazione richiesta per consultare gli ordini esterni Admin.',
+      });
+    }
+
+    const env = deps.getEnv();
+    if (!hasVerifiedAdminClaim(env, user)) {
+      return res.status(403).json({
+        success: false,
+        code: 'ADMIN_FORBIDDEN',
+        error: 'Accesso riservato agli amministratori autorizzati lato server.',
+      });
+    }
+
+    const limitParam = req.query?.limit ? Number(req.query.limit) : 50;
+    const result = await listExternalOrdersForAdmin({
+      limit: Number.isFinite(limitParam) ? limitParam : 50,
+      env,
+    });
+
+    if (result.ok === false && 'error' in result) {
+      return res.status(result.status).json({
+        success: false,
+        code: result.code,
+        error: result.error,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      orders: result.orders,
+      accountingSummary: result.accountingSummary,
+    });
+  });
+
   app.post('/api/admin/external/orders/:orderId/transition', async (req: Request, res: Response) => {
     const user = await deps.verifyRequestUser(req);
     if (!user) {
@@ -1115,6 +1225,51 @@ export function registerMarketplaceRoutes(app: Express, deps: MarketplaceRouteDe
     }
 
     return res.redirect(302, result.targetUrl);
+  });
+
+  app.get('/api/admin/affiliate/links', async (req: Request, res: Response) => {
+    const user = await deps.verifyRequestUser(req);
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        code: 'AUTH_REQUIRED',
+        error: 'Autenticazione richiesta per consultare tutti i link affiliati Admin.',
+      });
+    }
+
+    const env = deps.getEnv();
+    if (!hasVerifiedAdminClaim(env, user)) {
+      return res.status(403).json({
+        success: false,
+        code: 'ADMIN_FORBIDDEN',
+        error: 'Accesso riservato agli amministratori autorizzati lato server.',
+      });
+    }
+
+    const limitParam = req.query?.limit ? Number(req.query.limit) : 50;
+    const result = await listAffiliateCatalogLinks({
+      productId: typeof req.query?.productId === 'string' ? req.query.productId : undefined,
+      category: typeof req.query?.category === 'string' ? req.query.category : undefined,
+      countryCode: typeof req.query?.countryCode === 'string' ? req.query.countryCode : undefined,
+      partnerNetwork: typeof req.query?.partnerNetwork === 'string' ? req.query.partnerNetwork : undefined,
+      activeOnly: false,
+      limit: Number.isFinite(limitParam) ? limitParam : 50,
+      env,
+    });
+
+    if (result.ok === false && 'error' in result) {
+      return res.status(result.status).json({
+        success: false,
+        code: result.code,
+        error: result.error,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      flow: 'AFFILIATE',
+      links: result.links,
+    });
   });
 
   app.post('/api/admin/affiliate/links', async (req: Request, res: Response) => {

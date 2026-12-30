@@ -460,6 +460,7 @@ export default function MarketplaceNuovoDetailPage({
           items={autoBarItems}
           visible={isBarVisible}
           onReveal={() => setIsBarVisible(true)}
+          onHide={() => setIsBarVisible(false)}
           ariaLabel={isCardMode ? 'Comandi Card e Ricariche' : 'Comandi Market Nuovo'}
         />
 

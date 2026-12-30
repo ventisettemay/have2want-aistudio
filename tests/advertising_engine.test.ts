@@ -570,7 +570,7 @@ describe('Motore Premiazione e Punti (Punto 7)', () => {
   beforeEach(() => resetStore());
   afterEach(() => resetStore());
 
-  it('accredita punti reward all\'utente (modalità legacy esplicita lato server)', async () => {
+  it('impone sempre 0 punti in creditUserReward (nessun ramo legacy non-zero)', async () => {
     const prev = process.env.ZERO_REWARD_MODE;
     process.env.ZERO_REWARD_MODE = 'false';
     try {
@@ -584,7 +584,7 @@ describe('Motore Premiazione e Punti (Punto 7)', () => {
         idempotencyKey: 'rew_001',
       });
 
-      expect(rewardResult.reward.points).toBe(3);
+      expect(rewardResult.reward.points).toBe(0);
       expect(rewardResult.reward.type).toBe('promo_points');
       expect(rewardResult.duplicate).toBe(false);
     } finally {
