@@ -6,4 +6,3 @@ REGOLA OBBLIGATORIA E ASSOLUTA: Prima di qualsiasi azione devi leggere e rispett
 - Lavora su **UN SOLO punto alla volta** di `TODO_STATO_LAVORI.md`. Vietato usare `// TODO` o codice incompleto.
 - Prima di dichiarare chiuso un punto, verifica che `npx tsc --noEmit` e `npx vitest run` passino senza errori.
 - Chiudi ogni risposta mostrando: file modificato, dove è montato, esito test e checklist aggiornata.
-
