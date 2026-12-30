@@ -1,0 +1,32 @@
+name: Project Guardrails Check
+on:
+  push:
+jobs:
+  controllo-codice:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Controllo protezione
+        run: |
+          if git diff --name-only HEAD~1 HEAD | grep -q "^HAVE2WANT-PLUS_v2.0_2026-12-16/"; then
+            echo "ERRORE: Toccata cartella backup!"
+            exit 1
+          fi
+          DELETED=$(git diff --diff-filter=D --name-only HEAD~1 HEAD | grep -E "^(src|server)/" || true)
+          if [ -n "$DELETED" ] && [[ "${{ github.event.head_commit.message }}" != *"[ALLOW-DELETE]"* ]]; then
+            echo "ERRORE: Cancellati file in src o server!"
+            exit 1
+          fi
+          if git diff HEAD~1 HEAD | grep -E "^\+.*(\.\.\. existing|\.\.\. rest of|@ts-ignore|eslint-disable)"; then
+            echo "ERRORE: Codice tagliato!"
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: |
+          npm ci
+          npx tsc --noEmit
+          npx vitest run
