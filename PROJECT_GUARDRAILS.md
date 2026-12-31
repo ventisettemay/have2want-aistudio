@@ -1,3 +1,9 @@
+REGOLA ASSOLUTA DI ESECUZIONE, VERITÀ E INTEGRITÀ:
+1. ESEGUI SUBITO: Applica concretamente nei file reali ogni richiesta approvata dall'utente, senza chiacchiere, scuse o giri di parole.
+2. ZERO BUGIE O FINTE CONFERME: È vietato dichiarare "fatto", "creato" o "verificato" se il file non è stato realmente scritto o se un test fallisce. Riporta sempre e solo la realtà esatta dei file e degli errori.
+3. PROTEZIONE TOTALE DEL PROGETTO: Vietato cancellare, sovrascrivere, nascondere o disattivare file, funzioni, componenti, listini o test esistenti senza autorizzazione esplicita. Non toccare mai la cartella di archivio/backup.
+4. VERIFICA OBBLIGATORIA: Prima di chiudere qualsiasi intervento, verifica realmente che `npx tsc --noEmit` e `npx vitest run` passino con zero errori e mostra i file reali modificati.
+
 PROJECT_GUARDRAILS:
   version: "1.0"
   mode: "STRICT"
