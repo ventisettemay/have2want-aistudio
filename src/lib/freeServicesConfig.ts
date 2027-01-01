@@ -1,6 +1,6 @@
 // CONFIGURAZIONE SERVIZI CLIENT-SIDE A COSTO ZERO — HAVE2WANT PLUS
-// Zero backend proprietario a pagamento: WebRTC STUN Google pubblico, TURN OpenRelay fallback,
-// risoluzione media creator (File locale via ObjectURL o URL remoto verificato), e sincronizzazione BroadcastChannel.
+// Zero backend proprietario a pagamento: WebRTC STUN Google pubblico, relay TURN fornito dal
+// server quando configurato (/api/rtc/ice), media creator e sincronizzazione BroadcastChannel.
 
 export interface IceServerEntry {
   urls: string | string[];
@@ -14,21 +14,10 @@ export const GOOGLE_PUBLIC_STUN_SERVERS: IceServerEntry[] = [
   { urls: 'stun:stun2.l.google.com:19302' },
 ];
 
-export const OPENRELAY_TURN_FALLBACK_ENDPOINT =
-  'https://have2want.metered.live/api/v1/turn/credentials?apiKey=openrelayproject';
-
-export const OPENRELAY_PUBLIC_FALLBACK_SERVERS: IceServerEntry[] = [
+// Ripiego senza credenziali: solo STUN pubblici. Nessuna chiave demo nel bundle.
+export const PUBLIC_FALLBACK_STUN_SERVERS: IceServerEntry[] = [
   { urls: 'stun:stun.relay.metered.ca:80' },
-  {
-    urls: 'turn:standard.relay.metered.ca:80',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
-  {
-    urls: 'turn:standard.relay.metered.ca:443',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
+  { urls: 'stun:openrelay.metered.ca:80' },
 ];
 
 export type ResolvedMediaKind = 'object_url' | 'archive_embed' | 'direct_video' | 'direct_audio' | 'external_url' | 'invalid';

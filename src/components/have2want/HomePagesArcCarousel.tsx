@@ -5,19 +5,19 @@ import {
   type VerticalGlobeLevel,
 } from '@/lib/invertedTNavigation';
 import soccorsoImg from '@/assets/images/soccorso_emergenza_unica_1798653117784.jpg';
-import profiloImg from '@/assets/images/card_ricariche_digital_1798276947329.jpg';
-import pubblicitaImg from '@/assets/images/nuovo_tech_device_1798276945895.jpg';
-import vetrinaImg from '@/assets/images/usato_casa_arredo_1798276945411.jpg';
-import defianceImg from '@/assets/images/usato_moda_accessori_1798276945904.jpg';
-import chatImg from '@/assets/images/soccorso_antiviolenza_ascolto_1798653117755.jpg';
-import marketplaceImg from '@/assets/images/nuovo_attrezzi_mobilita_1798276947989.jpg';
+import profiloImg from '@/assets/images/home_profilo_wallet_1798761601.jpg';
+import pubblicitaImg from '@/assets/images/home_pubblicita_creator_1798761602.jpg';
+import vetrinaImg from '@/assets/images/home_vetrina_annunci_1798761603.jpg';
+import defianceImg from '@/assets/images/home_defiance_pulse_1798761604.jpg';
+import chatImg from '@/assets/images/home_chat_videochat_1798761605.jpg';
+import marketplaceImg from '@/assets/images/home_marketplace_1798761606.jpg';
 import km0Img from '@/assets/images/km0_promo_basket_1798238317152.jpg';
 import prodottiMondoImg from '@/assets/images/mondo_promo_box_1798276255705.jpg';
-import marketEsterniImg from '@/assets/images/mondo_oli_formaggi_1798276255677.jpg';
-import trackTrickImg from '@/assets/images/usato_tech_vintage_1798276945995.jpg';
-import actionFlowImg from '@/assets/images/km0_frutta_stagione_1798238316647.jpg';
+import marketEsterniImg from '@/assets/images/home_market_esterni_1798761607.jpg';
+import trackTrickImg from '@/assets/images/home_track_trick_app_1798761609.jpg';
+import actionFlowImg from '@/assets/images/home_actionflow_hub_1798761608.jpg';
 import geopoliticoImg from '@/assets/images/geopolitico_world_borders_1798806038434.jpg';
-import mappa3dImg from '@/assets/images/soccorso_polizia_ordine_1798653118490.jpg';
+import mappa3dImg from '@/assets/images/home_mappa_3d_strade_1798761610.jpg';
 import meteoLiveImg from '@/assets/images/meteo_live_radar_clouds_1798806037438.jpg';
 
 const PAGE_PREVIEW_IMAGES: Record<string, string> = {

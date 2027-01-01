@@ -16,9 +16,11 @@ import AutoTutorPill from '@/components/have2want/AutoTutorPill';
 import ProfileWalletModal from '@/components/have2want/ProfileWalletModal';
 import {
   HOME_HORIZONTAL_INDEX,
+  getHorizontalPage,
   wrapHorizontalIndex,
   wrapVerticalLevel,
 } from '@/lib/invertedTNavigation';
+import PageLogo from '@/components/have2want/PageLogo';
 import { detectUserIpGeo } from '@/lib/ipGeoService';
 import { toSafeExternalUrl } from '@/lib/urlSafety';
 import { CountrySelectorModal } from '@/components/CountrySelectorModal';
@@ -59,7 +61,6 @@ export {
 };
 import { listMarketplaceOrders } from '@/lib/marketplaceOrdersService';
 import {
-  Globe,
   Plus,
   CloudUpload,
   X,
@@ -568,13 +569,7 @@ function Have2WantPlusMain() {
             className="flex items-center gap-2 bg-transparent border-0 p-1 text-left cursor-pointer group shrink-0 focus:outline-none"
             title="Torna alla Home Globo 3D"
           >
-            <Globe className="w-4 h-4 text-[#00ff66] shrink-0" />
-            <span className="text-sm sm:text-base font-black tracking-tight text-white group-hover:text-[#00ff66] transition-colors">
-              HAVE2WANT
-            </span>
-            <span className="text-[10px] font-mono font-bold text-[#00ff66] tracking-widest">
-              PLUS
-            </span>
+            <PageLogo page={getHorizontalPage(horizontalIndex).id} compact />
           </button>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">

@@ -9,6 +9,7 @@ import {
   type PriceLockCountryOption,
 } from '../../lib/priceLockClient';
 import { executePiSdkPayment } from '../../lib/piSdkService';
+import { formatLocalCurrency } from '../../lib/formatCurrency';
 
 interface PriceLockCheckoutProps {
   initialCountryCode?: string;
@@ -19,12 +20,15 @@ interface PriceLockCheckoutProps {
 
 function formatLocalEquivalent(lock: PriceLock): string | null {
   if (!lock.localEquivalent) return null;
-  const { amount, currency } = lock.localEquivalent;
-  try {
-    return new Intl.NumberFormat('it-IT', { style: 'currency', currency }).format(amount);
-  } catch {
-    return `${amount} ${currency}`;
+  return formatLocalCurrency(lock.localEquivalent.amount, lock.localEquivalent.currency);
+}
+
+function formatPiQuote(lock: PriceLock): string {
+  const rate = lock.localEquivalent?.rate;
+  if (!lock.localEquivalent || !Number.isFinite(rate) || rate <= 0) {
+    return `quotazione ${lock.piPriceSource} del ${new Date(lock.piPriceFetchedAt).toLocaleString('it-IT')}`;
   }
+  return `1 π ≈ ${formatLocalCurrency(lock.piPriceUsd * rate, lock.localEquivalent.currency)}`;
 }
 
 function remainingLabel(expiresAt: string, nowMs: number): string {
@@ -232,12 +236,12 @@ export default function PriceLockCheckout({
                 </div>
               )}
               <div>
-                Pi usato: <span className="text-zinc-200 font-mono">{lock.piPriceUsd} USD</span>{' '}
+                Pi usato: <span className="text-zinc-200 font-mono">{formatPiQuote(lock)}</span>{' '}
                 <span className="text-zinc-500">({lock.piPriceSource}, {new Date(lock.piPriceFetchedAt).toLocaleString('it-IT')})</span>
                 {lock.piPriceIsStale && <span className="ml-1 text-amber-300 font-bold">dato in cache</span>}
               </div>
               <div>
-                B {lock.B} USD · I {lock.I} ({lock.I_source}) · fattore {lock.durationFactor} · coefficiente {lock.launchCoefficient}
+                Listino base {lock.B} · indice {lock.I} ({lock.I_source}) · fattore {lock.durationFactor} · coefficiente {lock.launchCoefficient}
               </div>
               <div className="font-mono text-zinc-500 break-all">firma {lock.signature.slice(0, 24)}…</div>
               <div className="text-zinc-500 pt-1">

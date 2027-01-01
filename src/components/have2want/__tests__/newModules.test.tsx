@@ -3,7 +3,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   GOOGLE_PUBLIC_STUN_SERVERS,
-  OPENRELAY_PUBLIC_FALLBACK_SERVERS,
+  PUBLIC_FALLBACK_STUN_SERVERS,
   resolveCreatorMediaSource,
   publishSyncMessage,
   subscribeSyncMessages,
@@ -36,7 +36,8 @@ describe('Zero-Cost Client Services & 13 Confirmed Satellites Suite', () => {
   it('configura correttamente STUN pubblici Google, media creator e BroadcastChannel', () => {
     expect(GOOGLE_PUBLIC_STUN_SERVERS.length).toBeGreaterThanOrEqual(2);
     expect(GOOGLE_PUBLIC_STUN_SERVERS[0].urls).toBe('stun:stun.l.google.com:19302');
-    expect(OPENRELAY_PUBLIC_FALLBACK_SERVERS.length).toBeGreaterThanOrEqual(2);
+    expect(PUBLIC_FALLBACK_STUN_SERVERS.length).toBeGreaterThanOrEqual(2);
+    expect(PUBLIC_FALLBACK_STUN_SERVERS.every((s) => !s.credential)).toBe(true);
 
     const archiveResolved = resolveCreatorMediaSource('https://archive.org/details/sample_clip');
     expect(archiveResolved).not.toBeNull();

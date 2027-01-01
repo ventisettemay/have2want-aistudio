@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import crypto from 'node:crypto';
+import { execSync } from 'node:child_process';
 import path from 'path';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
@@ -754,6 +755,70 @@ async function startServer() {
   </script>
 </body>
 </html>`);
+  });
+
+  // Relay WebRTC: credenziali TURN solo dal server, mai nel bundle del browser.
+  app.get('/api/rtc/ice', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const turnUrls = String(process.env.TURN_URL || '')
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+    const username = String(process.env.TURN_USERNAME || '').trim();
+    const credential = String(process.env.TURN_CREDENTIAL || '').trim();
+    const iceServers: Array<{ urls: string[]; username?: string; credential?: string }> = [
+      {
+        urls: [
+          'stun:stun.l.google.com:19302',
+          'stun:stun1.l.google.com:19302',
+          'stun:stun2.l.google.com:19302',
+        ],
+      },
+    ];
+    const turnConfigured = turnUrls.length > 0 && Boolean(username) && Boolean(credential);
+    if (turnConfigured) {
+      iceServers.push({ urls: turnUrls, username, credential });
+    }
+    res.json({ success: true, turnConfigured, iceServers });
+  });
+
+  // Identità della build servita: risponde a "quale versione è online".
+  app.get('/api/version', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    const versionFile = path.join(process.cwd(), 'dist', 'version.json');
+    try {
+      if (fs.existsSync(versionFile)) {
+        const info = JSON.parse(fs.readFileSync(versionFile, 'utf8'));
+        return res.status(200).json({ success: true, source: 'dist/version.json', ...info });
+      }
+    } catch (error) {
+      return res.status(500).json({
+        success: false,
+        error: `version.json illeggibile: ${(error as Error)?.message || 'errore'}`,
+      });
+    }
+    const git = (command: string) => {
+      try {
+        return execSync(`git ${command}`, {
+          cwd: process.cwd(),
+          stdio: ['ignore', 'pipe', 'ignore'],
+        })
+          .toString()
+          .trim();
+      } catch {
+        return '';
+      }
+    };
+    const commit = process.env.GIT_COMMIT || process.env.GITHUB_SHA || git('rev-parse HEAD') || 'unknown';
+    return res.status(200).json({
+      success: true,
+      source: 'runtime-git',
+      commit,
+      shortCommit: commit.slice(0, 7),
+      branch: process.env.GIT_BRANCH || process.env.GITHUB_REF_NAME || git('rev-parse --abbrev-ref HEAD') || 'unknown',
+      builtAt: new Date().toISOString(),
+      dirty: Boolean(git('status --porcelain')),
+    });
   });
 
   // Health check

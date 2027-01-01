@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   setDoc,
   updateDoc,
   onSnapshot,
@@ -13,6 +14,7 @@ import {
   deleteField,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
+import { buildShopId } from './shopIdentity';
 import { HaveWantListing } from '../types';
 
 const LISTINGS_COLLECTION = 'listings';
@@ -154,6 +156,26 @@ export async function publishListingToCloud(listing: HaveWantListing): Promise<b
 }
 
 /**
+ * Un esercente = un negozio = un QR: riusa il negozio già intestato all'utente,
+ * altrimenti deriva l'id dall'uid (mai da tempo o random).
+ */
+export async function resolveShopIdForOwner(rawUid: string): Promise<string> {
+  const uid = String(rawUid || '').trim();
+  if (!uid) return '';
+  const derived = buildShopId(uid);
+  try {
+    const snap = await getDocs(
+      query(collection(db, SHOPS_COLLECTION), where('ownerUid', '==', uid), limit(1))
+    );
+    const existingId = snap.docs[0]?.id;
+    if (existingId && /^[A-Za-z0-9_-]{1,128}$/.test(existingId)) return existingId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, SHOPS_COLLECTION, { silentReturn: true });
+  }
+  return derived;
+}
+
+/**
  * Persiste e ascolta i negozi / attività sponsorizzate su Cloud Firestore
  */
 export async function publishShopToCloud(shop: Record<string, any>): Promise<boolean> {
@@ -163,7 +185,8 @@ export async function publishShopToCloud(shop: Record<string, any>): Promise<boo
     console.warn('[Firestore] Utente non autenticato su Firebase Auth: negozio salvato solo in locale.');
     return false;
   }
-  const shopId = shop.id || `biz_${Date.now()}_${generateFirestoreSuffix(4)}`;
+  const shopId =
+    shop.id || buildShopId(authenticatedUid) || `biz_${Date.now()}_${generateFirestoreSuffix(4)}`;
   const path = `${SHOPS_COLLECTION}/${shopId}`;
   try {
     const docRef = doc(db, SHOPS_COLLECTION, shopId);

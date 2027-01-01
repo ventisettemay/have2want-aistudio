@@ -14,6 +14,7 @@ import PriceLockCheckout from '@/components/have2want/PriceLockCheckout';
 import { resolveApiUrl } from '@/lib/apiConfig';
 import { getClientAuthHeaders } from '@/lib/clientAuthHeaders';
 import { auth } from '@/lib/firebase';
+import { resolveShopIdForOwner } from '@/lib/firestoreService';
 import { fetchPricingQuote, resolvePricingCountryCode } from '@/lib/priceLockClient';
 import { useRewardedAd } from '@/lib/useRewardedAd';
 import {
@@ -276,7 +277,7 @@ export default function BusinessSponsorModal({
       }
 
       const effectivePromo = promo.trim() || 'Vetrina attiva su Have2Want Plus';
-      const shopId = generateValidShopId('biz');
+      const shopId = (await resolveShopIdForOwner(currentUid)) || generateValidShopId('biz');
       const { publicPath } = buildMerchantPublicUrls(shopId);
       const baseBiz = {
         id: shopId,

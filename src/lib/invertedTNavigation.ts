@@ -47,7 +47,7 @@ export const HORIZONTAL_PAGES: readonly HorizontalPageDef[] = [
   { index: 2, id: 'pubblicita', label: 'Pubblicità', shortLabel: 'Pubblicità', accentColor: '#ffd700', satelliteId: 'CREATOR_ADS_SAT' },
   { index: 3, id: 'vetrina_pin', label: 'Vetrina Annunci', shortLabel: 'Vetrina Annunci', accentColor: '#8b5cf6', satelliteId: 'PUBLISH_STORE_SAT' },
   { index: 4, id: 'defiance', label: 'DefiancePulse', shortLabel: 'DefiancePulse', accentColor: '#ec4899', satelliteId: 'DEFIANCE_PULSE_SAT' },
-  { index: 5, id: 'chat', label: 'Chat', shortLabel: 'Chat', accentColor: '#06b6d4', satelliteId: 'PI_CHAT_SAT' },
+  { index: 5, id: 'chat', label: 'Chat & Videochat', shortLabel: 'Chat & Videochat', accentColor: '#06b6d4', satelliteId: 'PI_CHAT_SAT' },
   { index: 6, id: 'home', label: 'HOME', shortLabel: 'HOME', accentColor: '#00ff66' },
   { index: 7, id: 'marketplace', label: 'Marketplace', shortLabel: 'Marketplace', accentColor: '#10b981', satelliteId: 'GLOBAL_MARKET_SAT' },
   { index: 8, id: 'km0', label: 'Km0', shortLabel: 'Km0', accentColor: '#22c55e', satelliteId: 'KM0_SAT' },

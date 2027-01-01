@@ -4,9 +4,12 @@ import * as maplibregl from 'maplibre-gl';
 import mapLibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { logBuildInfo } from './lib/buildInfo';
 import { H2WProvider } from './lib/h2wContext';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './index.css';
+
+logBuildInfo();
 
 const effectiveMapLibreWorkerUrl = import.meta.env.DEV
   ? '/__maplibre-worker/maplibre-gl-worker.mjs'
