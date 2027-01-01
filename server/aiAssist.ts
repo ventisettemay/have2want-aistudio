@@ -447,27 +447,31 @@ async function tryGroq(promptText: string, env?: AiAssistEnv): Promise<Record<st
   const groqKey = (env?.GROQ_API_KEY ?? process.env.GROQ_API_KEY ?? '').trim();
   if (!isConfiguredSecret(groqKey)) return null;
 
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${groqKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: 'llama-3.3-70b-versatile',
-      temperature: 0.3,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: 'Rispondi sempre e solo con JSON valido in italiano.' },
-        { role: 'user', content: promptText },
-      ],
-    }),
-  });
+  try {
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${groqKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'llama-3.3-70b-versatile',
+        temperature: 0.3,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: 'Rispondi sempre e solo con JSON valido in italiano.' },
+          { role: 'user', content: promptText },
+        ],
+      }),
+    });
 
-  if (!res.ok) return null;
-  const payload: any = await res.json();
-  const content = payload?.choices?.[0]?.message?.content || '';
-  return safeJsonParse(content);
+    if (!res.ok) return null;
+    const payload: any = await res.json();
+    const content = payload?.choices?.[0]?.message?.content || '';
+    return safeJsonParse(content);
+  } catch {
+    return null;
+  }
 }
 
 async function tryCloudflareAi(promptText: string, env?: AiAssistEnv): Promise<Record<string, any> | null> {
@@ -479,24 +483,28 @@ async function tryCloudflareAi(promptText: string, env?: AiAssistEnv): Promise<R
     accountId
   )}/ai/run/@cf/meta/llama-3.1-8b-instruct`;
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      messages: [
-        { role: 'system', content: 'Rispondi esclusivamente con un oggetto JSON valido.' },
-        { role: 'user', content: promptText },
-      ],
-    }),
-  });
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messages: [
+          { role: 'system', content: 'Rispondi esclusivamente con un oggetto JSON valido.' },
+          { role: 'user', content: promptText },
+        ],
+      }),
+    });
 
-  if (!res.ok) return null;
-  const payload: any = await res.json();
-  const raw = payload?.result?.response || '';
-  return safeJsonParse(raw);
+    if (!res.ok) return null;
+    const payload: any = await res.json();
+    const raw = payload?.result?.response || '';
+    return safeJsonParse(raw);
+  } catch {
+    return null;
+  }
 }
 
 async function tryOpenRouter(promptText: string, env?: AiAssistEnv): Promise<Record<string, any> | null> {

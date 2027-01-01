@@ -207,37 +207,44 @@ export default function PriceLockCheckout({
             <div>
               <div className="text-[10px] uppercase tracking-wide text-emerald-300/80">Importo bloccato</div>
               <div className="text-xl font-black text-[#00ff66] font-mono">{lock.amountPi} π</div>
+              {localEquivalent && (
+                <div className="text-[11px] text-zinc-200 font-semibold">≈ {localEquivalent}</div>
+              )}
             </div>
-            <div className="text-right text-[10px] text-zinc-400 space-y-0.5">
+            <div className="text-right text-[10px] text-zinc-300 space-y-0.5">
               <div>{lock.countryName} · {lock.durationDays} giorni</div>
-              <div>valido ancora {remainingLabel(lock.expiresAt, nowMs)}</div>
+              <div className="font-mono text-emerald-300">Valido {remainingLabel(lock.expiresAt, nowMs)}</div>
             </div>
           </div>
 
-          <div className="text-[10px] text-zinc-400 space-y-0.5">
-            {localEquivalent ? (
+          <details className="text-[10px] text-zinc-400">
+            <summary className="cursor-pointer select-none text-zinc-400 hover:text-zinc-200 font-semibold">
+              Dettagli tecnici e firma
+            </summary>
+            <div className="mt-1.5 space-y-0.5 pl-1 border-l border-zinc-800">
+              {localEquivalent ? (
+                <div>
+                  Cambio {lock.localEquivalent?.rate} del {lock.localEquivalent?.rateDate} ({lock.localEquivalent?.source})
+                </div>
+              ) : (
+                <div>
+                  Valuta locale non disponibile ({lock.currencyFallback ? 'non coperta' : 'assente'}).
+                </div>
+              )}
               <div>
-                Equivalente indicativo: <span className="text-zinc-200 font-semibold">{localEquivalent}</span>{' '}
-                <span className="text-zinc-500">
-                  (cambio {lock.localEquivalent?.rate} del {lock.localEquivalent?.rateDate}, {lock.localEquivalent?.source})
-                </span>
+                Pi usato: <span className="text-zinc-200 font-mono">{lock.piPriceUsd} USD</span>{' '}
+                <span className="text-zinc-500">({lock.piPriceSource}, {new Date(lock.piPriceFetchedAt).toLocaleString('it-IT')})</span>
+                {lock.piPriceIsStale && <span className="ml-1 text-amber-300 font-bold">dato in cache</span>}
               </div>
-            ) : (
               <div>
-                Equivalente locale non disponibile: mostrato solo in USD (
-                {lock.currencyFallback ? 'valuta non coperta' : 'nessuna valuta'}).
+                B {lock.B} USD · I {lock.I} ({lock.I_source}) · fattore {lock.durationFactor} · coefficiente {lock.launchCoefficient}
               </div>
-            )}
-            <div>
-              Pi usato: <span className="text-zinc-200 font-mono">{lock.piPriceUsd} USD</span>{' '}
-              <span className="text-zinc-500">({lock.piPriceSource}, {new Date(lock.piPriceFetchedAt).toLocaleString('it-IT')})</span>
-              {lock.piPriceIsStale && <span className="ml-1 text-amber-300 font-bold">dato in cache</span>}
+              <div className="font-mono text-zinc-500 break-all">firma {lock.signature.slice(0, 24)}…</div>
+              <div className="text-zinc-500 pt-1">
+                Prezzo calcolato e firmato dal server con la quotazione Pi del momento.
+              </div>
             </div>
-            <div>
-              B {lock.B} USD · I {lock.I} ({lock.I_source}) · fattore {lock.durationFactor} · coefficiente {lock.launchCoefficient}
-            </div>
-            <div className="font-mono text-zinc-500 break-all">firma {lock.signature.slice(0, 24)}…</div>
-          </div>
+          </details>
 
           {isExpired && (
             <div className="text-[11px] text-amber-300 font-bold">Blocco scaduto: richiedi un nuovo prezzo.</div>
@@ -260,11 +267,6 @@ export default function PriceLockCheckout({
           {paymentMessage && <div className="text-[11px] text-emerald-300">{paymentMessage}</div>}
         </div>
       )}
-
-      <div className="text-[10px] text-zinc-500 leading-relaxed">
-        Il prezzo è calcolato e firmato dal server con la quotazione Pi del momento. Il checkout paga solo questo
-        importo: nessun ricalcolo nel browser e nessuna fiducia nell&apos;importo dichiarato dal client.
-      </div>
     </div>
   );
 }

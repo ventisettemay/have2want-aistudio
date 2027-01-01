@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Store,
   X,
@@ -19,6 +19,7 @@ import {
   ExternalLink,
   Award,
   Lock,
+  Download,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { classifyMerchantPin, computeMerchantTransparency, MerchantPinCategory } from '@/lib/merchantPinClassifier';
@@ -33,8 +34,10 @@ import {
 } from '@/lib/merchantPublicSyncService';
 import VideoBannerAndPin from './VideoBannerAndPin';
 import PageHeader from './PageHeader';
+import ShowcaseAutoBar, { type ShowcaseAutoBarItem } from './ShowcaseAutoBar';
 import VerifiedReviewModal from './VerifiedReviewModal';
 import DisappearingAdBanner from './DisappearingAdBanner';
+import BusinessSponsorModal from './BusinessSponsorModal';
 
 export interface MerchantBusinessItem {
   id: string;
@@ -73,6 +76,7 @@ export interface MerchantBusinessItem {
   trialStartedAt?: string;
   trialEndsAt?: string;
   publicPageDisabled?: boolean;
+  countryCode?: string;
 }
 
 interface MerchantDetailModalProps {
@@ -86,6 +90,7 @@ interface MerchantDetailModalProps {
   onNavigateToBusiness?: (biz: MerchantBusinessItem) => void;
   onOpenPromoteModal?: () => void;
   embedded?: boolean;
+  countryCode?: string;
 }
 
 type CategoryFilter = 'ALL' | MerchantPinCategory;
@@ -101,11 +106,15 @@ export default function MerchantDetailModal({
   onNavigateToBusiness,
   onOpenPromoteModal,
   embedded = false,
+  countryCode = 'GLOBAL',
 }: MerchantDetailModalProps) {
   const [filterCategory, setFilterCategory] = useState<CategoryFilter>('ALL');
+  const [barVisible, setBarVisible] = useState(true);
+  const lastScrollTopRef = useRef(0);
   const [piAmount, setPiAmount] = useState<string>('0.5');
   const [isPayingPi, setIsPayingPi] = useState(false);
   const [showReviewsModal, setShowReviewsModal] = useState(false);
+  const [showSponsorModal, setShowSponsorModal] = useState(false);
   const [showPublicQr, setShowPublicQr] = useState(false);
   const [qrSvgMarkup, setQrSvgMarkup] = useState<string | null>(null);
   const [qrLoadState, setQrLoadState] = useState<'idle' | 'loading' | 'ready' | 'missing'>('idle');
@@ -221,6 +230,36 @@ export default function MerchantDetailModal({
               : 'relative w-full max-w-2xl bg-zinc-950 border-0 rounded-2xl overflow-hidden flex flex-col max-h-[92vh] text-white'
           }
         >
+          <div className="px-4 py-2.5 border-b border-zinc-900 flex items-center justify-between gap-2 bg-black shrink-0">
+            <PageHeader icon={<Store className="w-4 h-4" />} title="Vetrina Annunci" className="p-0" />
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  if (onOpenPromoteModal) {
+                    onOpenPromoteModal();
+                  } else {
+                    setShowSponsorModal(true);
+                  }
+                }}
+                className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-black flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                title="Promuovi o ripubblica attività con BusinessSponsorModal"
+              >
+                <Megaphone className="w-3.5 h-3.5" />
+                <span>Promuovi / Ripubblica</span>
+              </button>
+              {!embedded && onClose && (
+                <button
+                  onClick={onClose}
+                  className="min-h-[36px] min-w-[36px] bg-transparent border-0 text-zinc-300 hover:text-white cursor-pointer shrink-0 flex items-center justify-center"
+                  title="Chiudi scheda"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="px-5 py-4 border-b border-zinc-900 flex items-start justify-between gap-3 bg-black shrink-0">
             <div className="flex items-start gap-3 min-w-0">
               <div className="w-12 h-12 rounded-xl bg-zinc-950 flex items-center justify-center text-2xl shrink-0">
@@ -280,7 +319,7 @@ export default function MerchantDetailModal({
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-5 space-y-4 text-xs">
-            <DisappearingAdBanner placement="vetrina_pin" />
+            <DisappearingAdBanner placement="vetrina_pin" countryCode={selectedBusiness?.countryCode || countryCode} />
             {(activeVideoUrl || selectedBusiness.hasAd || selectedBusiness.isAd) && (
               <VideoBannerAndPin
                 mode="BANNER"
@@ -492,6 +531,69 @@ export default function MerchantDetailModal({
                     <QrCode className="w-3.5 h-3.5 text-[#00ff66]" />
                     <span>{showPublicQr ? 'Nascondi QR' : 'QR Vetrina'}</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const urls = buildMerchantPublicUrls(selectedBusiness.id);
+                      const safeName = String(selectedBusiness.name || selectedBusiness.id || 'negozio')
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]+/g, '-')
+                        .replace(/^-|-$/g, '') || 'negozio';
+                      try {
+                        let svgText = qrSvgMarkup;
+                        if (!svgText) {
+                          const res = await fetch(urls.qrSvgPath, { cache: 'no-store' });
+                          if (!res.ok) throw new Error('QR non ancora disponibile');
+                          svgText = await res.text();
+                          setQrSvgMarkup(svgText);
+                          setQrLoadState('ready');
+                        }
+                        const svgBlob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
+                        const svgUrl = URL.createObjectURL(svgBlob);
+                        try {
+                          const img = new Image();
+                          await new Promise<void>((resolve, reject) => {
+                            img.onload = () => resolve();
+                            img.onerror = () => reject(new Error('Canvas decode failed'));
+                            img.src = svgUrl;
+                          });
+                          const size = 512;
+                          const canvas = document.createElement('canvas');
+                          canvas.width = size;
+                          canvas.height = size;
+                          const ctx = canvas.getContext('2d');
+                          if (!ctx) throw new Error('Canvas unavailable');
+                          ctx.fillStyle = '#ffffff';
+                          ctx.fillRect(0, 0, size, size);
+                          ctx.drawImage(img, 0, 0, size, size);
+                          const pngUrl = canvas.toDataURL('image/png');
+                          const a = document.createElement('a');
+                          a.href = pngUrl;
+                          a.download = `qr-${safeName}.png`;
+                          document.body.appendChild(a);
+                          a.click();
+                          document.body.removeChild(a);
+                          toast.success('QR Code PNG scaricato!');
+                        } catch {
+                          const a = document.createElement('a');
+                          a.href = svgUrl;
+                          a.download = `qr-${safeName}.svg`;
+                          document.body.appendChild(a);
+                          a.click();
+                          document.body.removeChild(a);
+                          toast.success('QR Code SVG scaricato!');
+                        } finally {
+                          URL.revokeObjectURL(svgUrl);
+                        }
+                      } catch {
+                        toast.error('Salva prima l’attività su Firestore per scaricare il QR.');
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#00ff66]" />
+                    <span>Scarica QR</span>
+                  </button>
                 </div>
 
                 {showPublicQr && (
@@ -583,16 +685,86 @@ export default function MerchantDetailModal({
           onClose={() => setShowReviewsModal(false)}
           sellerUsername={selectedBusiness.id || selectedBusiness.name}
         />
+        <BusinessSponsorModal
+          isOpen={showSponsorModal}
+          onClose={() => setShowSponsorModal(false)}
+          onAddSponsoredBusiness={() => {
+            setShowSponsorModal(false);
+            toast.success('Attività registrata con successo!');
+          }}
+          currentLocation={{
+            lat: selectedBusiness?.lat || 0,
+            lng: selectedBusiness?.lng || 0,
+            city: selectedBusiness?.city || '',
+            region: selectedBusiness?.region || '',
+            countryCode: selectedBusiness?.countryCode || countryCode || 'GLOBAL',
+          }}
+        />
       </div>
     );
   }
+
+  const handleBodyScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const nextTop = e.currentTarget.scrollTop;
+    const prevTop = lastScrollTopRef.current;
+    if (nextTop > 40 && nextTop > prevTop + 6) {
+      setBarVisible(false);
+    } else if (nextTop < prevTop - 6 || nextTop <= 16) {
+      setBarVisible(true);
+    }
+    lastScrollTopRef.current = nextTop;
+  };
+
+  const firstFlyerAll = enrichedBusinesses.find((e) => e.biz.flyerUrl)?.biz.flyerUrl;
+  const firstFlyerDouble = enrichedBusinesses.find((e) => e.visual.type === 'DOUBLE_RING' && e.biz.flyerUrl)?.biz.flyerUrl;
+  const firstFlyerPi = enrichedBusinesses.find((e) => e.visual.type === 'PI_ACCEPTED' && e.biz.flyerUrl)?.biz.flyerUrl;
+  const firstFlyerAd = enrichedBusinesses.find((e) => e.visual.type === 'AD_ONLY' && e.biz.flyerUrl)?.biz.flyerUrl;
+
+  const vetrinaBarItems: ShowcaseAutoBarItem[] = [
+    {
+      id: 'vetrina_all',
+      label: `Tutti (${counts.ALL})`,
+      imageSrc: firstFlyerAll,
+      icon: <Store className="w-4 h-4 shrink-0" />,
+      active: filterCategory === 'ALL',
+      accent: 'emerald',
+      onSelect: () => setFilterCategory('ALL'),
+    },
+    {
+      id: 'vetrina_double',
+      label: `Pi + Promo (${counts.DOUBLE_RING})`,
+      imageSrc: firstFlyerDouble,
+      icon: <Award className="w-4 h-4 shrink-0" />,
+      active: filterCategory === 'DOUBLE_RING',
+      accent: 'amber',
+      onSelect: () => setFilterCategory('DOUBLE_RING'),
+    },
+    {
+      id: 'vetrina_pi',
+      label: `Accetta Pi (${counts.PI_ACCEPTED})`,
+      imageSrc: firstFlyerPi,
+      icon: <Coins className="w-4 h-4 shrink-0" />,
+      active: filterCategory === 'PI_ACCEPTED',
+      accent: 'sky',
+      onSelect: () => setFilterCategory('PI_ACCEPTED'),
+    },
+    {
+      id: 'vetrina_ad',
+      label: `Solo Pubblicità (${counts.AD_ONLY})`,
+      imageSrc: firstFlyerAd,
+      icon: <Megaphone className="w-4 h-4 shrink-0" />,
+      active: filterCategory === 'AD_ONLY',
+      accent: 'amber',
+      onSelect: () => setFilterCategory('AD_ONLY'),
+    },
+  ];
 
   // VISTA 2: ELENCO SATELLITE BUSINESS_ADS_SAT (3 TIER DISTINTI)
   return (
     <div
       className={
         embedded
-          ? 'w-full h-full flex flex-col items-center p-2 sm:p-5 bg-black overflow-hidden'
+          ? 'w-full h-full flex flex-col items-center bg-black overflow-hidden'
           : 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200'
       }
     >
@@ -603,99 +775,55 @@ export default function MerchantDetailModal({
             : 'relative w-full max-w-3xl bg-zinc-950 border-0 rounded-2xl overflow-hidden flex flex-col max-h-[90vh] text-white'
         }
       >
-        {!embedded ? (
-          <div className="px-4 py-3 border-b border-zinc-900 flex items-center justify-between gap-3">
-            <PageHeader icon={<Store className="w-5 h-5" />} title="Vetrina Commercianti & Convenzioni Pi" className="p-0" />
-            <div className="flex items-center gap-2 shrink-0">
-              {onOpenPromoteModal && (
-                <button
-                  onClick={() => {
-                    onClose?.();
-                    onOpenPromoteModal();
-                  }}
-                  className="px-3 py-1.5 text-[#00ff66] hover:underline text-xs font-black flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Promuovi Attività</span>
-                </button>
-              )}
-              {onClose && (
-                <button
-                  onClick={onClose}
-                  className="p-2 text-zinc-400 hover:text-white cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          </div>
-        ) : (
-          onOpenPromoteModal && (
-            <div className="px-4 py-2 flex items-center justify-end border-b border-zinc-900">
+        <div className="px-4 py-2.5 border-b border-zinc-900 flex items-center justify-between gap-2 bg-black shrink-0">
+          <PageHeader icon={<Store className="w-4 h-4" />} title="Vetrina Annunci" className="p-0" />
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => {
+                if (onOpenPromoteModal) {
+                  if (!embedded) onClose?.();
+                  onOpenPromoteModal();
+                } else {
+                  setShowSponsorModal(true);
+                }
+              }}
+              className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-black flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              title="Promuovi o ripubblica attività con BusinessSponsorModal"
+            >
+              <Megaphone className="w-3.5 h-3.5" />
+              <span>Promuovi / Ripubblica</span>
+            </button>
+            {!embedded && onClose && (
               <button
-                onClick={onOpenPromoteModal}
-                className="text-[#00ff66] hover:underline text-xs font-black flex items-center gap-1 cursor-pointer"
+                onClick={onClose}
+                className="p-2 text-zinc-400 hover:text-white cursor-pointer"
+                aria-label="Chiudi vetrina"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Promuovi Attività</span>
+                <X className="w-4 h-4" />
               </button>
-            </div>
-          )
-        )}
-
-        {/* Filtri Categoria Pin senza cornici */}
-        <div className="px-4 sm:px-6 py-2.5 border-b border-zinc-900 flex flex-wrap items-center gap-5 bg-black shrink-0">
-          <button
-            onClick={() => setFilterCategory('ALL')}
-            className={`pb-1 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
-              filterCategory === 'ALL'
-                ? 'border-white text-white'
-                : 'border-transparent text-zinc-400 hover:text-white'
-            }`}
-          >
-            Tutti ({counts.ALL})
-          </button>
-          <button
-            onClick={() => setFilterCategory('DOUBLE_RING')}
-            className={`pb-1 text-xs font-bold cursor-pointer border-b-2 transition-colors flex items-center gap-1.5 ${
-              filterCategory === 'DOUBLE_RING'
-                ? 'border-amber-400 text-amber-300 font-black'
-                : 'border-transparent text-zinc-400 hover:text-amber-300'
-            }`}
-          >
-            <span>👑</span>
-            <span>Doppio Anello Pi+Promo ({counts.DOUBLE_RING})</span>
-          </button>
-          <button
-            onClick={() => setFilterCategory('PI_ACCEPTED')}
-            className={`pb-1 text-xs font-bold cursor-pointer border-b-2 transition-colors flex items-center gap-1.5 ${
-              filterCategory === 'PI_ACCEPTED'
-                ? 'border-purple-400 text-purple-300 font-black'
-                : 'border-transparent text-zinc-400 hover:text-purple-300'
-            }`}
-          >
-            <span>🪙</span>
-            <span>Accetta Pi ({counts.PI_ACCEPTED})</span>
-          </button>
-          <button
-            onClick={() => setFilterCategory('AD_ONLY')}
-            className={`pb-1 text-xs font-bold cursor-pointer border-b-2 transition-colors flex items-center gap-1.5 ${
-              filterCategory === 'AD_ONLY'
-                ? 'border-amber-300 text-amber-200 font-black'
-                : 'border-transparent text-zinc-400 hover:text-amber-200'
-            }`}
-          >
-            <span>📢</span>
-            <span>Solo Pubblicità ({counts.AD_ONLY})</span>
-          </button>
+            )}
+          </div>
         </div>
 
+        <ShowcaseAutoBar
+          items={vetrinaBarItems}
+          visible={barVisible}
+          onReveal={() => setBarVisible(true)}
+          onHide={() => setBarVisible(false)}
+          ariaLabel="Vetrina Annunci"
+          autoRotate={true}
+          accentTheme="amber"
+        />
+
         <div className="px-4 sm:px-6 pt-3 shrink-0">
-          <DisappearingAdBanner placement="vetrina_pin" />
+          <DisappearingAdBanner placement="vetrina_pin" countryCode={countryCode} />
         </div>
 
         {/* Griglia Esercizi Commerciali fotografica senza cornici LED */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div
+          onScroll={handleBodyScroll}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-4"
+        >
           {filteredList.map(({ biz, visual }) => (
             <div
               key={biz.id}
@@ -755,6 +883,21 @@ export default function MerchantDetailModal({
           ))}
         </div>
       </div>
+      <BusinessSponsorModal
+        isOpen={showSponsorModal}
+        onClose={() => setShowSponsorModal(false)}
+        onAddSponsoredBusiness={() => {
+          setShowSponsorModal(false);
+          toast.success('Attività registrata con successo!');
+        }}
+        currentLocation={{
+          lat: 0,
+          lng: 0,
+          city: '',
+          region: '',
+          countryCode: countryCode || 'GLOBAL',
+        }}
+      />
     </div>
   );
 }

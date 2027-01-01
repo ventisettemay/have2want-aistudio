@@ -32,7 +32,7 @@ import {
   satelliteEngine,
 } from '@/lib/satelliteModularEngine';
 import { subscribeSyncMessages } from '@/lib/freeServicesConfig';
-import { COUNTRIES } from '@/data/countries';
+import { COUNTRIES, getCountryForListing } from '@/data/countries';
 import { SPONSORED_BUSINESSES, ITALIAN_REGIONS } from '@/data/regions';
 import {
   WORLD_COUNTRIES,
@@ -304,7 +304,6 @@ export default function MapView3DContainer({
   openMarketIntentTrigger = 0,
   onReportAbuse,
   onOpenCarpool,
-  onOpenMeetingPoints,
   onOpenDriveBackup,
   onOpenSettings,
   onOpenSearch,
@@ -648,6 +647,7 @@ export default function MapView3DContainer({
       setSelectedCountry(null);
       setTargetCoords(null);
       setIdentifiedZone(null);
+      setExternalCountryCode('GLOBAL');
     }
   }, [selectedCountryId, countrySelectTrigger, resetWorldTrigger]);
 
@@ -798,9 +798,62 @@ export default function MapView3DContainer({
     if (onResetToWorld) onResetToWorld();
   };
 
+  const activeCountryIso = useMemo(() => {
+    const raw = String(selectedCountry?.code || safeGeoContext.countryCode || '').trim().toUpperCase();
+    return raw && raw !== 'GLOBAL' && raw !== 'ALL' && raw !== 'GLOBO' ? raw : null;
+  }, [selectedCountry?.code, safeGeoContext.countryCode]);
+
+  const activeCountryNameLower = useMemo(
+    () => String(selectedCountry?.name || '').trim().toLowerCase(),
+    [selectedCountry?.name]
+  );
+
+  const matchesActiveCountry = useCallback(
+    (item) => {
+      if (!activeCountryIso) return true;
+      if (!item) return false;
+      const itemIso = String(item.countryCode || item.country_code || item.iso2 || '').trim().toUpperCase();
+      if (itemIso) return itemIso === activeCountryIso;
+      const itemCountry = String(item.country || item.countryName || '').trim().toLowerCase();
+      if (itemCountry && activeCountryNameLower) {
+        return (
+          itemCountry === activeCountryNameLower ||
+          itemCountry.includes(activeCountryNameLower) ||
+          activeCountryNameLower.includes(itemCountry)
+        );
+      }
+      const matched = getCountryForListing(item, COUNTRIES);
+      if (matched?.code || matched?.id) {
+        return String(matched.code || matched.id).trim().toUpperCase() === activeCountryIso;
+      }
+      return false;
+    },
+    [activeCountryIso, activeCountryNameLower]
+  );
+
+  const countryScopedListings = useMemo(
+    () => (activeCountryIso ? listings.filter(matchesActiveCountry) : listings),
+    [listings, activeCountryIso, matchesActiveCountry]
+  );
+
+  const countryScopedBusinesses = useMemo(
+    () => (activeCountryIso ? sponsoredBusinesses.filter(matchesActiveCountry) : sponsoredBusinesses),
+    [sponsoredBusinesses, activeCountryIso, matchesActiveCountry]
+  );
+
+  const countryScopedCommercialAds = useMemo(
+    () => (activeCountryIso ? h2wCommercialAds.filter(matchesActiveCountry) : h2wCommercialAds),
+    [h2wCommercialAds, activeCountryIso, matchesActiveCountry]
+  );
+
+  const countryScopedCreatorVideos = useMemo(
+    () => (activeCountryIso ? defianceCreatorVideos.filter(matchesActiveCountry) : defianceCreatorVideos),
+    [defianceCreatorVideos, activeCountryIso, matchesActiveCountry]
+  );
+
   const filteredListings = useMemo(() => {
     let result = filterVisibleListings({
-      listings,
+      listings: countryScopedListings,
       activeFilter: filter,
       searchQuery,
       userLocation: safeGeoContext.coords,
@@ -855,7 +908,7 @@ export default function MapView3DContainer({
     }
 
     return result;
-  }, [listings, filter, searchQuery, safeGeoContext.coords, proximityPreference, isDiscreetMode, activeSatellite]);
+  }, [countryScopedListings, filter, searchQuery, safeGeoContext.coords, proximityPreference, isDiscreetMode, activeSatellite]);
 
   const handleZoneIdentified = (countryData) => {
     if (!countryData) return;
@@ -1055,6 +1108,8 @@ export default function MapView3DContainer({
       viewportTouchStartRef.current = {
         x,
         y,
+        lastX: x,
+        lastY: y,
         target,
         isTouch,
         inTopBand,
@@ -1125,6 +1180,14 @@ export default function MapView3DContainer({
       beginGesture(t.clientX, t.clientY, e.target, true, e);
     };
 
+    const onWindowTouchMove = (e) => {
+      const start = viewportTouchStartRef.current;
+      if (!start || !start.isTouch || e.touches?.length !== 1) return;
+      const t = e.touches[0];
+      start.lastX = t.clientX;
+      start.lastY = t.clientY;
+    };
+
     const onWindowTouchEnd = (e) => {
       const t = e.changedTouches?.[0];
       if (!t) {
@@ -1132,6 +1195,15 @@ export default function MapView3DContainer({
         return;
       }
       finishGesture(t.clientX, t.clientY, true, e);
+    };
+
+    const onWindowTouchCancel = (e) => {
+      const start = viewportTouchStartRef.current;
+      if (start && start.isTouch && Number.isFinite(start.lastX) && Number.isFinite(start.lastY)) {
+        finishGesture(start.lastX, start.lastY, true, e);
+      } else {
+        clearGesture();
+      }
     };
 
     const onWindowPointerDown = (e) => {
@@ -1145,15 +1217,17 @@ export default function MapView3DContainer({
     };
 
     window.addEventListener('touchstart', onWindowTouchStart, { passive: true, capture: true });
+    window.addEventListener('touchmove', onWindowTouchMove, { passive: true, capture: true });
     window.addEventListener('touchend', onWindowTouchEnd, { passive: true, capture: true });
-    window.addEventListener('touchcancel', clearGesture, { passive: true, capture: true });
+    window.addEventListener('touchcancel', onWindowTouchCancel, { passive: true, capture: true });
     window.addEventListener('pointerdown', onWindowPointerDown, { passive: true, capture: true });
     window.addEventListener('pointerup', onWindowPointerUp, { passive: true, capture: true });
     window.addEventListener('pointercancel', clearGesture, { passive: true, capture: true });
     return () => {
       window.removeEventListener('touchstart', onWindowTouchStart, { capture: true });
+      window.removeEventListener('touchmove', onWindowTouchMove, { capture: true });
       window.removeEventListener('touchend', onWindowTouchEnd, { capture: true });
-      window.removeEventListener('touchcancel', clearGesture, { capture: true });
+      window.removeEventListener('touchcancel', onWindowTouchCancel, { capture: true });
       window.removeEventListener('pointerdown', onWindowPointerDown, { capture: true });
       window.removeEventListener('pointerup', onWindowPointerUp, { capture: true });
       window.removeEventListener('pointercancel', clearGesture, { capture: true });
@@ -1255,13 +1329,13 @@ export default function MapView3DContainer({
           >
             <Globo3D
               listings={filteredListings}
-              allListings={listings}
+              allListings={countryScopedListings}
               onSelectListing={handleBuildingSelect}
-              sponsoredBusinesses={sponsoredBusinesses}
+              sponsoredBusinesses={countryScopedBusinesses}
               onSelectSponsor={(biz) => {
                 setSelectedMerchantModal(biz);
                 setHorizontal(3);
-                toast.success(`🏪 Vetrina PIN: ${biz.name}`);
+                toast.success(`🏪 Vetrina Annunci: ${biz.name}`);
               }}
               activeChannel={verticalLevel === 3 ? 'WEATHER' : activeSatellite}
               onSelectChatUser={(user) => {
@@ -1378,7 +1452,7 @@ export default function MapView3DContainer({
                 onSelectListing={handleBuildingSelect}
                 selectedListing={selectedListing}
                 onBackToGlobe={() => setVertical(0)}
-                sponsoredBusinesses={sponsoredBusinesses}
+                sponsoredBusinesses={countryScopedBusinesses}
                 onOpenVoiceChat={handleOpenVoiceChatForStore}
                 onSelectExternalPlace={(place) => setSelectedExternalPlace(place)}
                 onOpenZoneAnnouncements={() => {
@@ -1388,8 +1462,8 @@ export default function MapView3DContainer({
                 onOpenWeather={() => setVertical(3)}
                 externalPickupTarget={pickupRouteTarget}
                 onSheetOpenChange={setUrbanoSheetOpen}
-                defianceVideos={defianceCreatorVideos}
-                commercialAds={h2wCommercialAds}
+                defianceVideos={countryScopedCreatorVideos}
+                commercialAds={countryScopedCommercialAds}
                 externalFocusEntity={externalFocusEntity}
                 onOpenListingDetail={(item) => {
                   if (!item?.id) return;
@@ -1421,8 +1495,8 @@ export default function MapView3DContainer({
               <MeteoLevel
                 place={safeWeatherPlace}
                 country={selectedCountry}
-                listings={listings}
-                businesses={sponsoredBusinesses}
+                listings={countryScopedListings}
+                businesses={countryScopedBusinesses}
                 weatherEffectsEnabled={weatherEffectsEnabled}
                 onToggleWeatherEffects={(nextEnabled) => setWeatherEffectsEnabled(Boolean(nextEnabled))}
                 onOpenCountrySelector={onOpenCountrySelector}
@@ -1463,7 +1537,8 @@ export default function MapView3DContainer({
               isOpen={true}
               embedded={true}
               onClose={() => setSelectedMerchantModal(null)}
-              businesses={sponsoredBusinesses}
+              businesses={countryScopedBusinesses}
+              countryCode={selectedCountry?.code || safeGeoContext.countryCode || 'GLOBAL'}
               selectedBusiness={enrichedMerchantModal}
               onSelectBusiness={(biz) => setSelectedMerchantModal(biz)}
               onOpenVoiceChat={(biz) => handleOpenVoiceChatForStore(biz)}
@@ -1498,7 +1573,12 @@ export default function MapView3DContainer({
               initialSubTab={pubblicitaSubTab}
               onAddSponsoredBusiness={handleAddSponsoredBusiness}
               h2wCommercialAds={h2wCommercialAds}
-              onAddCommercialAd={(ad) => setH2wCommercialAds((prev) => [ad, ...prev.slice(0, 11)])}
+              onAddCommercialAd={(ad) =>
+                setH2wCommercialAds((prev) => [
+                  { ...ad, ...(ad?.countryCode ? {} : activeCountryIso ? { countryCode: activeCountryIso } : {}) },
+                  ...prev.slice(0, 11),
+                ])
+              }
               onRemoveCommercialAd={(adId) => setH2wCommercialAds((prev) => prev.filter((item) => item.id !== adId))}
               currentLocation={{
                 lat: safeGeoContext.coords?.lat ?? null,
@@ -1544,7 +1624,10 @@ export default function MapView3DContainer({
                 setHorizontal(5);
               }}
               onAddCreatorVideo={(video) =>
-                setDefianceCreatorVideos((prev) => [video, ...prev.slice(0, 11)])
+                setDefianceCreatorVideos((prev) => [
+                  { ...video, ...(video?.countryCode ? {} : activeCountryIso ? { countryCode: activeCountryIso } : {}) },
+                  ...prev.slice(0, 11),
+                ])
               }
               currentUserId={currentProfile?.id || 'current_user'}
               username={currentProfile?.username || '@creator_defiance'}
@@ -1586,14 +1669,14 @@ export default function MapView3DContainer({
           >
             <GlobalMarketplaceView
               embedded={true}
-              listings={listings}
+              listings={countryScopedListings}
               initialSection={marketplaceInitialSection}
               initialIntentFilter={filter}
               externalSearchQuery={searchQuery}
               externalCategory={selectedCategory}
+              internalMerchants={countryScopedBusinesses}
+              countryCode={selectedCountry?.code || safeGeoContext.countryCode || 'GLOBAL'}
               countryName={selectedCountry?.name || ''}
-              countryCode={selectedCountry?.code || 'GLOBAL'}
-              internalMerchants={sponsoredBusinesses}
               focusedListingId={focusedListingState.id}
               focusedListingTrigger={focusedListingState.trigger}
               onLocateListing={(item) => handleLocateEntityOnMap('listing', item)}
@@ -1665,7 +1748,9 @@ export default function MapView3DContainer({
               externalSearchQuery={searchQuery}
               externalCategory={selectedCategory === 'ALL' ? 'ALL' : selectedCategory}
               currentUser={currentProfile}
-              internalMerchants={sponsoredBusinesses}
+              internalMerchants={countryScopedBusinesses}
+              countryCode={selectedCountry?.code || safeGeoContext.countryCode || 'GLOBAL'}
+              countryName={selectedCountry?.name || ''}
               onSelectMerchant={(biz) => {
                 setSelectedMerchantModal(biz);
                 setHorizontal(3);
@@ -1703,7 +1788,7 @@ export default function MapView3DContainer({
             <TrackTrickPage
               embedded={true}
               isOpen={true}
-              listings={listings}
+              listings={countryScopedListings}
               initialQuery={trackTrickQueryState.query}
               initialQueryTrigger={trackTrickQueryState.trigger}
               geoLabel={safeGeoContext.label}
@@ -1753,7 +1838,7 @@ export default function MapView3DContainer({
               countryCode={selectedCountry?.code || 'GLOBAL'}
               userLocationLabel={safeGeoContext.label}
               userCoords={safeGeoContext.coords}
-              internalMerchants={sponsoredBusinesses}
+              internalMerchants={countryScopedBusinesses}
               onSelectMerchant={(biz) => {
                 setSelectedMerchantModal(biz);
                 setHorizontal(3);
@@ -1843,7 +1928,6 @@ export default function MapView3DContainer({
               onOpenAuthorship={onOpenAuthorship}
               onOpenCarpool={onOpenCarpool || (() => setIsCarpoolModalOpen(true))}
               onOpenGuides={onOpenGuides}
-              onOpenMeetingPoints={onOpenMeetingPoints}
               onOpenDriveBackup={onOpenDriveBackup}
               onOpenSettings={onOpenSettings}
               onOpenSearch={onOpenSearch}
@@ -1974,6 +2058,29 @@ export default function MapView3DContainer({
               name: item?.authorName || item?.authorUsername || item?.title || 'Venditore P2P',
               role: 'Pioneer Marketplace',
               intro: `Ciao! Sono interessato a "${item?.title || 'questo annuncio'}".`,
+            });
+            setChatInitialTab('CHAT');
+            setHorizontal(5);
+          }}
+          onProposeBarter={(item) => {
+            setIsBottomSheetOpen(false);
+            setLinkedChatListing(
+              item
+                ? {
+                    id: String(item.id || ''),
+                    title: item.title || '',
+                    authorName: item.authorName || item.authorUsername || '',
+                    priceLabel:
+                      typeof item.piPrice === 'number' && item.piPrice > 0
+                        ? `${item.piPrice} π`
+                        : undefined,
+                  }
+                : null
+            );
+            setVoiceChatRecipient({
+              name: item?.authorName || item?.authorUsername || item?.title || 'Venditore P2P',
+              role: 'Pioneer Marketplace',
+              intro: `Ciao! Vorrei proporti un baratto P2P per "${item?.title || 'questo annuncio'}". Cosa ne pensi?`,
             });
             setChatInitialTab('CHAT');
             setHorizontal(5);

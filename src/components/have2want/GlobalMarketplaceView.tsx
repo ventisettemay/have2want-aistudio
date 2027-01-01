@@ -18,6 +18,7 @@ import {
   LayoutGrid,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { COUNTRIES, getCountryForListing } from '@/data/countries';
 import {
   GlobalProduct,
   searchGlobalProducts,
@@ -32,7 +33,6 @@ import { auth } from '@/lib/firebase';
 import MarketplaceOrderModal, { MarketplaceOrderTarget } from './MarketplaceOrderModal';
 import BachecaLavoroP2P from './BachecaLavoroP2P';
 import DisappearingAdBanner from './DisappearingAdBanner';
-import { TerritorialAdBanner } from './TerritorialAdBanner';
 import { ListingDetailModal, ListingDetailItem } from './ListingDetailModal';
 import CommercialPlansModal from './CommercialPlansModal';
 import ShowcaseAutoBar, { type ShowcaseAutoBarItem } from './ShowcaseAutoBar';
@@ -45,7 +45,10 @@ import MarketplaceNuovoDetailPage, {
 import NuovoAnnuncioMarketPage from './NuovoAnnuncioMarketPage';
 
 import usatoTechVintageImg from '@/assets/images/usato_tech_vintage_1798276945995.jpg';
+import usatoCasaArredoImg from '@/assets/images/usato_casa_arredo_1798276945411.jpg';
+import usatoModaAccessoriImg from '@/assets/images/usato_moda_accessori_1798276945904.jpg';
 import nuovoTechDeviceImg from '@/assets/images/nuovo_tech_device_1798276945895.jpg';
+import nuovoMobilitaImg from '@/assets/images/nuovo_attrezzi_mobilita_1798276947989.jpg';
 import cardRicaricheDigitalImg from '@/assets/images/card_ricariche_digital_1798276947329.jpg';
 
 export type GlobalMarketSection = 'ANNUNCI_P2P' | 'CATALOGO' | 'COMPARATOR' | 'BARATTO' | 'LAVORO' | 'NUOVO_ANNUNCIO';
@@ -201,7 +204,19 @@ export function GlobalMarketplaceView({
 
   const filteredP2PListings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const normCode = String(countryCode || '').trim().toUpperCase();
+    const isCountryScoped = Boolean(normCode && normCode !== 'GLOBAL' && normCode !== 'ALL' && normCode !== 'GLOBO');
     return listings.filter((item: any) => {
+      if (isCountryScoped) {
+        const itemIso = String(item.countryCode || item.country_code || '').trim().toUpperCase();
+        if (itemIso) {
+          if (itemIso !== normCode) return false;
+        } else {
+          const detected = getCountryForListing(item, COUNTRIES);
+          const detCode = String(detected?.id || '').trim().toUpperCase();
+          if (detCode && detCode !== normCode) return false;
+        }
+      }
       if (selectedCategory && selectedCategory !== 'ALL') {
         const cat = item.category_key || item.category || '';
         if (cat !== selectedCategory && !String(cat).toLowerCase().includes(selectedCategory.toLowerCase())) {
@@ -231,7 +246,7 @@ export function GlobalMarketplaceView({
       }
       return true;
     });
-  }, [listings, selectedCategory, intentFilter, searchQuery]);
+  }, [listings, countryCode, selectedCategory, intentFilter, searchQuery]);
 
   const handleBodyScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const current = e.currentTarget.scrollTop;
@@ -285,7 +300,7 @@ export function GlobalMarketplaceView({
     {
       id: 'vetrine',
       label: 'Vetrine',
-      icon: <LayoutGrid className="w-4 h-4 shrink-0" />,
+      imageSrc: nuovoTechDeviceImg,
       active: activeSection === 'CATALOGO',
       accent: 'emerald',
       onSelect: () => setActiveSection('CATALOGO'),
@@ -293,7 +308,7 @@ export function GlobalMarketplaceView({
     {
       id: 'annunci',
       label: `Annunci (${filteredP2PListings.length})`,
-      icon: <Repeat className="w-4 h-4 shrink-0" />,
+      imageSrc: usatoTechVintageImg,
       active: activeSection === 'ANNUNCI_P2P' && intentFilter !== 'SCAMBIO',
       accent: 'amber',
       onSelect: () => {
@@ -304,7 +319,7 @@ export function GlobalMarketplaceView({
     {
       id: 'baratto',
       label: 'Baratto',
-      icon: <Handshake className="w-4 h-4 shrink-0" />,
+      imageSrc: usatoCasaArredoImg,
       active: activeSection === 'ANNUNCI_P2P' && intentFilter === 'SCAMBIO',
       accent: 'amber',
       onSelect: () => {
@@ -315,7 +330,7 @@ export function GlobalMarketplaceView({
     {
       id: 'pubblica',
       label: 'Pubblica',
-      icon: <Tag className="w-4 h-4 shrink-0" />,
+      imageSrc: usatoModaAccessoriImg,
       active: activeSection === 'NUOVO_ANNUNCIO',
       accent: 'emerald',
       onSelect: () => setActiveSection('NUOVO_ANNUNCIO'),
@@ -323,7 +338,7 @@ export function GlobalMarketplaceView({
     {
       id: 'comparatore',
       label: 'Track & Trick',
-      icon: <Scale className="w-4 h-4 shrink-0" />,
+      imageSrc: nuovoMobilitaImg,
       active: false,
       accent: 'sky',
       onSelect: () => {
@@ -333,7 +348,7 @@ export function GlobalMarketplaceView({
     {
       id: 'lavoro',
       label: 'Lavoro',
-      icon: <Briefcase className="w-4 h-4 shrink-0" />,
+      imageSrc: cardRicaricheDigitalImg,
       active: activeSection === 'LAVORO',
       accent: 'slate',
       onSelect: () => setActiveSection('LAVORO'),
@@ -409,7 +424,9 @@ export function GlobalMarketplaceView({
           visible={isBarVisible}
           onReveal={() => setIsBarVisible(true)}
           onHide={() => setIsBarVisible(false)}
-          ariaLabel="Comandi Market"
+          ariaLabel="Market"
+          autoRotate={true}
+          accentTheme="emerald"
         />
 
         {/* Corpo scorrevole */}
@@ -481,12 +498,7 @@ export function GlobalMarketplaceView({
             </div>
           ) : activeSection === 'ANNUNCI_P2P' ? (
             <div className="space-y-4">
-              <DisappearingAdBanner placement="market_p2p" onOpenRewardsHub={() => setShowOrdersModal(true)} />
-              <TerritorialAdBanner
-                onOpenRewardsHub={() => {
-                  if (onBack) onBack();
-                }}
-              />
+              <DisappearingAdBanner placement="market_p2p" countryCode={countryCode} onOpenRewardsHub={() => setShowOrdersModal(true)} />
 
               <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1" data-no-swipe="true">
                 {([
@@ -520,11 +532,15 @@ export function GlobalMarketplaceView({
                   {filteredP2PListings.map((item: any) => (
                     <article
                       key={item.id}
-                      className="rounded-2xl bg-white/[0.06] backdrop-blur-xl border border-white/12 overflow-hidden flex flex-col justify-between"
+                      onClick={() => setSelectedListingDetail(item)}
+                      className="rounded-2xl bg-white/[0.06] hover:bg-white/[0.09] backdrop-blur-xl border border-white/12 overflow-hidden flex flex-col justify-between cursor-pointer transition-colors"
                     >
                       <button
                         type="button"
-                        onClick={() => setSelectedListingDetail(item)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedListingDetail(item);
+                        }}
                         className="h-44 w-full bg-[#151B26] overflow-hidden cursor-pointer border-0 p-0 text-left block"
                       >
                         {item.imageUrl || item.image ? (
@@ -554,7 +570,10 @@ export function GlobalMarketplaceView({
                           {onLocateListing ? (
                             <button
                               type="button"
-                              onClick={() => onLocateListing(item)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onLocateListing(item);
+                              }}
                               className="text-xs text-emerald-200 hover:text-white flex items-center gap-1 truncate bg-transparent border-0 p-0 cursor-pointer"
                             >
                               <MapPin className="w-3.5 h-3.5 shrink-0" />
@@ -566,25 +585,19 @@ export function GlobalMarketplaceView({
                               <span className="truncate">{item.city || 'Locale'}</span>
                             </span>
                           )}
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          {onReportAbuse && (
                             <button
                               type="button"
-                              onClick={() => setSelectedListingDetail(item)}
-                              className="min-h-[34px] px-3 py-1 rounded-xl bg-emerald-400/22 hover:bg-emerald-400/32 border border-emerald-300/45 text-emerald-100 text-xs font-semibold cursor-pointer"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setReportTargetListing(item);
+                              }}
+                              className="p-1.5 bg-transparent border-0 text-slate-400 hover:text-rose-300 cursor-pointer shrink-0"
+                              aria-label="Segnala"
                             >
-                              Apri
+                              <Flag className="w-3.5 h-3.5" />
                             </button>
-                            {onReportAbuse && (
-                              <button
-                                type="button"
-                                onClick={() => setReportTargetListing(item)}
-                                className="p-1.5 bg-transparent border-0 text-slate-400 hover:text-rose-300 cursor-pointer"
-                                aria-label="Segnala"
-                              >
-                                <Flag className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
+                          )}
                         </div>
                       </div>
                     </article>
@@ -597,12 +610,7 @@ export function GlobalMarketplaceView({
           ) : (
             /* LIVELLO 1: Solo mosaico sfalsato delle 3 vetrine Market (zero duplicati, zero prezzi!) */
             <div className="space-y-5">
-              <DisappearingAdBanner placement="market_catalogo" onOpenRewardsHub={() => setShowOrdersModal(true)} />
-              <TerritorialAdBanner
-                onOpenRewardsHub={() => {
-                  if (onBack) onBack();
-                }}
-              />
+              <DisappearingAdBanner placement="market_catalogo" countryCode={countryCode} onOpenRewardsHub={() => setShowOrdersModal(true)} />
 
               <section aria-label="Vetrine Market" className="pb-6">
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 items-start">
@@ -869,6 +877,11 @@ export function GlobalMarketplaceView({
         listing={selectedListingDetail ? mapListingToDetail(selectedListingDetail) : null}
         onClose={() => setSelectedListingDetail(null)}
         onContactSeller={() => {
+          const target = selectedListingDetail;
+          setSelectedListingDetail(null);
+          if (target && onOpenChatWithSeller) onOpenChatWithSeller(target);
+        }}
+        onProposeBarter={() => {
           const target = selectedListingDetail;
           setSelectedListingDetail(null);
           if (target && onOpenChatWithSeller) onOpenChatWithSeller(target);

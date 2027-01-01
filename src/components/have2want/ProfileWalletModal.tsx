@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   User,
   Coins,
@@ -27,6 +27,7 @@ import AdRewardHub from './AdRewardHub';
 import PiWalletPanel from './PiWalletPanel';
 import TrackTrickPage from './TrackTrickPage';
 import PageHeader from './PageHeader';
+import ShowcaseAutoBar, { type ShowcaseAutoBarItem } from './ShowcaseAutoBar';
 import CommercialPlansModal from './CommercialPlansModal';
 import VerifiedReviewModal from './VerifiedReviewModal';
 import DisappearingAdBanner from './DisappearingAdBanner';
@@ -59,7 +60,6 @@ export interface ProfileWalletModalProps {
   onOpenAuthorship?: () => void;
   onOpenCarpool?: () => void;
   onOpenGuides?: () => void;
-  onOpenMeetingPoints?: () => void;
   onOpenDriveBackup?: () => void;
   onOpenSettings?: () => void;
   onOpenSearch?: () => void;
@@ -93,7 +93,6 @@ export default function ProfileWalletModal({
   onOpenAuthorship,
   onOpenCarpool,
   onOpenGuides,
-  onOpenMeetingPoints,
   onOpenDriveBackup,
   onOpenSettings,
   onOpenSearch,
@@ -110,6 +109,8 @@ export default function ProfileWalletModal({
   const [activeSection, setActiveSection] = useState<ProfileSectionKey>(() =>
     resolveInitialSection(initialTab)
   );
+  const [barVisible, setBarVisible] = useState(true);
+  const lastScrollTopRef = useRef(0);
   const [cityInput, setCityInput] = useState(savedCity || '');
   const [showTrackTrick, setShowTrackTrick] = useState(false);
   const [showPlansModal, setShowPlansModal] = useState(false);
@@ -162,7 +163,6 @@ export default function ProfileWalletModal({
   const hasTools = Boolean(
     onOpenCarpool ||
       onOpenGuides ||
-      onOpenMeetingPoints ||
       onOpenDriveBackup ||
       onOpenSettings ||
       onOpenSearch ||
@@ -179,13 +179,63 @@ export default function ProfileWalletModal({
     }
   };
 
+  const handleBodyScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const nextTop = e.currentTarget.scrollTop;
+    const prevTop = lastScrollTopRef.current;
+    if (nextTop > 40 && nextTop > prevTop + 6) {
+      setBarVisible(false);
+    } else if (nextTop < prevTop - 6 || nextTop <= 16) {
+      setBarVisible(true);
+    }
+    lastScrollTopRef.current = nextTop;
+  };
+
+  const profileBarItems: ShowcaseAutoBarItem[] = [
+    {
+      id: 'pubblica',
+      label: 'Sezione Pubblica',
+      icon: <Globe className="w-4 h-4 shrink-0" />,
+      active: activeSection === 'PUBBLICA',
+      accent: 'emerald',
+      onSelect: () => setActiveSection('PUBBLICA'),
+    },
+    {
+      id: 'privata',
+      label: 'Privata & Protetta',
+      icon: <Lock className="w-4 h-4 shrink-0" />,
+      active: activeSection === 'PRIVATA',
+      accent: 'amber',
+      onSelect: () => setActiveSection('PRIVATA'),
+    },
+    {
+      id: 'ad_stream',
+      label: 'Gestione Ads',
+      icon: <PlayCircle className="w-4 h-4 shrink-0" />,
+      active: activeSection === 'AD_STREAM',
+      accent: 'emerald',
+      onSelect: () => setActiveSection('AD_STREAM'),
+    },
+    ...(hasTools
+      ? [
+          {
+            id: 'strumenti',
+            label: 'Strumenti',
+            icon: <Wrench className="w-4 h-4 shrink-0" />,
+            active: activeSection === 'STRUMENTI',
+            accent: 'sky' as const,
+            onSelect: () => setActiveSection('STRUMENTI'),
+          },
+        ]
+      : []),
+  ];
+
   return (
     <>
       <div
         id="modal-profile-wallet"
         className={
           embedded
-            ? 'w-full h-full flex flex-col items-center px-3 pb-4 sm:px-6 bg-black overflow-hidden'
+            ? 'w-full h-full flex flex-col items-center bg-black overflow-hidden'
             : 'fixed inset-0 z-50 pt-14 flex items-start justify-center p-3 sm:p-5 bg-black/90 backdrop-blur-md overflow-y-auto'
         }
       >
@@ -196,80 +246,34 @@ export default function ProfileWalletModal({
               : 'relative w-full max-w-3xl bg-black rounded-2xl overflow-hidden flex flex-col text-white border-0'
           }
         >
-          {!embedded && (
-            <div className="flex items-center justify-between pr-4 border-b border-zinc-900">
-              <PageHeader icon={<User className="w-4 h-4" />} title="Profilo & Account Pi" />
-              {onClose && (
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="p-2 text-zinc-300 hover:text-white cursor-pointer"
-                  aria-label="Chiudi Profilo"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Separazione netta Sezione Pubblica vs Sezione Privata & Protetta + AdStreamManager */}
-          <div className="px-4 py-2.5 border-b border-zinc-900 bg-black flex flex-wrap gap-5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveSection('PUBBLICA')}
-              className={`pb-1.5 text-xs font-black flex items-center gap-1.5 cursor-pointer border-b-2 transition-colors ${
-                activeSection === 'PUBBLICA'
-                  ? 'border-[#00ff66] text-[#00ff66]'
-                  : 'border-transparent text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Globe className="w-3.5 h-3.5" />
-              <span>Sezione Pubblica</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveSection('PRIVATA')}
-              className={`pb-1.5 text-xs font-black flex items-center gap-1.5 cursor-pointer border-b-2 transition-colors ${
-                activeSection === 'PRIVATA'
-                  ? 'border-amber-400 text-amber-300'
-                  : 'border-transparent text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Lock className="w-3.5 h-3.5" />
-              <span>Privata &amp; Protetta</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveSection('AD_STREAM')}
-              className={`pb-1.5 text-xs font-black flex items-center gap-1.5 cursor-pointer border-b-2 transition-colors ${
-                activeSection === 'AD_STREAM'
-                  ? 'border-emerald-400 text-emerald-300'
-                  : 'border-transparent text-zinc-400 hover:text-white'
-              }`}
-            >
-              <PlayCircle className="w-3.5 h-3.5" />
-              <span>AdStreamManager</span>
-            </button>
-
-            {hasTools && (
+          <div className="flex items-center justify-between px-4 py-2.5 border-b border-zinc-900 shrink-0 bg-black">
+            <PageHeader icon={<User className="w-4 h-4" />} title="Profilo & Wallet" className="p-0" />
+            {!embedded && onClose && (
               <button
                 type="button"
-                onClick={() => setActiveSection('STRUMENTI')}
-                className={`pb-1.5 text-xs font-black flex items-center gap-1.5 cursor-pointer border-b-2 transition-colors ${
-                  activeSection === 'STRUMENTI'
-                    ? 'border-sky-400 text-sky-300'
-                    : 'border-transparent text-zinc-400 hover:text-white'
-                }`}
+                onClick={onClose}
+                className="p-2 text-zinc-300 hover:text-white cursor-pointer"
+                aria-label="Chiudi Profilo"
               >
-                <Wrench className="w-3.5 h-3.5" />
-                <span>Strumenti</span>
+                <X className="w-4 h-4" />
               </button>
             )}
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-4 sm:p-5 space-y-4">
+          <ShowcaseAutoBar
+            items={profileBarItems}
+            visible={barVisible}
+            onReveal={() => setBarVisible(true)}
+            onHide={() => setBarVisible(false)}
+            ariaLabel="Profilo & Wallet"
+            autoRotate={true}
+            accentTheme="emerald"
+          />
+
+          <div
+            onScroll={handleBodyScroll}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-4 sm:p-5 space-y-4"
+          >
             <DisappearingAdBanner placement="wallet_profilo" />
             {/* =====================================================
                 1. SEZIONE PUBBLICA (profilo visibile, zona, scambi)
@@ -377,9 +381,7 @@ export default function ProfileWalletModal({
               <div className="space-y-4">
                 <div className="p-3 rounded-xl bg-zinc-950 border-0 flex items-center gap-2 text-xs text-amber-200">
                   <Lock className="w-4 h-4 text-amber-400 shrink-0" />
-                  <span>
-                    Area isolata e non accessibile da altri utenti: gestita solo tramite SDK ufficiali Pi Network &amp; Firebase Auth.
-                  </span>
+                  <span>Area privata protetta da Pi SDK &amp; Firebase Auth.</span>
                 </div>
 
                 {/* Credenziali SDK ufficiali & Separazione Identità / KYC / Transazioni */}
@@ -390,12 +392,10 @@ export default function ProfileWalletModal({
                         <ShieldCheck className="w-4 h-4 text-[#00ff66]" />
                         <span>Identità Pi Network &amp; Stato Verifiche</span>
                       </div>
-                      <div className="text-[11px] font-mono text-zinc-400">
-                        Account Pi (/v2/me):{' '}
+                      <div className="text-[11px] text-zinc-400">
                         {piIdentity.piAccountAuthenticated
                           ? `Autenticato (@${piIdentity.username || cleanHandle})`
-                          : 'Non autenticato'}{' '}
-                        · Firebase UID: {firebaseUid ? `${firebaseUid.slice(0, 8)}…` : 'Sessione locale'}
+                          : 'Non autenticato'}
                       </div>
                     </div>
                     <button
@@ -447,7 +447,7 @@ export default function ProfileWalletModal({
                       <span>Piano Strumenti HAVE2WANT: {getPlanLabel(entitlement.activePlan)}</span>
                     </div>
                     <div className="text-[11px] text-zinc-400">
-                      Sblocca funzionalità di analisi e comparazione (BASE 5 π · VIP 25 π · PREMIUM 50 π). Nessuna influenza sui risultati.
+                      BASE 5 π · VIP 25 π · PREMIUM 50 π
                     </div>
                   </div>
                   <button
@@ -472,7 +472,7 @@ export default function ProfileWalletModal({
                     <Radar className="w-5 h-5 text-[#00ff66] shrink-0" />
                     <div>
                       <div className="text-xs font-black text-white">TrackTrick AI (Privato)</div>
-                      <div className="text-[11px] text-zinc-400">Analisi riservata costi nascosti, anomalie e alert</div>
+                      <div className="text-[11px] text-zinc-400">Costi nascosti, anomalie e alert</div>
                     </div>
                   </div>
                   <span className="text-xs font-black text-[#00ff66]">Apri →</span>
@@ -533,16 +533,6 @@ export default function ProfileWalletModal({
                   >
                     <BookOpen className="w-4 h-4 text-amber-300 shrink-0" />
                     <span className="text-xs font-bold text-white">Guide</span>
-                  </button>
-                )}
-                {onOpenMeetingPoints && (
-                  <button
-                    type="button"
-                    onClick={onOpenMeetingPoints}
-                    className="min-h-[48px] p-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 text-left flex items-center gap-2.5 cursor-pointer"
-                  >
-                    <Navigation className="w-4 h-4 text-cyan-400 shrink-0" />
-                    <span className="text-xs font-bold text-white">Punti Incontro</span>
                   </button>
                 )}
                 {onCycleProximity && (

@@ -19,8 +19,6 @@ const DEFAULT_USER_BASE = {
   category: 'CITADINO_PRIVATO',
   trust_rating: null,
   verified_pioneer: false,
-  ad_abbuoni_disponibili: 2,
-  ad_interrupt_count: 0,
   pi_circuit_suspended_until: null,
   specialist_municipality_cap_verified: true,
 };
@@ -31,9 +29,7 @@ function buildSyncedUser(baseUser, rewardsState) {
   return {
     ...baseUser,
     username: rewardsState?.pioneerUsername || baseUser.username,
-    credit_balance: piBalance,
     pi_balance: piBalance,
-    ad_completed_streak: rewardsState?.adCompletedStreak ?? 0,
     ad_stream_enabled: rewardsState?.adStreamEnabled ?? true,
   };
 }

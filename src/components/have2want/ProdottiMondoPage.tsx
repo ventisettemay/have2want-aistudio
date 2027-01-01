@@ -23,7 +23,6 @@ import {
 } from '@/lib/globalProductsCatalog';
 import { toSafeExternalUrl } from '@/lib/urlSafety';
 import DisappearingAdBanner from './DisappearingAdBanner';
-import { TerritorialAdBanner } from './TerritorialAdBanner';
 import MarketplaceOrderModal, { MarketplaceOrderTarget } from './MarketplaceOrderModal';
 import ShowcaseAutoBar, { type ShowcaseAutoBarItem } from './ShowcaseAutoBar';
 import { PioneerUser } from '@/types';
@@ -45,6 +44,8 @@ interface ProdottiMondoPageProps {
   internalMerchants?: Array<Record<string, any>>;
   onSelectMerchant?: (merchant: Record<string, any>) => void;
   onLocateMerchant?: (merchant: Record<string, any>) => void;
+  countryCode?: string;
+  countryName?: string;
 }
 
 type WorldTypologyId =
@@ -290,6 +291,8 @@ export default function ProdottiMondoPage({
   internalMerchants = [],
   onSelectMerchant,
   onLocateMerchant,
+  countryCode,
+  countryName,
 }: ProdottiMondoPageProps) {
   const [searchQuery, setSearchQuery] = useState(externalSearchQuery);
   const [selectedCategory, setSelectedCategory] = useState(externalCategory || 'ALL');
@@ -402,7 +405,7 @@ export default function ProdottiMondoPage({
     {
       id: 'tipologie',
       label: 'Tipologie',
-      icon: <LayoutGrid className="w-4 h-4 shrink-0" />,
+      imageSrc: mondoPastaFarineImg,
       active: viewMode === 'TIPOLOGIE' && !selectedTypologyId && !selectedMerchant,
       accent: 'emerald',
       onSelect: () => {
@@ -414,7 +417,7 @@ export default function ProdottiMondoPage({
     {
       id: 'promo',
       label: 'Promo',
-      icon: <Tag className="w-4 h-4 shrink-0" />,
+      imageSrc: mondoPromoBoxImg,
       active: selectedTypologyId === 'PROMO' && !selectedMerchant,
       accent: 'rose',
       onSelect: () => handleOpenTypology('PROMO'),
@@ -422,7 +425,7 @@ export default function ProdottiMondoPage({
     {
       id: 'esercenti',
       label: 'Esercenti',
-      icon: <Users className="w-4 h-4 shrink-0" />,
+      imageSrc: mondoOliFormaggiImg,
       active: viewMode === 'ESERCENTI' && !selectedMerchant,
       accent: 'amber',
       onSelect: () => {
@@ -434,7 +437,7 @@ export default function ProdottiMondoPage({
     {
       id: 'catalogo_sku',
       label: 'Catalogo SKU',
-      icon: <Package className="w-4 h-4 shrink-0" />,
+      imageSrc: mondoConserveSalseImg,
       active: viewMode === 'CATALOGO_SKU',
       accent: 'sky',
       onSelect: () => {
@@ -446,7 +449,7 @@ export default function ProdottiMondoPage({
     {
       id: 'cerca',
       label: 'Cerca',
-      icon: <Search className="w-4 h-4 shrink-0" />,
+      imageSrc: mondoTeCaffeSpezieImg,
       active: showSearchPanel || searchQuery.trim().length > 0,
       accent: 'slate',
       onSelect: () => setShowSearchPanel((prev) => !prev),
@@ -456,7 +459,7 @@ export default function ProdottiMondoPage({
           {
             id: 'marketplace',
             label: 'Marketplace',
-            icon: <ShoppingBag className="w-4 h-4 shrink-0" />,
+            imageSrc: mondoBiscottiDolciImg,
             accent: 'amber' as const,
             onSelect: onOpenMarketplace,
           },
@@ -484,7 +487,7 @@ export default function ProdottiMondoPage({
         ? 'Esercenti e Importatori'
         : viewMode === 'CATALOGO_SKU'
           ? 'Catalogo SKU Globale'
-          : 'Specialità del Mondo';
+          : 'Prodotti del Mondo';
 
   const merchantCoordsAvailable =
     selectedMerchant &&
@@ -519,13 +522,15 @@ export default function ProdottiMondoPage({
           )}
         </header>
 
-        {/* Unica barra interna a scomparsa, leggibile da cellulare, automatica e girabile col dito */}
+        {/* Unica barra interna a scomparsa, leggibile da cellulare, rotante continua */}
         <ShowcaseAutoBar
           items={autoBarItems}
           visible={isBarVisible}
           onReveal={() => setIsBarVisible(true)}
           onHide={() => setIsBarVisible(false)}
-          ariaLabel="Comandi Specialità del Mondo"
+          ariaLabel="Prodotti del Mondo"
+          autoRotate={true}
+          accentTheme="amber"
         />
 
         {/* Corpo scrollabile */}
@@ -533,8 +538,7 @@ export default function ProdottiMondoPage({
           onScroll={handleBodyScroll}
           className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-4 sm:px-6 py-4 pb-20 space-y-5"
         >
-          <TerritorialAdBanner />
-          <DisappearingAdBanner placement="prodotti_mondo" />
+          <DisappearingAdBanner placement="prodotti_mondo" countryCode={countryCode} />
 
           {/* Barra di ricerca solo su richiesta dalla ShowcaseAutoBar */}
           {showSearchPanel && (

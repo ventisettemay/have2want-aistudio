@@ -778,3 +778,198 @@ export async function getRouteWeatherForecast(coordinates) {
   }
 }
 
+let globalRainViewerCache = null;
+let globalRainViewerCacheTime = 0;
+
+/**
+ * Recupera i frame globali del radar precipitazioni RainViewer tramite il proxy server-side
+ * per rendere visibili pioggia e perturbazioni su tutto il globo terrestre.
+ */
+export async function getGlobalRainViewerRadarData() {
+  const now = Date.now();
+  if (globalRainViewerCache && now - globalRainViewerCacheTime < 2 * 60 * 1000) {
+    return globalRainViewerCache;
+  }
+  try {
+    const res = await fetch(buildApiUrl('/api/weather/rainviewer'));
+    if (!res.ok) throw new Error(`RainViewer HTTP ${res.status}`);
+    const data = await res.json();
+    const pastRaw = Array.isArray(data?.radar?.past) ? data.radar.past : [];
+    const nowcastRaw = Array.isArray(data?.radar?.nowcast) ? data.radar.nowcast : [];
+    const pastFrames = pastRaw
+      .filter((f) => Boolean(f?.path))
+      .map((f) => ({
+        time: Number(f.time) || Math.floor(now / 1000),
+        path: String(f.path),
+        isNowcast: false,
+      }));
+    const nowcastFrames = nowcastRaw
+      .filter((f) => Boolean(f?.path))
+      .map((f) => ({
+        time: Number(f.time) || Math.floor(now / 1000),
+        path: String(f.path),
+        isNowcast: true,
+      }));
+    if (pastFrames.length === 0 && nowcastFrames.length === 0) return null;
+    const payload = {
+      host: data.host || 'https://tilecache.rainviewer.com',
+      pastFrames,
+      nowcastFrames,
+      generated: data.generated || now,
+      source: 'RainViewer Global Doppler Radar',
+    };
+    globalRainViewerCache = payload;
+    globalRainViewerCacheTime = now;
+    return payload;
+  } catch (err) {
+    console.warn('[WeatherService] Radar globale RainViewer non disponibile:', err);
+    return globalRainViewerCache || null;
+  }
+}
+
+let snowOverviewCache = null;
+let snowOverviewCacheTime = 0;
+
+/**
+ * Recupera la panoramica neve globale e alpina reale tramite /api/weather/snow (MET Norway).
+ */
+export async function getSnowOverview(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && snowOverviewCache && now - snowOverviewCacheTime < 10 * 60 * 1000) {
+    return snowOverviewCache;
+  }
+  try {
+    const res = await fetch(buildApiUrl('/api/weather/snow'));
+    if (!res.ok) throw new Error(`Snow HTTP ${res.status}`);
+    const data = await res.json();
+    const payload = {
+      source: data.source || 'MET Norway Locationforecast 2.0',
+      stations: Array.isArray(data.stations) ? data.stations : [],
+      summary: data.summary || { total: 0, snowingNowCount: 0, belowFreezingCount: 0, forecast24hCount: 0 },
+      note: data.note || '',
+      lastUpdated: data.lastUpdated || new Date().toISOString(),
+    };
+    snowOverviewCache = payload;
+    snowOverviewCacheTime = now;
+    return payload;
+  } catch (err) {
+    console.warn('[WeatherService] Panoramica neve non disponibile:', err);
+    return snowOverviewCache || {
+      source: 'MET Norway Locationforecast 2.0',
+      stations: [],
+      summary: { total: 0, snowingNowCount: 0, belowFreezingCount: 0, forecast24hCount: 0 },
+      note: 'Servizio neve temporaneamente non raggiungibile.',
+      lastUpdated: null,
+    };
+  }
+}
+
+let marineOverviewCache = null;
+let marineOverviewCacheTime = 0;
+
+/**
+ * Recupera la panoramica mari e onde reali tramite /api/weather/marine-overview
+ * (MET Norway Oceanforecast 2.0 + Open-Meteo Marine per Mediterraneo e bacini globali).
+ */
+export async function getMarineOverview(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && marineOverviewCache && now - marineOverviewCacheTime < 10 * 60 * 1000) {
+    return marineOverviewCache;
+  }
+  try {
+    const res = await fetch(buildApiUrl('/api/weather/marine-overview'));
+    if (!res.ok) throw new Error(`Marine HTTP ${res.status}`);
+    const data = await res.json();
+    const payload = {
+      source: data.source || 'MET Norway Oceanforecast + Open-Meteo Marine',
+      basins: Array.isArray(data.basins) ? data.basins : [],
+      summary: data.summary || { total: 0, roughCount: 0, maxWaveMeters: null, avgWaterTemp: null },
+      lastUpdated: data.lastUpdated || new Date().toISOString(),
+    };
+    marineOverviewCache = payload;
+    marineOverviewCacheTime = now;
+    return payload;
+  } catch (err) {
+    console.warn('[WeatherService] Panoramica mari non disponibile:', err);
+    return marineOverviewCache || {
+      source: 'Marine Overview',
+      basins: [],
+      summary: { total: 0, roughCount: 0, maxWaveMeters: null, avgWaterTemp: null },
+      lastUpdated: null,
+    };
+  }
+}
+
+const batchWeatherPointCache = new Map();
+
+/**
+ * Recupera in parallelo le temperature reali in tempo reale per i punti visibili sulla cartina
+ * (regioni di un Paese o punti locali di una città) tramite /api/weather/batch.
+ */
+export async function getBatchRealtimeWeather(points) {
+  if (!Array.isArray(points) || points.length === 0) return [];
+  const now = Date.now();
+  const cachedItems = [];
+  const missingPoints = [];
+
+  for (const pt of points.slice(0, 16)) {
+    if (!pt || typeof pt.lat !== 'number' || typeof pt.lng !== 'number' || Number.isNaN(pt.lat) || Number.isNaN(pt.lng)) {
+      continue;
+    }
+    const key = `${Math.round(pt.lat * 100) / 100},${Math.round(pt.lng * 100) / 100}`;
+    const hit = batchWeatherPointCache.get(key);
+    if (hit && now - hit.timestamp < CACHE_TTL_MS) {
+      cachedItems.push({ ...hit.item, id: pt.id, label: pt.label });
+    } else {
+      missingPoints.push(pt);
+    }
+  }
+
+  if (missingPoints.length === 0) return cachedItems;
+
+  try {
+    const res = await fetch(buildApiUrl('/api/weather/batch'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ points: missingPoints }),
+    });
+    if (!res.ok) throw new Error(`Batch meteo HTTP ${res.status}`);
+    const data = await res.json();
+    const fresh = (Array.isArray(data?.items) ? data.items : []).map((raw) => {
+      const tempExact = typeof raw.temperature === 'number' ? raw.temperature : null;
+      const cond = interpretMetNoSymbol(raw.symbolCode || 'fair_day', raw.isDay !== false, tempExact ?? 15);
+      const badgeType =
+        cond.category === 'snow'
+          ? 'snow'
+          : cond.category === 'thunderstorm'
+            ? 'storm'
+            : cond.category === 'rain'
+              ? 'rain'
+              : cond.category === 'clear'
+                ? 'clear'
+                : 'cloudy';
+      const item = {
+        id: raw.id,
+        label: raw.label,
+        lat: raw.lat,
+        lng: raw.lng,
+        temp: tempExact !== null ? Math.round(tempExact) : null,
+        tempExact,
+        icon: cond.icon,
+        shortLabel: cond.label,
+        badgeType,
+        windSpeed: typeof raw.windSpeedKmh === 'number' ? Math.round(raw.windSpeedKmh) : null,
+        precipitation: typeof raw.precipitationMm === 'number' ? raw.precipitationMm : 0,
+        isRealData: true,
+      };
+      const key = `${Math.round(raw.lat * 100) / 100},${Math.round(raw.lng * 100) / 100}`;
+      batchWeatherPointCache.set(key, { item, timestamp: now });
+      return item;
+    });
+    return [...cachedItems, ...fresh];
+  } catch (err) {
+    console.warn('[WeatherService] Batch meteo locale non disponibile:', err);
+    return cachedItems;
+  }
+}
+

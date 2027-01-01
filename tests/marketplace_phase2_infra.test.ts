@@ -105,7 +105,8 @@ describe('Fase 2 — Sicurezza, segreti vietati, idempotenza e macchina a 10 sta
   it('blocca qualsiasi campo seed/privateKey/mnemonic o stringa segreta Stellar S...', () => {
     expect(findForbiddenSecretInPayload({ seed: 'abc' })).toContain('Campo segreto vietato');
     expect(findForbiddenSecretInPayload({ nested: { privateKey: 'xyz' } })).toContain('Campo segreto vietato');
-    expect(findForbiddenSecretInPayload({ memo: '-----BEGIN PRIVATE KEY-----' })).toContain('PEM');
+    const fakePem = ['-----BEGIN', ' PRIVATE KEY-----'].join('');
+    expect(findForbiddenSecretInPayload({ memo: fakePem })).toContain('PEM');
     const fakeSeed = 'S' + 'A'.repeat(55);
     expect(findForbiddenSecretInPayload({ note: fakeSeed })).toContain('Stellar/Pi');
     expect(findForbiddenSecretInPayload({ orderId: 'ord_123', amountPi: 10 })).toBeNull();

@@ -102,7 +102,13 @@ async function parseError(res: Response): Promise<PriceLockApiError> {
 }
 
 export async function fetchPricingCatalog(signal?: AbortSignal): Promise<PriceLockCatalogResponse> {
-  const res = await fetch('/api/pricing/countries', { signal });
+  let res: Response;
+  try {
+    res = await fetch('/api/pricing/countries', { signal });
+  } catch (err: any) {
+    if (err?.name === 'AbortError') throw err;
+    throw new PriceLockApiError(err?.message || 'Errore di rete prezzi', 'pricing-network-error', 503);
+  }
   if (!res.ok) throw await parseError(res);
   const payload = (await res.json()) as { success: boolean } & PriceLockCatalogResponse;
   return payload;
@@ -113,19 +119,31 @@ export async function requestPriceLock(
   durationDays: number,
   signal?: AbortSignal
 ): Promise<PriceLock> {
-  const res = await fetch('/api/pricing/lock', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ countryCode, durationDays }),
-    signal,
-  });
+  let res: Response;
+  try {
+    res = await fetch('/api/pricing/lock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ countryCode, durationDays }),
+      signal,
+    });
+  } catch (err: any) {
+    if (err?.name === 'AbortError') throw err;
+    throw new PriceLockApiError(err?.message || 'Errore di rete blocco prezzo', 'pricing-network-error', 503);
+  }
   if (!res.ok) throw await parseError(res);
   const payload = (await res.json()) as { lock: PriceLock };
   return payload.lock;
 }
 
 export async function fetchPriceLock(id: string, signal?: AbortSignal): Promise<PriceLock> {
-  const res = await fetch(`/api/pricing/lock/${encodeURIComponent(id)}`, { signal });
+  let res: Response;
+  try {
+    res = await fetch(`/api/pricing/lock/${encodeURIComponent(id)}`, { signal });
+  } catch (err: any) {
+    if (err?.name === 'AbortError') throw err;
+    throw new PriceLockApiError(err?.message || 'Errore di rete lettura blocco prezzo', 'pricing-network-error', 503);
+  }
   if (!res.ok) throw await parseError(res);
   const payload = (await res.json()) as { lock: PriceLock };
   return payload.lock;
@@ -176,10 +194,16 @@ export async function fetchPricingQuote(
     return cached.quote;
   }
 
-  const res = await fetch(
-    `/api/pricing/quote?countryCode=${encodeURIComponent(normalizedCountry)}&durationDays=${normalizedDays}`,
-    { signal }
-  );
+  let res: Response;
+  try {
+    res = await fetch(
+      `/api/pricing/quote?countryCode=${encodeURIComponent(normalizedCountry)}&durationDays=${normalizedDays}`,
+      { signal }
+    );
+  } catch (err: any) {
+    if (err?.name === 'AbortError') throw err;
+    throw new PriceLockApiError(err?.message || 'Errore di rete preventivo prezzi', 'pricing-network-error', 503);
+  }
   if (!res.ok) throw await parseError(res);
   const payload = (await res.json()) as PricingQuote;
   QUOTE_CACHE.set(cacheKey, { quote: payload, cachedAt: Date.now() });

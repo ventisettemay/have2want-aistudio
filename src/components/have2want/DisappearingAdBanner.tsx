@@ -16,6 +16,7 @@ export interface AdPairSlot {
   videoUrl?: string;
   posterUrl?: string;
   city?: string;
+  countryCode?: string;
 }
 
 const DEFAULT_AD_PAIR: [AdPairSlot, AdPairSlot] = [
@@ -37,8 +38,10 @@ const DEFAULT_AD_PAIR: [AdPairSlot, AdPairSlot] = [
   },
 ];
 
-function collectDynamicH2wSlots(): AdPairSlot[] {
+function collectDynamicH2wSlots(activeCountryCode?: string): AdPairSlot[] {
   const results: AdPairSlot[] = [];
+  const normActive = String(activeCountryCode || '').trim().toUpperCase();
+  const isStrictCountry = Boolean(normActive && normActive !== 'GLOBAL' && normActive !== 'ALL' && normActive !== 'GLOBO');
 
   try {
     if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
@@ -47,6 +50,10 @@ function collectDynamicH2wSlots(): AdPairSlot[] {
       if (Array.isArray(parsed)) {
         parsed.forEach((item: any, idx: number) => {
           if (item?.title) {
+            const itemCountry = String(item.countryCode || item.country_code || '').trim().toUpperCase();
+            if (isStrictCountry && itemCountry && itemCountry !== normActive) {
+              return;
+            }
             results.push({
               id: String(item.id || `h2w_local_${idx}`),
               source: 'H2W_ADS',
@@ -57,6 +64,7 @@ function collectDynamicH2wSlots(): AdPairSlot[] {
               videoUrl: item.videoUrl || undefined,
               posterUrl: item.mediaUrl || item.flyerUrl || undefined,
               city: item.city || undefined,
+              countryCode: itemCountry || undefined,
             });
           }
         });
@@ -69,7 +77,7 @@ function collectDynamicH2wSlots(): AdPairSlot[] {
   return results;
 }
 
-export function useCommandAdPair(disappearAfterMs = 12000, reappearAfterMs = 9000) {
+export function useCommandAdPair(disappearAfterMs = 12000, reappearAfterMs = 9000, countryCode?: string) {
   const [visible, setVisible] = useState(true);
   const [isLeaving, setIsLeaving] = useState(false);
   const [manuallyDismissed, setManuallyDismissed] = useState(false);
@@ -77,11 +85,12 @@ export function useCommandAdPair(disappearAfterMs = 12000, reappearAfterMs = 900
   const [liveCreatorSlots, setLiveCreatorSlots] = useState<AdPairSlot[]>([]);
 
   useEffect(() => {
-    const unsub = subscribeSyncMessages<{ id?: string; title?: string; mediaUrl?: string; placement?: string }>((msg) => {
+    const unsub = subscribeSyncMessages<{ id?: string; title?: string; mediaUrl?: string; placement?: string; countryCode?: string }>((msg) => {
       if (msg.type === 'CREATOR_PROMO_PUBLISHED' && msg.payload?.title) {
         const media = msg.payload.mediaUrl || '';
         const resolved = resolveCreatorMediaSource(media);
         const isVideo = resolved?.kind === 'direct_video' || resolved?.kind === 'object_url';
+        const msgCountry = String(msg.payload?.countryCode || '').trim().toUpperCase();
         setLiveCreatorSlots((prev) => [
           {
             id: String(msg.payload?.id || `sync_ad_${Date.now()}`),
@@ -92,6 +101,7 @@ export function useCommandAdPair(disappearAfterMs = 12000, reappearAfterMs = 900
             rewardPi: 0,
             videoUrl: isVideo ? media : undefined,
             posterUrl: !isVideo && media ? media : undefined,
+            countryCode: msgCountry && msgCountry !== 'GLOBAL' ? msgCountry : undefined,
           },
           ...prev.slice(0, 7),
         ]);
@@ -101,9 +111,14 @@ export function useCommandAdPair(disappearAfterMs = 12000, reappearAfterMs = 900
   }, []);
 
   const h2wPool = useMemo(() => {
-    const base = collectDynamicH2wSlots();
-    return [...liveCreatorSlots, ...base];
-  }, [liveCreatorSlots]);
+    const base = collectDynamicH2wSlots(countryCode);
+    const normActive = String(countryCode || '').trim().toUpperCase();
+    const isStrictCountry = Boolean(normActive && normActive !== 'GLOBAL' && normActive !== 'ALL' && normActive !== 'GLOBO');
+    const filteredLive = isStrictCountry
+      ? liveCreatorSlots.filter((s) => Boolean(s.countryCode) && s.countryCode === normActive)
+      : liveCreatorSlots;
+    return [...filteredLive, ...base];
+  }, [liveCreatorSlots, countryCode]);
 
   const hasRealAds = h2wPool.length > 0;
 
@@ -168,6 +183,7 @@ interface DisappearingAdBannerProps {
   className?: string;
   placement?: string;
   sizeMode?: AdaptiveAdSizeMode;
+  countryCode?: string;
 }
 
 export const DisappearingAdBanner: React.FC<DisappearingAdBannerProps> = ({
@@ -177,10 +193,12 @@ export const DisappearingAdBanner: React.FC<DisappearingAdBannerProps> = ({
   className = '',
   placement = 'general',
   sizeMode = 'auto',
+  countryCode,
 }) => {
   const { visible, isLeaving, hasRealAds, activePair, cycleIndex, dismissCommandAdPair } = useCommandAdPair(
     disappearAfterMs,
-    reappearAfterMs
+    reappearAfterMs,
+    countryCode
   );
   const [claimedIds, setClaimedIds] = useState<Record<string, boolean>>({});
   const [measuredWidth, setMeasuredWidth] = useState<number>(640);

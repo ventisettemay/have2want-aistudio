@@ -40,10 +40,15 @@ export async function uploadMediaToCloudinary(
   formData.append('file', file);
   formData.append('upload_preset', cfg.uploadPreset);
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    body: formData,
-  });
+  let res: Response;
+  try {
+    res = await fetch(endpoint, {
+      method: 'POST',
+      body: formData,
+    });
+  } catch {
+    return null;
+  }
 
   if (!res.ok) {
     return null;

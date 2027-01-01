@@ -197,8 +197,8 @@ export function buildRainViewerMapLibreTileUrl(
 
   if (isBrowserHttp && rawUrl.startsWith('https://')) {
     return `${buildApiUrl('/api/weather/rainviewer/tile')}?path=${encodeURIComponent(
-      `${framePath}/256/{z}/{x}/{y}/${suffix}`
-    )}`;
+      framePath
+    )}/256/{z}/{x}/{y}/${suffix}`;
   }
   return rawUrl;
 }

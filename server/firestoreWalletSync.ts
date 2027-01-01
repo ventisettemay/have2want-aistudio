@@ -176,11 +176,16 @@ export async function getGoogleAccessToken(sa: FirestoreServiceAccount): Promise
   );
   const jwt = `${signingInput}.${base64UrlEncode(new Uint8Array(sigBuffer))}`;
 
-  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${encodeURIComponent(jwt)}`,
-  });
+  let tokenRes: Response;
+  try {
+    tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${encodeURIComponent(jwt)}`,
+    });
+  } catch (err: any) {
+    throw new Error(`Google OAuth token network error: ${err?.message || String(err)}`);
+  }
 
   if (!tokenRes.ok) {
     const errText = await tokenRes.text().catch(() => 'unknown');
@@ -313,10 +318,15 @@ async function resolveAuthoritativePointsDelta(
         return { ok: false, reason: 'Accredito merchantPiDelta rifiutato: manca piPaymentId verificato.' };
       }
       const idempDocId = await sha256Hex(`complete_pay:${piPaymentId}`);
-      const checkRes = await fetch(`${baseUrl}/pi_idempotency/${encodeURIComponent(idempDocId)}`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
+      let checkRes: Response;
+      try {
+        checkRes = await fetch(`${baseUrl}/pi_idempotency/${encodeURIComponent(idempDocId)}`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+      } catch {
+        return { ok: false, reason: 'Errore di rete verifica pagamento Pi su server (pi_idempotency).' };
+      }
       if (!checkRes.ok) {
         return { ok: false, reason: 'Pagamento Pi di riferimento non verificato su server (pi_idempotency).' };
       }
@@ -389,10 +399,15 @@ export async function syncWalletPointsAtomically(
   const docUrl = `${baseUrl}/wallets/${encodeURIComponent(walletId)}`;
 
   for (let attempt = 0; attempt < 3; attempt++) {
-    const getRes = await fetch(docUrl, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
+    let getRes: Response;
+    try {
+      getRes = await fetch(docUrl, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+    } catch (err: any) {
+      throw new Error(`Firestore GET wallet errore di rete: ${err?.message || String(err)}`);
+    }
 
     let exists = false;
     let updateTime: string | undefined;
@@ -477,14 +492,19 @@ export async function syncWalletPointsAtomically(
       ? `currentDocument.updateTime=${encodeURIComponent(updateTime)}`
       : `currentDocument.exists=false`;
 
-    const patchRes = await fetch(`${docUrl}?${conditionParam}`, {
-      method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ fields: fieldsPayload }),
-    });
+    let patchRes: Response;
+    try {
+      patchRes = await fetch(`${docUrl}?${conditionParam}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ fields: fieldsPayload }),
+      });
+    } catch (err: any) {
+      throw new Error(`Firestore PATCH wallet errore di rete: ${err?.message || String(err)}`);
+    }
 
     if (patchRes.ok) {
       return {
@@ -553,10 +573,15 @@ export async function reserveAndDebitWithdrawalPoints(
   const docUrl = `${baseUrl}/wallets/${encodeURIComponent(walletId)}`;
 
   for (let attempt = 0; attempt < 3; attempt++) {
-    const getRes = await fetch(docUrl, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
+    let getRes: Response;
+    try {
+      getRes = await fetch(docUrl, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+    } catch (err: any) {
+      return { ok: false, status: 503, reason: `Errore rete lettura saldo Firestore: ${err?.message || String(err)}` };
+    }
 
     if (getRes.status === 404) {
       return { ok: false, status: 400, reason: 'Wallet Pioneer inesistente su Firestore.' };
@@ -617,17 +642,22 @@ export async function reserveAndDebitWithdrawalPoints(
       updatedAt: toFirestoreValue(Date.now()),
     };
 
-    const patchRes = await fetch(
-      `${docUrl}?currentDocument.updateTime=${encodeURIComponent(updateTime)}`,
-      {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ fields: fieldsPayload }),
-      }
-    );
+    let patchRes: Response;
+    try {
+      patchRes = await fetch(
+        `${docUrl}?currentDocument.updateTime=${encodeURIComponent(updateTime)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ fields: fieldsPayload }),
+        }
+      );
+    } catch {
+      return { ok: false, status: 503, reason: 'Errore di rete addebito saldo Firestore.' };
+    }
 
     if (patchRes.ok) {
       return {
@@ -664,10 +694,15 @@ export async function refundWithdrawalPoints(
   const docUrl = `${baseUrl}/wallets/${encodeURIComponent(walletId)}`;
 
   for (let attempt = 0; attempt < 3; attempt++) {
-    const getRes = await fetch(docUrl, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
+    let getRes: Response;
+    try {
+      getRes = await fetch(docUrl, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+    } catch {
+      return false;
+    }
     if (!getRes.ok) return false;
     const existingDoc: any = await getRes.json();
     const updateTime = existingDoc.updateTime;
@@ -706,17 +741,22 @@ export async function refundWithdrawalPoints(
       updatedAt: toFirestoreValue(Date.now()),
     };
 
-    const patchRes = await fetch(
-      `${docUrl}?currentDocument.updateTime=${encodeURIComponent(updateTime)}`,
-      {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ fields: fieldsPayload }),
-      }
-    );
+    let patchRes: Response;
+    try {
+      patchRes = await fetch(
+        `${docUrl}?currentDocument.updateTime=${encodeURIComponent(updateTime)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ fields: fieldsPayload }),
+        }
+      );
+    } catch {
+      return false;
+    }
     if (patchRes.ok) return true;
     if (patchRes.status !== 400 && patchRes.status !== 409 && patchRes.status !== 412) return false;
   }
@@ -746,11 +786,23 @@ export async function executeServerWalletPointsSync(params: {
   let verifiedUsername = typeof payload.pioneerUsername === 'string' ? payload.pioneerUsername : '@pioniere';
 
   if (piAccessToken) {
-    const meRes = await fetch('https://api.minepi.com/v2/me', {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${piAccessToken}` },
-      redirect: 'error',
-    });
+    let meRes: Response;
+    try {
+      meRes = await fetch('https://api.minepi.com/v2/me', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${piAccessToken}` },
+        redirect: 'error',
+      });
+    } catch {
+      return {
+        status: 502,
+        body: {
+          success: false,
+          synced: false,
+          error: 'Errore di rete verifica sessione Pi Pioneer (/v2/me).',
+        },
+      };
+    }
     if (!meRes.ok) {
       return {
         status: 401,
@@ -786,15 +838,27 @@ export async function executeServerWalletPointsSync(params: {
         },
       };
     }
-    const lookupRes = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(webApiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken: firebaseIdToken }),
-        redirect: 'error',
-      }
-    );
+    let lookupRes: Response;
+    try {
+      lookupRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(webApiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: firebaseIdToken }),
+          redirect: 'error',
+        }
+      );
+    } catch {
+      return {
+        status: 502,
+        body: {
+          success: false,
+          synced: false,
+          error: 'Errore di rete verifica Firebase ID token.',
+        },
+      };
+    }
     if (!lookupRes.ok) {
       return {
         status: 401,
@@ -908,10 +972,15 @@ export async function recordPiPayment(
   const baseUrl = getDocBaseUrl(sa.project_id, env);
   const docUrl = `${baseUrl}/pi_payments/${encodeURIComponent(paymentData.paymentId)}`;
 
-  const existingRes = await fetch(docUrl, {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
+  let existingRes: Response;
+  try {
+    existingRes = await fetch(docUrl, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+  } catch (err: any) {
+    return { success: false, error: `Errore rete lettura pi_payments: ${err?.message || String(err)}` };
+  }
 
   if (existingRes.ok) {
     const existing: any = await existingRes.json().catch(() => null);
@@ -949,14 +1018,19 @@ export async function recordPiPayment(
       ? docUrl
       : `${baseUrl}/pi_payments?documentId=${encodeURIComponent(paymentData.paymentId)}`;
 
-  const res = await fetch(url, {
-    method,
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ fields: fieldsPayload }),
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ fields: fieldsPayload }),
+    });
+  } catch (err: any) {
+    return { success: false, error: `Errore rete salvataggio pi_payments: ${err?.message || String(err)}` };
+  }
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
@@ -1008,10 +1082,15 @@ export async function creditMerchantPi(
   const accessToken = await getGoogleAccessToken(sa);
   const baseUrl = getDocBaseUrl(sa.project_id, env);
   const idempDocId = await sha256Hex(`complete_pay:${piPaymentId}`);
-  const checkRes = await fetch(`${baseUrl}/pi_idempotency/${encodeURIComponent(idempDocId)}`, {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
+  let checkRes: Response;
+  try {
+    checkRes = await fetch(`${baseUrl}/pi_idempotency/${encodeURIComponent(idempDocId)}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+  } catch (err: any) {
+    return { success: false, error: `Errore rete verifica pi_idempotency: ${err?.message || String(err)}` };
+  }
 
   if (!checkRes.ok) {
     return { success: false, error: 'Pagamento Pi non verificato (pi_idempotency).' };

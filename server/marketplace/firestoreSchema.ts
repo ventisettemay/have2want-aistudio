@@ -219,14 +219,19 @@ export async function createMarketplaceDocumentIfAbsent(params: {
     `/databases/${encodeURIComponent(dbId)}/documents/${encodeURIComponent(params.collection)}` +
     `?documentId=${encodeURIComponent(params.docId)}`;
 
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ fields }),
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ fields }),
+    });
+  } catch (err: any) {
+    return { ok: false, status: 503, error: err?.message || 'Errore di rete Firestore.' };
+  }
 
   if (res.status === 409) {
     return { ok: false, status: 409, alreadyExists: true, error: 'Documento già esistente (idempotenza).' };

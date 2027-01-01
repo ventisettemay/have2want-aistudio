@@ -84,7 +84,7 @@ export default function AdRewardHub() {
       <div className="flex items-center gap-2.5 text-xs text-emerald-200 bg-emerald-950/30 rounded-xl px-3 py-2.5">
         <Info className="w-4 h-4 text-emerald-400 shrink-0" />
         <span>
-          Gli utenti standard guardano spot Pi Ads per usare e pubblicare gratuitamente su <strong>HAVE2WANT PLUS</strong> (nessun compenso monetario per la visione).
+          Gli spot Pi Ads mantengono gratuita la piattaforma <strong>HAVE2WANT PLUS</strong>. Tutti i pagamenti commerciali avvengono solo in <strong>Pi Coin (π)</strong> diretto.
         </span>
       </div>
 
@@ -103,13 +103,13 @@ export default function AdRewardHub() {
         onClick={handleSupportPlatformWithAd}
       >
         {isWatching ? (
-          <span className="animate-pulse">Verifica Pi Ads in corso...</span>
+          <span className="animate-pulse">Apertura Pi Ads...</span>
         ) : (
           <>
             <Video className="w-4 h-4" />
             <span>
               {hasPiAdsSdk
-                ? 'Guarda Spot Pi Ads (Uso Gratuito Piattaforma)'
+                ? 'Guarda Spot Pi Ads (Supporto Piattaforma)'
                 : 'Pi Ads disponibile solo in Pi Browser'}
             </span>
           </>

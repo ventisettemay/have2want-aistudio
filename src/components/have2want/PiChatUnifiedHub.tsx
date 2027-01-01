@@ -4,6 +4,8 @@ import VoiceNoteChat from './VoiceNoteChat';
 import { VideoChatModal } from './VideoChatModal';
 import { GOOGLE_PUBLIC_STUN_SERVERS, IceServerEntry } from '@/lib/freeServicesConfig';
 import { getDynamicIceServers } from '@/lib/turnService';
+import PageHeader from './PageHeader';
+import ShowcaseAutoBar, { type ShowcaseAutoBarItem } from './ShowcaseAutoBar';
 import DisappearingAdBanner from './DisappearingAdBanner';
 
 const VoiceNoteChatComponent = VoiceNoteChat as React.ComponentType<Record<string, any>>;
@@ -43,6 +45,7 @@ export default function PiChatUnifiedHub({
   linkedListing = null,
 }: PiChatUnifiedHubProps) {
   const [activeTab, setActiveTab] = useState<'CHAT' | 'VIDEO'>(initialTab);
+  const [barVisible, setBarVisible] = useState(true);
   const [iceServers, setIceServers] = useState<IceServerEntry[]>(GOOGLE_PUBLIC_STUN_SERVERS);
   const [proposalMessage, setProposalMessage] = useState<string | null>(null);
   const [proposalNonce, setProposalNonce] = useState(0);
@@ -87,6 +90,25 @@ export default function PiChatUnifiedHub({
 
   const hasLinkedListing = Boolean(linkedListing && (linkedListing.id || linkedListing.title));
 
+  const chatBarItems: ShowcaseAutoBarItem[] = [
+    {
+      id: 'chat_vocali',
+      label: 'Chat & Vocali',
+      icon: <MessageCircle className="w-4 h-4 shrink-0" />,
+      active: activeTab === 'CHAT',
+      accent: 'emerald',
+      onSelect: () => setActiveTab('CHAT'),
+    },
+    {
+      id: 'videochiamata',
+      label: 'Videochiamata',
+      icon: <Video className="w-4 h-4 shrink-0" />,
+      active: activeTab === 'VIDEO',
+      accent: 'sky',
+      onSelect: () => setActiveTab('VIDEO'),
+    },
+  ];
+
   return (
     <div
       data-testid="pi-chat-unified-hub"
@@ -96,74 +118,47 @@ export default function PiChatUnifiedHub({
           : 'fixed inset-0 z-50 flex flex-col bg-black/80 backdrop-blur-md'
       }
     >
-      {/* Barra superiore unificata Chat / Videochiamata senza bottoni né cornici */}
-      <div className="relative z-[60] w-full max-w-2xl mx-auto mt-2 px-3 space-y-2 shrink-0">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-5">
-            <button
-              type="button"
-              onClick={() => setActiveTab('CHAT')}
-              className={`bg-transparent border-0 p-0 pb-1 text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors border-b-2 ${
-                activeTab === 'CHAT'
-                  ? 'text-[#00ff66] border-[#00ff66]'
-                  : 'text-zinc-400 hover:text-white border-transparent'
-              }`}
-            >
-              <MessageCircle className="w-3.5 h-3.5" />
-              <span>Chat &amp; Vocali</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('VIDEO')}
-              className={`bg-transparent border-0 p-0 pb-1 text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors border-b-2 ${
-                activeTab === 'VIDEO'
-                  ? 'text-[#00ff66] border-[#00ff66]'
-                  : 'text-zinc-400 hover:text-white border-transparent'
-              }`}
-            >
-              <Video className="w-3.5 h-3.5" />
-              <span>Videochiamata</span>
-            </button>
-          </div>
+      <div className="px-4 py-2.5 border-b border-zinc-900 flex items-center justify-between gap-2 shrink-0 bg-black">
+        <PageHeader icon={<MessageCircle className="w-4 h-4" />} title="Chat" className="p-0" />
+        {!embedded && onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 bg-transparent border-0 text-zinc-300 hover:text-white cursor-pointer flex items-center justify-center"
+            aria-label="Chiudi Chat Unificata"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
 
-          {!embedded && onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 bg-transparent border-0 text-zinc-300 hover:text-white cursor-pointer flex items-center justify-center"
-              aria-label="Chiudi Chat Unificata"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
+      <ShowcaseAutoBar
+        items={chatBarItems}
+        visible={barVisible}
+        onReveal={() => setBarVisible(true)}
+        onHide={() => setBarVisible(false)}
+        ariaLabel="Chat"
+        autoRotate={true}
+        accentTheme="emerald"
+      />
+
+      {/* Contesto annuncio / banner sotto barra */}
+      <div className="relative z-[60] w-full max-w-2xl mx-auto mt-2 px-3 space-y-2 shrink-0">
 
         {hasLinkedListing && (
           <div
             data-testid="chat-linked-listing-bar"
-            className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-zinc-900/90 border border-[#00ff66]/30"
+            className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-zinc-900/90 border border-[#00ff66]/30"
           >
-            <div className="min-w-0">
-              <p className="text-[11px] font-bold text-[#00ff66] truncate">
-                Annuncio: {linkedListing?.title || linkedListing?.id}
-              </p>
-              {proposalMessage ? (
-                <p className="text-[10px] text-zinc-300 truncate">
-                  Proposta pronta in chat (accordo diretto senza PIN)
-                </p>
-              ) : (
-                <p className="text-[10px] text-zinc-400 truncate">
-                  {linkedListing?.priceLabel
-                    ? `${linkedListing.priceLabel} • Accordo diretto in chat`
-                    : 'Accordo diretto tra utenti in chat'}
-                </p>
-              )}
-            </div>
+            <p className="text-[11px] font-bold text-[#00ff66] truncate min-w-0">
+              {linkedListing?.title || linkedListing?.id}
+              {linkedListing?.priceLabel ? ` · ${linkedListing.priceLabel}` : ''}
+            </p>
             <button
               type="button"
               data-testid="chat-propose-meeting-btn"
               onClick={handleProposeMeetingInChat}
-              className="shrink-0 px-3 py-1.5 rounded-lg bg-[#00ff66] hover:bg-[#00e65c] text-black font-black text-[11px] flex items-center gap-1.5 cursor-pointer transition-transform active:scale-95"
+              className="shrink-0 px-2.5 py-1 rounded-lg bg-[#00ff66] hover:bg-[#00e65c] text-black font-black text-[11px] flex items-center gap-1 cursor-pointer transition-transform active:scale-95"
             >
               <Handshake className="w-3.5 h-3.5" />
               <span>Proponi incontro / baratto</span>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, ExternalLink, Settings, RotateCcw, Check, Layers, Radar } from 'lucide-react';
+import { X, ExternalLink, Settings, RotateCcw, Check, Layers, Compass, MapPin, ShoppingBag, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   ActionFlowAppSlot,
@@ -9,7 +9,7 @@ import {
   isSafeExternalUrl,
 } from '@/lib/actionFlowAppsConfig';
 import { toSafeExternalUrl } from '@/lib/urlSafety';
-import PageHeader from './PageHeader';
+import ShowcaseAutoBar, { type ShowcaseAutoBarItem } from './ShowcaseAutoBar';
 import TrackTrickPage from './TrackTrickPage';
 import DisappearingAdBanner from './DisappearingAdBanner';
 
@@ -38,6 +38,8 @@ export default function ActionFlowHubModal({
   const [editingSlotId, setEditingSlotId] = useState<string | null>(null);
   const [draftSlot, setDraftSlot] = useState<ActionFlowAppSlot | null>(null);
   const [showTrackTrick, setShowTrackTrick] = useState(false);
+  const [slotFilter, setSlotFilter] = useState<'ALL' | 'CONFIGURED' | 'EMPTY'>('ALL');
+  const [actionBarVisible, setActionBarVisible] = useState(true);
 
   if (!isOpen && !embedded) return null;
 
@@ -69,117 +71,161 @@ export default function ActionFlowHubModal({
     toast.info('Slot ActionFlow ripristinati');
   };
 
+  const configuredCount = slots.filter((s) => s.isConfigured).length;
+  const visibleSlots = slots.filter((s) => {
+    if (slotFilter === 'CONFIGURED') return s.isConfigured;
+    if (slotFilter === 'EMPTY') return !s.isConfigured;
+    return true;
+  });
+
+  const actionBarItems: ShowcaseAutoBarItem[] = [
+    {
+      id: 'af_all',
+      label: `Tutti (${slots.length})`,
+      icon: <Layers className="w-4 h-4 shrink-0" />,
+      active: slotFilter === 'ALL',
+      accent: 'lime',
+      onSelect: () => setSlotFilter('ALL'),
+    },
+    {
+      id: 'af_active',
+      label: `Attivi (${configuredCount})`,
+      icon: <Check className="w-4 h-4 shrink-0" />,
+      active: slotFilter === 'CONFIGURED',
+      accent: 'emerald',
+      onSelect: () => setSlotFilter('CONFIGURED'),
+    },
+    {
+      id: 'af_empty',
+      label: `Liberi (${slots.length - configuredCount})`,
+      icon: <Compass className="w-4 h-4 shrink-0" />,
+      active: slotFilter === 'EMPTY',
+      accent: 'slate',
+      onSelect: () => setSlotFilter('EMPTY'),
+    },
+    {
+      id: 'af_tracktrick',
+      label: 'Track & Trick',
+      icon: <ShieldCheck className="w-4 h-4 shrink-0" />,
+      accent: 'amber',
+      onSelect: () => (onOpenTrackTrickPage ? onOpenTrackTrickPage() : setShowTrackTrick(true)),
+    },
+    ...(onLocateOnMap
+      ? [
+          {
+            id: 'af_map',
+            label: 'Mappa',
+            icon: <MapPin className="w-4 h-4 shrink-0" />,
+            accent: 'sky' as const,
+            onSelect: onLocateOnMap,
+          },
+        ]
+      : []),
+    ...(onOpenMarketplace
+      ? [
+          {
+            id: 'af_market',
+            label: 'Marketplace',
+            icon: <ShoppingBag className="w-4 h-4 shrink-0" />,
+            accent: 'emerald' as const,
+            onSelect: onOpenMarketplace,
+          },
+        ]
+      : []),
+    {
+      id: 'af_reset',
+      label: 'Ripristina',
+      icon: <RotateCcw className="w-4 h-4 shrink-0" />,
+      accent: 'slate',
+      onSelect: handleResetAll,
+    },
+  ];
+
   return (
     <>
       <div
         className={
           embedded
-            ? 'w-full h-full flex flex-col items-center p-2 sm:p-5 bg-black overflow-hidden'
+            ? 'w-full h-full flex flex-col items-center bg-[#06080c] overflow-hidden'
             : 'fixed inset-0 z-50 pt-14 flex items-center justify-center p-3 sm:p-6 bg-black/90 backdrop-blur-md'
         }
       >
         <div
           className={
             embedded
-              ? 'relative w-full max-w-4xl flex-1 min-h-0 bg-black border-0 overflow-hidden flex flex-col text-white'
-              : 'relative w-full max-w-3xl max-h-[90vh] bg-zinc-950 border-0 overflow-hidden flex flex-col text-white'
+              ? 'relative w-full max-w-5xl flex-1 min-h-0 bg-[#06080c] border-0 overflow-hidden flex flex-col text-white'
+              : 'relative w-full max-w-3xl max-h-[90vh] rounded-2xl bg-zinc-950 border border-lime-400/25 overflow-hidden flex flex-col text-white shadow-2xl'
           }
         >
-          {/* Testata dedicata ActionFlow Hub senza cornici né bottoni */}
-          <div className="flex items-center justify-between px-4 py-2 border-0 shrink-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <svg
-                viewBox="0 0 24 24"
-                className="w-4 h-4 shrink-0 text-lime-400"
-                fill="none"
-                aria-hidden="true"
-              >
-                <path
-                  d="M12 3L4 7.5 12 12l8-4.5L12 3z"
-                  stroke="currentColor"
-                  strokeWidth="2.1"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M4 12l8 4.5 8-4.5M4 16.5L12 21l8-4.5"
-                  stroke="currentColor"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              <span className="text-sm font-black tracking-wide text-lime-300 truncate">
-                ActionFlow <span className="text-white">Hub</span>
-              </span>
+          {/* Marchio riconoscibile ActionFlow Hub (identità di pagina unica) */}
+          <header className="relative shrink-0 px-4 pt-3 pb-2.5 bg-gradient-to-r from-[#111b08] via-[#0c1209] to-[#06080c] border-b border-lime-400/20 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-lime-400/15 border border-lime-400/40 flex items-center justify-center shrink-0">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="w-5 h-5 text-lime-300"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M12 3L4 7.5 12 12l8-4.5L12 3z"
+                    stroke="currentColor"
+                    strokeWidth="2.1"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M4 12l8 4.5 8-4.5M4 16.5L12 21l8-4.5"
+                    stroke="currentColor"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-white leading-tight truncate">
+                  ActionFlow <span className="text-lime-400">Hub</span>
+                </h1>
+                <p className="text-xs text-zinc-300 truncate">
+                  {configuredCount} su {slots.length} spazi attivi
+                </p>
+              </div>
               <span className="sr-only">ACTIONFLOW HUB</span>
             </div>
 
-            <div className="flex items-center gap-3.5 shrink-0">
+            {!embedded && onClose && (
               <button
                 type="button"
-                onClick={() =>
-                  onOpenTrackTrickPage ? onOpenTrackTrickPage() : setShowTrackTrick(true)
-                }
-                className="bg-transparent border-0 p-0 text-[#00ff66] hover:text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                onClick={onClose}
+                aria-label="Chiudi ActionFlow Hub"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center bg-transparent border-0 text-zinc-300 hover:text-white cursor-pointer shrink-0"
               >
-                <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" fill="none" aria-hidden="true">
-                  <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2" opacity="0.65" />
-                  <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="2" />
-                  <path d="M12 12l6-5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-                </svg>
-                <span>TrackTrick</span>
+                <X className="w-5 h-5" />
               </button>
-              <button
-                type="button"
-                onClick={handleResetAll}
-                className="p-1 bg-transparent border-0 text-zinc-300 hover:text-white cursor-pointer"
-                title="Ripristina"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
-              {!embedded && onClose && (
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="p-1 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          </div>
+            )}
+          </header>
 
-          <div className="px-4 pb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 shrink-0">
-            <span>
-              Zona attiva: <strong className="text-lime-300">{geoLabel || 'Mondo'}</strong> ({countryCode}) · {slots.filter((s) => s.isConfigured).length}/{slots.length} slot attivi
-            </span>
-            <div className="flex items-center gap-2">
-              {onLocateOnMap && (
-                <button
-                  type="button"
-                  onClick={onLocateOnMap}
-                  className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-[#00ff66] font-bold cursor-pointer"
-                >
-                  Apri Mappa
-                </button>
-              )}
-              {onOpenMarketplace && (
-                <button
-                  type="button"
-                  onClick={onOpenMarketplace}
-                  className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-emerald-300 font-bold cursor-pointer"
-                >
-                  Marketplace
-                </button>
-              )}
-            </div>
-          </div>
+          {/* Unica barra categorie a scomparsa con rotazione automatica */}
+          <ShowcaseAutoBar
+            items={actionBarItems}
+            visible={actionBarVisible}
+            onReveal={() => setActionBarVisible(true)}
+            onHide={() => setActionBarVisible(false)}
+            ariaLabel="Categorie ActionFlow Hub"
+            autoRotate={true}
+            accentTheme="lime"
+          />
 
           <div className="flex-1 min-h-0 p-4 sm:p-5 overflow-y-auto overscroll-y-contain touch-pan-y space-y-4">
-            <DisappearingAdBanner placement="actionflow_hub" />
+            <DisappearingAdBanner placement="actionflow_hub" countryCode={countryCode} />
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-              {slots.map((slot, index) => {
+              {visibleSlots.length === 0 ? (
+                <div className="md:col-span-3 p-6 text-center text-sm text-zinc-300 bg-zinc-900/50 rounded-2xl border border-white/10">
+                  Nessuno spazio presente in questa categoria.
+                </div>
+              ) : (
+                visibleSlots.map((slot) => {
                 const isEditing = editingSlotId === slot.slotId && draftSlot;
                 return (
                   <div
@@ -229,7 +275,7 @@ export default function ActionFlowHubModal({
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between">
                             <span className="text-xl">{slot.icon}</span>
-                            <span className="text-[10px] font-mono text-zinc-500">Slot {index + 1}</span>
+                            <span className="text-[10px] font-mono text-zinc-500">Slot {slots.findIndex((x) => x.slotId === slot.slotId) + 1}</span>
                           </div>
                           <h3 className="text-sm font-black text-white">{slot.name}</h3>
                           <p className="text-xs text-zinc-400 line-clamp-2">{slot.tagline}</p>
@@ -258,7 +304,8 @@ export default function ActionFlowHubModal({
                     )}
                   </div>
                 );
-              })}
+              })
+              )}
             </div>
           </div>
         </div>

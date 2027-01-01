@@ -196,27 +196,31 @@ export async function acquireIdempotencyLock(
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       serviceAccount.project_id
     )}/databases/${encodeURIComponent(databaseId)}/documents/pi_idempotency?documentId=${docId}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        fields: {
-          key: { stringValue: compositeKey.slice(0, 160) },
-          value: { stringValue: value.slice(0, 256) },
-          createdAt: { stringValue: new Date().toISOString() },
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
         },
-      }),
-      redirect: 'error',
-    });
-    if (res.status === 409) {
-      return { acquired: false, scope: 'firestore_global' };
-    }
-    if (res.ok) {
-      rememberInMemory(compositeKey, value);
-      return { acquired: true, scope: 'firestore_global' };
+        body: JSON.stringify({
+          fields: {
+            key: { stringValue: compositeKey.slice(0, 160) },
+            value: { stringValue: value.slice(0, 256) },
+            createdAt: { stringValue: new Date().toISOString() },
+          },
+        }),
+        redirect: 'error',
+      });
+      if (res.status === 409) {
+        return { acquired: false, scope: 'firestore_global' };
+      }
+      if (res.ok) {
+        rememberInMemory(compositeKey, value);
+        return { acquired: true, scope: 'firestore_global' };
+      }
+    } catch {
+      // Se errore di rete transitorio, fallback controllato
     }
     // Se errore transitorio non-409, fallback controllato
   }

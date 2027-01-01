@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" width="1080" height="1080">
+  <defs>
+    <radialGradient id="animBg" cx="50%" cy="50%" r="75%">
+      <stop offset="0%" stop-color="#422006"/>
+      <stop offset="60%" stop-color="#1c1917"/>
+      <stop offset="100%" stop-color="#09090b"/>
+    </radialGradient>
+    <linearGradient id="goldAnim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1080" height="1080" fill="url(#animBg)"/>
+  <rect x="36" y="36" width="1008" height="1008" fill="none" stroke="#f59e0b" stroke-width="2" opacity="0.4" rx="20"/>
+
+  <g transform="translate(80, 120)">
+    <rect width="280" height="42" rx="21" fill="#f59e0b" opacity="0.15"/>
+    <text x="24" y="27" fill="#fef08a" font-family="system-ui, sans-serif" font-size="15" font-weight="900" letter-spacing="2">LOCANDINA ANIMATA 1:1</text>
+  </g>
+
+  <g transform="translate(540, 480)">
+    <circle cx="0" cy="0" r="120" fill="#09090b" stroke="url(#goldAnim)" stroke-width="3"/>
+    <polygon points="-24,-40 -24,40 45,0" fill="#facc15"/>
+  </g>
+
+  <g transform="translate(80, 740)">
+    <text x="0" y="0" fill="#ffffff" font-family="system-ui, sans-serif" font-size="56" font-weight="900">Evento &amp; Scambio Km 0</text>
+    <text x="0" y="70" fill="url(#goldAnim)" font-family="system-ui, sans-serif" font-size="56" font-weight="900">Incontro Diretto tra Pioneer</text>
+    <text x="0" y="140" fill="#d4d4d8" font-family="system-ui, sans-serif" font-size="24" font-weight="500">
+      Locandina quadrata animata per post, storie e schermi interattivi Have2Want.
+    </text>
+  </g>
+
+  <text x="1000" y="1030" fill="#f59e0b" opacity="0.4" font-family="monospace" font-size="16" text-anchor="end">1:1 · ANIMATA 1080×1080</text>
+</svg>

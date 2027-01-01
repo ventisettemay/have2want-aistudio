@@ -12,3 +12,19 @@ REGOLA OBBLIGATORIA E ASSOLUTA: Prima di qualsiasi azione devi leggere e rispett
 - Lavora su **UN SOLO punto alla volta** di `TODO_STATO_LAVORI.md`. Vietato usare `// TODO` o codice incompleto.
 - Prima di dichiarare chiuso un punto, verifica che `npx tsc --noEmit` e `npx vitest run` passino senza errori.
 - Chiudi ogni risposta mostrando: file modificato, dove è montato, esito test e checklist aggiornata.
+
+## ARCHITETTURA GLOBALE LOCAL-FIRST (VINCOLO PERMANENTE E NON ALTERABILE)
+
+- Ogni sezione dell'applicazione ragiona per Stato / zona rilevata dall'IP (`ipGeoService.ts`) o selezionata dall'utente (`selectedCountry`).
+- È vietato mescolare contenuti, video, musica, annunci, negozi, pubblicità o portali di Stati/continenti diversi nella vista predefinita dell'utente (Italia → solo Italia, India → solo India, USA → solo USA; la vista "Mondo" si attiva solo su scelta esplicita dell'utente).
+- La regola è applicata centralmente da `App.jsx` / `MapView3DContainer.jsx` su Globo 3D, Marketplace, Filiera Km0, Vetrina Annunci, DefiancePulse, Pubblicità e Tariffe, Market Esterni, Track & Trick, Chat locale e Soccorso.
+- Ogni correzione va verificata nel suo comportamento reale completo (tipi, build e test automatici) prima di dichiararla chiusa.
+
+
+## ARCHITETTURA GLOBALE LOCAL-FIRST (VINCOLO PERMANENTE E NON ALTERABILE)
+
+- Ogni sezione dell'applicazione ragiona per Stato / zona rilevata dall'IP (`ipGeoService.ts`) o selezionata dall'utente (`selectedCountry`).
+- È vietato mescolare contenuti, video, musica, annunci, negozi, pubblicità o portali di Stati/continenti diversi nella vista predefinita dell'utente (Italia → solo Italia, India → solo India, USA → solo USA; la vista "Mondo" si attiva solo su scelta esplicita dell'utente).
+- La regola è applicata centralmente da `App.jsx` / `MapView3DContainer.jsx` su Globo 3D, Marketplace, Filiera Km0, Vetrina Annunci, DefiancePulse, Pubblicità e Tariffe, Market Esterni, Track & Trick, Chat locale e Soccorso.
+- Ogni correzione va verificata nel suo comportamento reale completo (tipi, build e test automatici) prima di dichiararla chiusa.
+

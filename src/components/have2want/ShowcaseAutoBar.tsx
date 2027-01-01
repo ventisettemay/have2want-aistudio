@@ -1,14 +1,16 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
 export interface ShowcaseAutoBarItem {
   id: string;
+  domId?: string;
   label: string;
+  ariaLabel?: string;
   imageSrc?: string;
   imageAlt?: string;
   icon?: React.ReactNode;
   active?: boolean;
-  accent?: 'emerald' | 'sky' | 'amber' | 'rose' | 'slate';
+  accent?: 'emerald' | 'sky' | 'amber' | 'rose' | 'lime' | 'slate';
   onSelect: () => void;
 }
 
@@ -18,20 +20,50 @@ interface ShowcaseAutoBarProps {
   onReveal: () => void;
   onHide?: () => void;
   ariaLabel?: string;
+  autoRotate?: boolean;
+  autoRotateIntervalMs?: number;
+  accentTheme?: 'emerald' | 'sky' | 'amber' | 'rose' | 'lime' | 'slate';
 }
 
-const ACTIVE_STYLE: Record<NonNullable<ShowcaseAutoBarItem['accent']>, string> = {
-  emerald: 'bg-emerald-500/20 border-emerald-400/75 text-emerald-50 shadow-sm shadow-emerald-500/20',
-  sky: 'bg-sky-500/20 border-sky-400/75 text-sky-50 shadow-sm shadow-sky-500/20',
-  amber: 'bg-amber-500/20 border-amber-400/75 text-amber-50 shadow-sm shadow-amber-500/20',
-  rose: 'bg-rose-500/20 border-rose-400/75 text-rose-50 shadow-sm shadow-rose-500/20',
-  slate: 'bg-white/20 border-white/60 text-white shadow-sm shadow-white/15',
+const ACTIVE_TEXT_STYLE: Record<NonNullable<ShowcaseAutoBarItem['accent']>, string> = {
+  emerald: 'text-emerald-300',
+  sky: 'text-sky-300',
+  amber: 'text-amber-300',
+  rose: 'text-rose-300',
+  lime: 'text-lime-300',
+  slate: 'text-white',
+};
+
+const ACTIVE_LINE_STYLE: Record<NonNullable<ShowcaseAutoBarItem['accent']>, string> = {
+  emerald: 'bg-emerald-400',
+  sky: 'bg-sky-400',
+  amber: 'bg-amber-400',
+  rose: 'bg-rose-400',
+  lime: 'bg-lime-400',
+  slate: 'bg-white',
+};
+
+const BORDER_LINE_STYLE: Record<NonNullable<ShowcaseAutoBarProps['accentTheme']>, string> = {
+  emerald: 'from-emerald-400/70 via-cyan-400/30 to-transparent',
+  sky: 'from-sky-400/70 via-cyan-300/30 to-transparent',
+  amber: 'from-amber-400/85 via-orange-400/30 to-transparent',
+  rose: 'from-rose-500/85 via-pink-400/30 to-transparent',
+  lime: 'from-lime-400/85 via-emerald-400/30 to-transparent',
+  slate: 'from-white/50 via-white/20 to-transparent',
+};
+
+const REVEAL_TEXT_STYLE: Record<NonNullable<ShowcaseAutoBarProps['accentTheme']>, string> = {
+  emerald: 'text-emerald-200 hover:text-white',
+  sky: 'text-sky-200 hover:text-white',
+  amber: 'text-amber-200 hover:text-white',
+  rose: 'text-rose-200 hover:text-white',
+  lime: 'text-lime-200 hover:text-white',
+  slate: 'text-slate-100 hover:text-white',
 };
 
 /**
- * Barra comandi interna a comparsa/scomparsa controllata dall'utente.
- * Mostra esclusivamente nomi leggibili (+ icona) per introdurre i bottoni della sezione.
- * Nessuna foto nella barra, nessuno scorrimento automatico, solo scroll manuale.
+ * Barra unica a scomparsa, leggibile, senza bottoni incorniciati (solo immagini/icone e testo),
+ * con rotazione orizzontale continua fluida e scorrimento libero col dito.
  */
 export default function ShowcaseAutoBar({
   items,
@@ -39,61 +71,236 @@ export default function ShowcaseAutoBar({
   onReveal,
   onHide,
   ariaLabel = 'Comandi sezione',
+  autoRotate = true,
+  autoRotateIntervalMs = 3400,
+  accentTheme = 'slate',
 }: ShowcaseAutoBarProps) {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const primaryTrackRef = useRef<HTMLDivElement | null>(null);
+  const scrollFloatRef = useRef(0);
+  const resumeTimerRef = useRef<number | null>(null);
+  const [isInteracting, setIsInteracting] = useState(false);
+
+  const scheduleResume = () => {
+    if (resumeTimerRef.current !== null) {
+      window.clearTimeout(resumeTimerRef.current);
+      resumeTimerRef.current = null;
+    }
+    resumeTimerRef.current = window.setTimeout(() => {
+      const container = scrollerRef.current;
+      if (container) {
+        scrollFloatRef.current = container.scrollLeft;
+      }
+      setIsInteracting(false);
+    }, 1100);
+  };
+
+  const pauseInteraction = () => {
+    if (resumeTimerRef.current !== null) {
+      window.clearTimeout(resumeTimerRef.current);
+      resumeTimerRef.current = null;
+    }
+    setIsInteracting(true);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (resumeTimerRef.current !== null) {
+        window.clearTimeout(resumeTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!visible || !autoRotate || isInteracting || items.length < 4) {
+      return;
+    }
+    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+      return;
+    }
+    const prefersReduced =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) return;
+
+    const container = scrollerRef.current;
+    if (!container) return;
+    scrollFloatRef.current = container.scrollLeft;
+
+    let rafId = 0;
+    let fallbackIntervalId = 0;
+    let lastTime = performance.now();
+    // Velocità morbida e sempre leggibile (circa 26-30 px/sec)
+    const speedPxPerSec = Math.max(20, Math.min(34, 96000 / Math.max(2400, autoRotateIntervalMs)));
+
+    const advance = (now: number) => {
+      const elapsedSec = (now - lastTime) / 1000;
+      if (elapsedSec <= 0.004) return;
+      const dt = Math.min(0.45, elapsedSec);
+      lastTime = now;
+
+      const el = scrollerRef.current;
+      const primary = primaryTrackRef.current;
+      if (el && primary) {
+        const loopWidth = primary.offsetWidth;
+        const maxScroll = el.scrollWidth - el.clientWidth;
+        if (loopWidth > 16 && maxScroll > 4) {
+          // Rispetta eventuali spostamenti manuali (touch/wheel) rilevati sullo scroller
+          if (Math.abs(el.scrollLeft - scrollFloatRef.current) > 3) {
+            scrollFloatRef.current = el.scrollLeft;
+          }
+          scrollFloatRef.current += speedPxPerSec * dt;
+          if (scrollFloatRef.current >= loopWidth) {
+            scrollFloatRef.current -= loopWidth;
+          }
+          if (scrollFloatRef.current > maxScroll) {
+            scrollFloatRef.current = scrollFloatRef.current % loopWidth;
+          }
+          el.scrollLeft = scrollFloatRef.current;
+        }
+      }
+    };
+
+    const step = (now: number) => {
+      advance(now);
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    // Rete di sicurezza se rAF rallenta durante caricamenti grafici o WebGL
+    fallbackIntervalId = window.setInterval(() => {
+      const now = performance.now();
+      if (now - lastTime >= 75) {
+        advance(now);
+      }
+    }, 80);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearInterval(fallbackIntervalId);
+    };
+  }, [visible, autoRotate, isInteracting, items.length, autoRotateIntervalMs]);
+
   if (!visible) {
     return (
-      <div className="relative z-20 shrink-0 w-full flex justify-center bg-[#161C27]/90 border-b border-white/12" data-no-swipe="true">
+      <div
+        className="relative z-20 shrink-0 w-full flex justify-center bg-[#0b1019]/92 border-b border-white/10"
+        data-no-swipe="true"
+      >
         <button
           type="button"
           onClick={onReveal}
           aria-label={`Apri ${ariaLabel}`}
           aria-expanded={false}
-          className="inline-flex items-center gap-2 h-10 px-5 text-[13px] sm:text-sm font-semibold text-slate-100 hover:text-white cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/70"
+          className={`w-full inline-flex items-center justify-center gap-2 min-h-[38px] px-4 bg-transparent border-0 text-[13px] font-semibold cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-300/70 ${REVEAL_TEXT_STYLE[accentTheme]}`}
         >
-          <span className="whitespace-nowrap">{ariaLabel}</span>
-          <ChevronDown className="w-4 h-4 text-slate-300 shrink-0" aria-hidden="true" />
+          <span className="whitespace-nowrap truncate">{ariaLabel}</span>
+          <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
         </button>
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r ${BORDER_LINE_STYLE[accentTheme]}`}
+        />
       </div>
     );
   }
+
+  const renderTrackItem = (item: ShowcaseAutoBarItem, isClone: boolean, cloneIdx: number) => {
+    const tone = item.accent || accentTheme || 'emerald';
+    return (
+      <button
+        key={isClone ? `${item.id}_clone_${cloneIdx}` : item.id}
+        id={isClone ? undefined : item.domId}
+        type="button"
+        tabIndex={isClone ? -1 : undefined}
+        aria-hidden={isClone ? true : undefined}
+        data-no-swipe="true"
+        aria-label={isClone ? undefined : item.ariaLabel}
+        aria-pressed={!isClone && item.active ? true : undefined}
+        onClick={item.onSelect}
+        className="group relative shrink-0 min-h-[44px] px-1.5 py-1.5 bg-transparent border-0 inline-flex items-center gap-2 cursor-pointer transition-opacity duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-300/70"
+      >
+        {item.imageSrc ? (
+          <img
+            src={item.imageSrc}
+            alt={isClone ? '' : item.imageAlt || item.label}
+            referrerPolicy="no-referrer"
+            className={`w-8 h-8 rounded-lg object-cover shrink-0 transition-transform duration-200 ${
+              item.active ? 'scale-105 ring-1 ring-white/85' : 'opacity-90 group-hover:opacity-100'
+            }`}
+          />
+        ) : item.icon ? (
+          <span
+            className={`shrink-0 flex items-center justify-center transition-colors ${
+              item.active ? ACTIVE_TEXT_STYLE[tone] : 'text-zinc-300 group-hover:text-white'
+            }`}
+            aria-hidden="true"
+          >
+            {item.icon}
+          </span>
+        ) : null}
+
+        <span
+          className={`text-[13px] sm:text-sm leading-none whitespace-nowrap transition-colors ${
+            item.active
+              ? `font-extrabold ${ACTIVE_TEXT_STYLE[tone]}`
+              : 'font-semibold text-zinc-200 group-hover:text-white'
+          }`}
+        >
+          {item.label}
+        </span>
+
+        {item.active && (
+          <span
+            aria-hidden="true"
+            className={`absolute left-1.5 right-1.5 bottom-0.5 h-[2px] rounded-full ${ACTIVE_LINE_STYLE[tone]}`}
+          />
+        )}
+      </button>
+    );
+  };
+
+  const shouldCloneLoop = false;
+  const cloneIndices: number[] = [];
 
   return (
     <nav
       aria-label={ariaLabel}
       data-no-swipe="true"
-      className="relative z-20 shrink-0 w-full bg-[#161C27]/95 backdrop-blur-xl border-b border-white/15"
+      onMouseEnter={pauseInteraction}
+      onMouseLeave={scheduleResume}
+      onTouchStart={pauseInteraction}
+      onTouchEnd={scheduleResume}
+      onTouchCancel={scheduleResume}
+      onFocusCapture={pauseInteraction}
+      onBlurCapture={scheduleResume}
+      className="relative z-20 shrink-0 w-full bg-[#0b1019]/92 backdrop-blur-xl border-b border-white/10"
     >
-      <div className="w-full flex items-center gap-2 px-3 py-2 min-h-[56px]">
+      <div className="w-full flex items-center gap-1 px-2.5 sm:px-3 py-1 min-h-[48px]">
         <div
+          ref={scrollerRef}
           data-no-swipe="true"
-          className="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto no-scrollbar touch-pan-x select-none"
+          className="flex-1 min-w-0 flex items-center overflow-x-auto no-scrollbar touch-pan-x select-none"
         >
-          {items.map((item) => {
-            const tone = item.accent || 'emerald';
-            return (
-              <button
-                key={item.id}
-                type="button"
-                data-no-swipe="true"
-                aria-pressed={item.active ? true : undefined}
-                onClick={item.onSelect}
-                className={`relative shrink-0 h-11 px-3.5 rounded-xl border inline-flex items-center gap-2 cursor-pointer transition-colors duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/70 ${
-                  item.active
-                    ? ACTIVE_STYLE[tone]
-                    : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/15 text-slate-100 hover:text-white'
-                }`}
+          <div
+            ref={primaryTrackRef}
+            className={`flex items-center shrink-0 ${
+              items.length <= 3 ? 'w-full justify-center gap-5 sm:gap-7' : 'gap-3.5 sm:gap-4 pr-3'
+            }`}
+          >
+            {items.map((item) => renderTrackItem(item, false, 0))}
+          </div>
+
+          {shouldCloneLoop &&
+            cloneIndices.map((copyIdx) => (
+              <div
+                key={`loop_copy_${copyIdx}`}
+                aria-hidden="true"
+                className="flex items-center shrink-0 gap-4 pr-4"
               >
-                {item.icon && (
-                  <span className="shrink-0 flex items-center justify-center" aria-hidden="true">
-                    {item.icon}
-                  </span>
-                )}
-                <span className="text-[13px] sm:text-sm font-semibold leading-none whitespace-nowrap">
-                  {item.label}
-                </span>
-              </button>
-            );
-          })}
+                {items.map((item) => renderTrackItem(item, true, copyIdx))}
+              </div>
+            ))}
         </div>
 
         {onHide && (
@@ -103,13 +310,16 @@ export default function ShowcaseAutoBar({
             aria-label={`Nascondi ${ariaLabel}`}
             title={`Nascondi ${ariaLabel}`}
             aria-expanded={true}
-            className="shrink-0 h-11 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.15] border border-white/15 text-slate-200 hover:text-white inline-flex items-center gap-1.5 text-[13px] font-medium cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/70"
+            className="shrink-0 min-h-[44px] px-2 bg-transparent border-0 text-zinc-400 hover:text-white inline-flex items-center justify-center cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-300/70"
           >
-            <span className="hidden sm:inline whitespace-nowrap">Nascondi</span>
             <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
           </button>
         )}
       </div>
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r ${BORDER_LINE_STYLE[accentTheme]}`}
+      />
     </nav>
   );
 }

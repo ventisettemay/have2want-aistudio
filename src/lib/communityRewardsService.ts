@@ -32,7 +32,6 @@ export interface PioneerRewardsState {
   pioneerWalletAddress: string;
   merchantPiBalance: number;
   adStreamEnabled: boolean;
-  adCompletedStreak: number;
   updatedAt: number;
   history: RewardTransaction[];
 }
@@ -56,7 +55,6 @@ const WALLET_USER_KEY = 'have2want_active_wallet_id';
 type RewardsListener = (state: PioneerRewardsState) => void;
 const listeners = new Set<RewardsListener>();
 let cloudUnsubscribe: (() => void) | null = null;
-let cloudSyncTimer: ReturnType<typeof setTimeout> | null = null;
 let activeWalletIdCache: string | null = null;
 
 function isTestEnvironment(): boolean {
@@ -91,7 +89,6 @@ function getInitialRewardsState(walletId = getActiveWalletId()): PioneerRewardsS
     pioneerWalletAddress: '',
     merchantPiBalance: 0,
     adStreamEnabled: true,
-    adCompletedStreak: 0,
     updatedAt: Date.now(),
     history: [],
   };
@@ -107,7 +104,6 @@ function normalizeState(raw: Partial<PioneerRewardsState> & Record<string, any>)
     pioneerWalletAddress: raw.pioneerWalletAddress || '',
     merchantPiBalance: 0,
     adStreamEnabled: typeof raw.adStreamEnabled === 'boolean' ? raw.adStreamEnabled : true,
-    adCompletedStreak: typeof raw.adCompletedStreak === 'number' ? raw.adCompletedStreak : 0,
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now(),
     history: Array.isArray(raw.history) ? raw.history : [],
   };
@@ -123,25 +119,21 @@ function notifyListeners(state: PioneerRewardsState) {
   });
 }
 
-function scheduleCloudSync(state: PioneerRewardsState) {
+function syncCloudNow(state: PioneerRewardsState) {
   if (typeof window === 'undefined' || isTestEnvironment()) return;
-  if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
-  cloudSyncTimer = setTimeout(() => {
-    saveWalletToCloud(state.walletId, {
-      walletId: state.walletId,
-      pointsBalance: 0,
-      totalPointsEarned: 0,
-      piBalance: 0,
-      totalPiEarned: 0,
-      merchantPiBalance: 0,
-      pioneerUsername: state.pioneerUsername,
-      pioneerWalletAddress: state.pioneerWalletAddress,
-      adStreamEnabled: state.adStreamEnabled,
-      adCompletedStreak: state.adCompletedStreak,
-      history: state.history,
-      updatedAt: state.updatedAt,
-    }).catch(() => {});
-  }, 250);
+  saveWalletToCloud(state.walletId, {
+    walletId: state.walletId,
+    pointsBalance: 0,
+    totalPointsEarned: 0,
+    piBalance: 0,
+    totalPiEarned: 0,
+    merchantPiBalance: 0,
+    pioneerUsername: state.pioneerUsername,
+    pioneerWalletAddress: state.pioneerWalletAddress,
+    adStreamEnabled: state.adStreamEnabled,
+    history: state.history,
+    updatedAt: state.updatedAt,
+  }).catch(() => {});
 }
 
 export async function syncWalletDeltaToCloud(_params: {
@@ -153,7 +145,6 @@ export async function syncWalletDeltaToCloud(_params: {
   txId: string;
   piPaymentId?: string;
   txHash?: string;
-  adCompletedStreakDelta?: number;
 }): Promise<{ synced: boolean; piBalance?: number; reason?: string }> {
   return { synced: false, piBalance: 0, reason: 'disabled_v2_no_user_wallet' };
 }
@@ -204,7 +195,7 @@ export function savePioneerRewardsState(
   notifyListeners(normalized);
 
   if (!options.skipCloudSync) {
-    scheduleCloudSync(normalized);
+    syncCloudNow(normalized);
   }
 }
 

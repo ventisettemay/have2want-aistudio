@@ -23,6 +23,8 @@ import { resolveApiUrl } from '@/lib/apiConfig';
 import { getClientAuthHeaders } from '@/lib/clientAuthHeaders';
 import { getCurrentPiAccessToken } from '@/lib/piSdkService';
 import { publishDefiancePostToCloud } from '@/lib/firestoreService';
+import { publishSyncMessage } from '@/lib/freeServicesConfig';
+import { resolvePricingCountryCode } from '@/lib/priceLockClient';
 import { CREATOR_DISCLAIMER_STORAGE_KEY } from './CreativeStudio';
 import DisappearingAdBanner from './DisappearingAdBanner';
 
@@ -149,6 +151,7 @@ interface VideoCreatorProps {
     mimeType: string;
   }) => void;
   currentUserId?: string;
+  countryCode?: string;
   embedded?: boolean;
 }
 
@@ -165,8 +168,10 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
   onClose,
   onExport,
   currentUserId,
+  countryCode,
   embedded = false,
 }) => {
+  const activeCountryCode = resolvePricingCountryCode(countryCode) || 'GLOBAL';
   const { user } = useAuth();
   const [disclaimerAccepted, setDisclaimerAccepted] = useState<boolean>(() => readDisclaimerAccepted());
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -659,6 +664,14 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
         description: aiPrompt.trim() || 'Creato con Video Creator AI',
       });
 
+      publishSyncMessage('CREATOR_PROMO_PUBLISHED', {
+        id: `vc_${Date.now()}`,
+        title: projectName || 'Video Defiance AI',
+        mediaUrl: blobUrl,
+        placement: 'VIDEO_CREATOR',
+        countryCode: activeCountryCode,
+      });
+
       if (onExport) {
         onExport({ format, width: dimensions.w, height: dimensions.h, blobUrl, mimeType: 'video/webm' });
       }
@@ -792,9 +805,9 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
       </div>
 
       {/* Area principale: a sinistra AI Testuale (+ testo non responsabilità), a destra anteprima video */}
-      <div className="flex-1 flex flex-col md:flex-row min-h-0">
+      <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-y-auto md:overflow-visible overscroll-y-contain touch-pan-y">
         {/* Colonna Sinistra: AI Testuale + Nota di non responsabilità + Media/Pubblica */}
-        <div className="w-full md:w-[420px] bg-zinc-900/35 p-4 shrink-0 flex flex-col gap-3 md:min-h-0 md:overflow-y-auto overscroll-y-contain">
+        <div className="w-full md:w-[420px] bg-zinc-900/35 p-4 shrink-0 flex flex-col gap-3 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y">
           <div className="p-3 bg-zinc-900/90 text-[11px] leading-relaxed text-zinc-300 space-y-2">
             <div className="flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 text-[#00ff66] shrink-0 mt-0.5" />
@@ -1122,7 +1135,7 @@ export const VideoCreator: React.FC<VideoCreatorProps> = ({
           })}
         </div>
 
-        <DisappearingAdBanner placement="video_creator" sizeMode="compact" />
+        <DisappearingAdBanner placement="video_creator" sizeMode="compact" countryCode={activeCountryCode} />
       </div>
     </div>
   );

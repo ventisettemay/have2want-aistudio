@@ -94,6 +94,18 @@ export async function fetchTomTomIncidents(
   maxLat: number
 ): Promise<{ configured: boolean; incidents: GlobalTrafficIncident[]; message?: string }> {
   try {
+    if (
+      !Number.isFinite(minLng) ||
+      !Number.isFinite(minLat) ||
+      !Number.isFinite(maxLng) ||
+      !Number.isFinite(maxLat) ||
+      minLng >= maxLng ||
+      minLat >= maxLat ||
+      maxLng - minLng > 2.5 ||
+      maxLat - minLat > 2.5
+    ) {
+      return { configured: false, incidents: [] };
+    }
     const bbox = `${minLng.toFixed(4)},${minLat.toFixed(4)},${maxLng.toFixed(4)},${maxLat.toFixed(4)}`;
     const res = await fetch(buildApiUrl(`/api/tomtom/traffic-incidents?bbox=${encodeURIComponent(bbox)}`));
     if (!res.ok) return { configured: false, incidents: [] };

@@ -66,3 +66,49 @@ PROJECT_GUARDRAILS:
       - executed_tests
       - test_results
       - unresolved_issues
+
+  local_first_architecture:
+    mode: "MANDATORY"
+    immutable: true
+    default_scope: "ACTIVE_USER_COUNTRY_FROM_IP_OR_SELECTOR"
+    global_world_view: "EXPLICIT_USER_SELECTION_ONLY"
+    forbid_cross_country_mixing: true
+    applies_to:
+      - "Globo3D"
+      - "GlobalMarketplaceView"
+      - "VetrinaKmZero"
+      - "MerchantDetailModal"
+      - "DefiancePulseHub"
+      - "DisappearingAdBanner"
+      - "TerritorialAdBanner"
+      - "BusinessSponsorModal"
+      - "countryAdvertisingPricing"
+      - "externalMarketplaces"
+      - "TrackTrickPage"
+      - "PiChatUnifiedHub"
+      - "WorldEmergencyModal"
+    behavioral_verification_required: true
+
+
+  local_first_architecture:
+    mode: "MANDATORY"
+    immutable: true
+    default_scope: "ACTIVE_USER_COUNTRY_FROM_IP_OR_SELECTOR"
+    global_world_view: "EXPLICIT_USER_SELECTION_ONLY"
+    forbid_cross_country_mixing: true
+    applies_to:
+      - "Globo3D"
+      - "GlobalMarketplaceView"
+      - "VetrinaKmZero"
+      - "MerchantDetailModal"
+      - "DefiancePulseHub"
+      - "DisappearingAdBanner"
+      - "TerritorialAdBanner"
+      - "BusinessSponsorModal"
+      - "countryAdvertisingPricing"
+      - "externalMarketplaces"
+      - "TrackTrickPage"
+      - "PiChatUnifiedHub"
+      - "WorldEmergencyModal"
+    behavioral_verification_required: true
+

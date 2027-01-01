@@ -326,13 +326,18 @@ export async function buildSignedPiPaymentEnvelopeXdr(params: {
 export const submitPiHorizonPayment: HorizonSignerFn = async (params) => {
   const baseHorizon = params.horizonUrl.replace(/\/+$/, '');
 
-  const accountRes = await fetch(
-    `${baseHorizon}/accounts/${encodeURIComponent(params.sourcePublicKey.trim())}`,
-    {
-      method: 'GET',
-      redirect: 'error',
-    }
-  );
+  let accountRes: Response;
+  try {
+    accountRes = await fetch(
+      `${baseHorizon}/accounts/${encodeURIComponent(params.sourcePublicKey.trim())}`,
+      {
+        method: 'GET',
+        redirect: 'error',
+      }
+    );
+  } catch (err: any) {
+    throw new Error(`Errore di rete Horizon /accounts: ${err?.message || String(err)}`);
+  }
   if (!accountRes.ok) {
     throw new Error(
       `Impossibile recuperare sequence account mittente da Horizon (HTTP ${accountRes.status}).`
@@ -353,12 +358,17 @@ export const submitPiHorizonPayment: HorizonSignerFn = async (params) => {
     accountSequence: String(accountData.sequence),
   });
 
-  const submitRes = await fetch(`${baseHorizon}/transactions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: `tx=${encodeURIComponent(signed.envelopeBase64)}`,
-    redirect: 'error',
-  });
+  let submitRes: Response;
+  try {
+    submitRes = await fetch(`${baseHorizon}/transactions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `tx=${encodeURIComponent(signed.envelopeBase64)}`,
+      redirect: 'error',
+    });
+  } catch (err: any) {
+    throw new Error(`Errore di rete Horizon /transactions: ${err?.message || String(err)}`);
+  }
   const submitJson: any = await submitRes.json().catch(() => ({}));
 
   if (!submitRes.ok || !submitJson?.hash) {
@@ -488,11 +498,25 @@ export async function executeServerA2uPayout(params: {
   const signer: HorizonSignerFn = params.horizonSigner || submitPiHorizonPayment;
 
   // 1. Verifica eventuali pagamenti server-to-user incompleti su Pi Platform API
-  const incompleteRes = await fetch(`${PI_API_BASE}/payments/incomplete_server_payments`, {
-    method: 'GET',
-    headers: { Authorization: `Key ${params.apiKey}` },
-    redirect: 'error',
-  });
+  let incompleteRes: Response;
+  try {
+    incompleteRes = await fetch(`${PI_API_BASE}/payments/incomplete_server_payments`, {
+      method: 'GET',
+      headers: { Authorization: `Key ${params.apiKey}` },
+      redirect: 'error',
+    });
+  } catch (err: any) {
+    return {
+      status: 502,
+      createdRemotePayment: false,
+      body: {
+        success: false,
+        mode: 'live_pi_api',
+        stage: 'incomplete_check_failed',
+        error: err?.message || 'Errore di rete durante controllo incomplete_server_payments.',
+      },
+    };
+  }
   if (!incompleteRes.ok) {
     return {
       status: 502,
@@ -525,27 +549,41 @@ export async function executeServerA2uPayout(params: {
   }
 
   // 2. Crea l'oggetto pagamento A2U su Pi Platform API
-  const createRes = await fetch(`${PI_API_BASE}/payments`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Key ${params.apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      payment: {
-        amount: params.netPiSent,
-        memo: `HAVE2WANT Rewards Payout (${params.pioneerUsername || params.walletAddress})`,
-        metadata: {
-          walletAddress: params.walletAddress,
-          requestedPi: params.requestedPi,
-          feePi: params.feeDeducted,
-          pioneerUsername: params.pioneerUsername || '@pioneer',
-        },
-        uid: params.uid,
+  let createRes: Response;
+  try {
+    createRes = await fetch(`${PI_API_BASE}/payments`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Key ${params.apiKey}`,
+        'Content-Type': 'application/json',
       },
-    }),
-    redirect: 'error',
-  });
+      body: JSON.stringify({
+        payment: {
+          amount: params.netPiSent,
+          memo: `HAVE2WANT Rewards Payout (${params.pioneerUsername || params.walletAddress})`,
+          metadata: {
+            walletAddress: params.walletAddress,
+            requestedPi: params.requestedPi,
+            feePi: params.feeDeducted,
+            pioneerUsername: params.pioneerUsername || '@pioneer',
+          },
+          uid: params.uid,
+        },
+      }),
+      redirect: 'error',
+    });
+  } catch (err: any) {
+    return {
+      status: 502,
+      createdRemotePayment: false,
+      body: {
+        success: false,
+        mode: 'live_pi_api',
+        stage: 'pi_payment_create_failed',
+        error: err?.message || 'Errore di rete creazione pagamento A2U su Pi Platform API',
+      },
+    };
+  }
   const createData: any = await createRes.json().catch(() => ({}));
   if (!createRes.ok || !createData?.identifier) {
     return {

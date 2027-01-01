@@ -16,6 +16,14 @@ import type { AdCampaign, AdCreative, AdImpression } from '../server/adTypes';
 
 const TEST_API_KEY = 'h2w_platform_test_key_intervento2';
 
+async function safeFetch(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    throw err;
+  }
+}
+
 function makeCampaign(overrides: Partial<AdCampaign> = {}): AdCampaign {
   const now = Date.now();
   return {
@@ -159,7 +167,7 @@ describe('Intervento 2 — API Ads read-only (/api/ads/counter & /api/ads/stats)
   it('GET /api/ads/counter restituisce HTTP 200 (global e per campagna), rifiuta key non valida e non altera il ledger', async () => {
     const before = snapshotLedger();
 
-    const globalRes = await fetch(`${baseUrl}/api/ads/counter`);
+    const globalRes = await safeFetch(`${baseUrl}/api/ads/counter`);
     expect(globalRes.status).toBe(200);
     expect(globalRes.headers.get('cache-control')).toBe('no-store');
     expect(await globalRes.json()).toEqual({
@@ -168,7 +176,7 @@ describe('Intervento 2 — API Ads read-only (/api/ads/counter & /api/ads/stats)
       counters: { impressions: 17, clicks: 0, certified: 11 },
     });
 
-    const campRes = await fetch(`${baseUrl}/api/ads/counter?key=cmp_ro_1`);
+    const campRes = await safeFetch(`${baseUrl}/api/ads/counter?key=cmp_ro_1`);
     expect(campRes.status).toBe(200);
     expect(await campRes.json()).toEqual({
       success: true,
@@ -176,7 +184,7 @@ describe('Intervento 2 — API Ads read-only (/api/ads/counter & /api/ads/stats)
       counters: { impressions: 12, clicks: 0, certified: 8 },
     });
 
-    const unknownRes = await fetch(`${baseUrl}/api/ads/counter?key=cmp_missing`);
+    const unknownRes = await safeFetch(`${baseUrl}/api/ads/counter?key=cmp_missing`);
     expect(unknownRes.status).toBe(200);
     expect(await unknownRes.json()).toEqual({
       success: true,
@@ -184,7 +192,7 @@ describe('Intervento 2 — API Ads read-only (/api/ads/counter & /api/ads/stats)
       counters: { impressions: 0, clicks: 0, certified: 0 },
     });
 
-    const badRes = await fetch(`${baseUrl}/api/ads/counter?key=__proto__`);
+    const badRes = await safeFetch(`${baseUrl}/api/ads/counter?key=__proto__`);
     expect(badRes.status).toBe(400);
     const badJson = await badRes.json();
     expect(badJson.code).toBe('ADS_INVALID_COUNTER_KEY');
@@ -195,13 +203,13 @@ describe('Intervento 2 — API Ads read-only (/api/ads/counter & /api/ads/stats)
   it('GET /api/ads/stats restituisce HTTP 401 senza credenziali o con API key errata', async () => {
     const before = snapshotLedger();
 
-    const unauthRes = await fetch(`${baseUrl}/api/ads/stats`);
+    const unauthRes = await safeFetch(`${baseUrl}/api/ads/stats`);
     expect(unauthRes.status).toBe(401);
     const unauthBody = await unauthRes.json();
     expect(unauthBody.success).toBe(false);
     expect(unauthBody.code).toBe('UNAUTHENTICATED');
 
-    const badKeyRes = await fetch(`${baseUrl}/api/ads/stats`, {
+    const badKeyRes = await safeFetch(`${baseUrl}/api/ads/stats`, {
       headers: { 'x-api-key': 'wrong_key' },
     });
     expect(badKeyRes.status).toBe(401);
@@ -240,7 +248,7 @@ describe('Intervento 2 — API Ads read-only (/api/ads/counter & /api/ads/stats)
   it('GET /api/ads/stats restituisce HTTP 200 con ruolo platform senza alcuna modifica al ledger', async () => {
     const before = snapshotLedger();
 
-    const okRes = await fetch(`${baseUrl}/api/ads/stats`, {
+    const okRes = await safeFetch(`${baseUrl}/api/ads/stats`, {
       headers: { 'x-api-key': TEST_API_KEY },
     });
     expect(okRes.status).toBe(200);

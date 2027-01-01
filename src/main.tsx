@@ -8,8 +8,12 @@ import { H2WProvider } from './lib/h2wContext';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './index.css';
 
-if (typeof maplibregl.setWorkerUrl === 'function' && mapLibreWorkerUrl) {
-  maplibregl.setWorkerUrl(mapLibreWorkerUrl);
+const effectiveMapLibreWorkerUrl = import.meta.env.DEV
+  ? '/__maplibre-worker/maplibre-gl-worker.mjs'
+  : mapLibreWorkerUrl;
+
+if (typeof maplibregl.setWorkerUrl === 'function' && effectiveMapLibreWorkerUrl) {
+  maplibregl.setWorkerUrl(effectiveMapLibreWorkerUrl);
 }
 
 try {
@@ -25,7 +29,20 @@ try {
 } catch (err: any) {
   const root = document.getElementById('root');
   if (root) {
-    root.innerHTML = `<div style="padding:24px;background:#05070f;color:#ff5555;font-family:sans-serif;height:100vh;box-sizing:border-box;"><h3>Errore di Avvio Applet</h3><pre style="white-space:pre-wrap;font-size:12px;">${err?.message || err}</pre></div>`;
+    root.replaceChildren();
+    const box = document.createElement('div');
+    box.setAttribute(
+      'style',
+      'padding:24px;background:#05070f;color:#ff5555;font-family:sans-serif;height:100vh;box-sizing:border-box;'
+    );
+    const title = document.createElement('h3');
+    title.textContent = 'Errore di Avvio Applet';
+    const pre = document.createElement('pre');
+    pre.setAttribute('style', 'white-space:pre-wrap;font-size:12px;');
+    pre.textContent = String(err?.message || err || '');
+    box.appendChild(title);
+    box.appendChild(pre);
+    root.appendChild(box);
   }
 }
 

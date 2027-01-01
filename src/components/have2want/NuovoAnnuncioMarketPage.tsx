@@ -348,6 +348,7 @@ export default function NuovoAnnuncioMarketPage({
             currentCity={city}
             currentBusinessName={title || currentUser?.name || ''}
             currentUserId={currentUser?.username}
+            countryCode={countryCode}
           />
         </div>
       </div>

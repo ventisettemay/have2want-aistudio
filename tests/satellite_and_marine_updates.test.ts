@@ -144,9 +144,11 @@ describe('Satellite Light Modes, Scale 0.50 & Specs – 13 Satelliti Definitivi'
       path.resolve(process.cwd(), 'src/components/have2want/Urbano3D.jsx'),
       'utf8'
     );
-    expect(urbanoSrc).toContain('showRoutePlanner');
-    expect(urbanoSrc).toContain('isUrbanToolsOpen');
-    expect(urbanoSrc).toContain('btn-urbano-zone-listings');
+    expect(urbanoSrc).not.toContain('showRoutePlanner');
+    expect(urbanoSrc).not.toContain('isUrbanToolsOpen');
+    expect(urbanoSrc).not.toContain('btn-urbano-zone-listings');
+    expect(urbanoSrc).toContain('urbano-route-transport-bar');
+    expect(urbanoSrc).toContain('input-urbano-search-place');
 
     const inspectorSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/have2want/SpacecraftInspectorModal.tsx'),

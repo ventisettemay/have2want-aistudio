@@ -42,7 +42,7 @@ export default function VoiceNoteChat({
   const [recordedAudioUrl, setRecordedAudioUrl] = useState(null);
   const [playingMsgId, setPlayingMsgId] = useState(null);
   const [micError, setMicError] = useState(null);
-  const [cloudChatStatus, setCloudChatStatus] = useState('checking'); // 'synced' | 'local_only' | 'checking'
+  const [, setCloudChatStatus] = useState('checking'); // 'synced' | 'local_only' | 'checking'
   const [chatMessages, setChatMessages] = useState([
     {
       id: 'msg-welcome',

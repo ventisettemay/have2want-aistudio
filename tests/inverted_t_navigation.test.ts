@@ -214,11 +214,12 @@ describe('HAVE2WANT PLUS — Inverted-T (⊥) Navigation Architecture', () => {
 
     expect(marketSrc).toContain('ANNUNCI_P2P');
     expect(marketSrc).toContain('ListingDetailModal');
-    expect(marketSrc).toContain('TerritorialAdBanner');
+    expect(marketSrc).toContain('DisappearingAdBanner');
 
     expect(pagesSrc).not.toContain('id="inverted-t-hud"');
     expect(pagesSrc).not.toContain('isClassicMode');
-    expect(pagesSrc).toContain('id="inverted-t-vertical-rail"');
+    expect(pagesSrc).not.toContain('id="inverted-t-vertical-rail"');
+    expect(pagesSrc).toContain('HomePagesArcCarousel');
 
     expect(appSrc).toContain('HOME');
     expect(appSrc).not.toContain('HomeFeedView');

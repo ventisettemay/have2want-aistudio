@@ -45,7 +45,7 @@ export const HORIZONTAL_PAGES: readonly HorizontalPageDef[] = [
   { index: 0, id: 'soccorso', label: 'Soccorso', shortLabel: 'Soccorso', accentColor: '#ef4444', satelliteId: 'SOCCORSO_SAT' },
   { index: 1, id: 'profilo', label: 'Profilo & Wallet', shortLabel: 'Profilo & Wallet', accentColor: '#a855f7' },
   { index: 2, id: 'pubblicita', label: 'Pubblicità', shortLabel: 'Pubblicità', accentColor: '#ffd700', satelliteId: 'CREATOR_ADS_SAT' },
-  { index: 3, id: 'vetrina_pin', label: 'Vetrina PIN', shortLabel: 'Vetrina PIN', accentColor: '#8b5cf6', satelliteId: 'PUBLISH_STORE_SAT' },
+  { index: 3, id: 'vetrina_pin', label: 'Vetrina Annunci', shortLabel: 'Vetrina Annunci', accentColor: '#8b5cf6', satelliteId: 'PUBLISH_STORE_SAT' },
   { index: 4, id: 'defiance', label: 'DefiancePulse', shortLabel: 'DefiancePulse', accentColor: '#ec4899', satelliteId: 'DEFIANCE_PULSE_SAT' },
   { index: 5, id: 'chat', label: 'Chat', shortLabel: 'Chat', accentColor: '#06b6d4', satelliteId: 'PI_CHAT_SAT' },
   { index: 6, id: 'home', label: 'HOME', shortLabel: 'HOME', accentColor: '#00ff66' },
@@ -306,14 +306,16 @@ export function classifySwipeDirection(
   return null;
 }
 
-export const UNIFIED_GLOBE_DIAMETER_RATIO = 0.68;
+export const UNIFIED_GLOBE_DIAMETER_RATIO = 0.78;
+const UNIFIED_GLOBE_LANDSCAPE_RATIO = 0.60;
 const MAPLIBRE_DEFAULT_FOV_RAD = 0.6435011087932844; // 2 * atan(1/3)
 const MAPLIBRE_CAM_DIST_FACTOR = 0.5 / Math.tan(MAPLIBRE_DEFAULT_FOV_RAD / 2); // 1.5
 
 export function getUnifiedGlobeDiameterPx(width: number, height: number): number {
   const safeW = Math.max(Number.isFinite(width) && width > 0 ? width : 390, 180);
   const safeH = Math.max(Number.isFinite(height) && height > 0 ? height : 844, 180);
-  return Math.max(120, Math.min(safeW, safeH) * UNIFIED_GLOBE_DIAMETER_RATIO);
+  const ratio = safeW < safeH ? UNIFIED_GLOBE_DIAMETER_RATIO : UNIFIED_GLOBE_LANDSCAPE_RATIO;
+  return Math.max(120, Math.min(safeW, safeH) * ratio);
 }
 
 export function computeThreeGlobeCameraDistance(

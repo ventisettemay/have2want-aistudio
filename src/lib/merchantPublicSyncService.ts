@@ -75,6 +75,7 @@ export const EXCLUSIVE_TRUST_DISCOUNT_PERCENT = 50;
 
 export interface ExclusiveCategoryFounderRecord {
   category: ExclusiveFounderCategory;
+  countryCode?: string;
   shopId: string;
   ownerUid: string;
   businessName?: string;
@@ -88,6 +89,52 @@ export interface ExclusiveCategoryFounderRecord {
 }
 
 export type ExclusiveFoundersMap = Partial<Record<ExclusiveFounderCategory, ExclusiveCategoryFounderRecord>>;
+
+export function normalizeExclusiveCountryCode(raw?: string | null): string {
+  const norm = String(raw || '').trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(norm) ? norm : 'GLOBAL';
+}
+
+export function buildExclusiveFounderDocId(
+  category: ExclusiveFounderCategory,
+  countryCode?: string | null
+): string {
+  const cc = normalizeExclusiveCountryCode(countryCode);
+  return cc !== 'GLOBAL' ? `${cc}__${category}` : category;
+}
+
+function parseFounderDoc(
+  docId: string,
+  data: Record<string, any>
+): { category: ExclusiveFounderCategory; countryCode: string; record: ExclusiveCategoryFounderRecord } | null {
+  if (!data?.shopId || !data?.ownerUid) return null;
+  let parsedCountry = normalizeExclusiveCountryCode(data.countryCode);
+  let parsedCategory: unknown = data.category || docId;
+  if (docId.includes('__')) {
+    const [prefix, suffix] = docId.split('__');
+    if (/^[A-Z]{2}$/.test(prefix)) parsedCountry = prefix;
+    if (isExclusiveFounderCategory(suffix)) parsedCategory = suffix;
+  }
+  if (!isExclusiveFounderCategory(parsedCategory)) return null;
+  return {
+    category: parsedCategory,
+    countryCode: parsedCountry,
+    record: {
+      category: parsedCategory,
+      countryCode: parsedCountry !== 'GLOBAL' ? parsedCountry : undefined,
+      shopId: String(data.shopId),
+      ownerUid: String(data.ownerUid),
+      businessName: data.businessName ? String(data.businessName) : undefined,
+      activityType: data.activityType ? String(data.activityType) : undefined,
+      city: data.city ? String(data.city) : undefined,
+      extraDiscountPercent: Number(data.extraDiscountPercent ?? EXCLUSIVE_TRUST_DISCOUNT_PERCENT),
+      trialDays: Number(data.trialDays ?? EXCLUSIVE_TRIAL_DAYS),
+      trialStartedAt: String(data.trialStartedAt || ''),
+      trialEndsAt: String(data.trialEndsAt || ''),
+      createdAt: data.createdAt ? String(data.createdAt) : undefined,
+    },
+  };
+}
 
 export function isExclusiveFounderCategory(value: unknown): value is ExclusiveFounderCategory {
   return (
@@ -107,32 +154,22 @@ function stripUndefined(obj: Record<string, any>): Record<string, any> {
 }
 
 export function subscribeToExclusiveCategoryFounders(
-  onUpdate: (founders: ExclusiveFoundersMap) => void
+  onUpdate: (founders: ExclusiveFoundersMap) => void,
+  countryCode?: string | null
 ): () => void {
   const path = 'exclusive_category_founders';
+  const targetCountry = normalizeExclusiveCountryCode(countryCode);
   try {
-    const q = query(collection(db, path), limit(10));
+    const q = query(collection(db, path), limit(200));
     return onSnapshot(
       q,
       (snapshot) => {
         const next: ExclusiveFoundersMap = {};
         snapshot.forEach((snap) => {
-          const data = snap.data() as Record<string, any>;
-          if (isExclusiveFounderCategory(snap.id) && data?.shopId && data?.ownerUid) {
-            next[snap.id] = {
-              category: snap.id,
-              shopId: String(data.shopId),
-              ownerUid: String(data.ownerUid),
-              businessName: data.businessName ? String(data.businessName) : undefined,
-              activityType: data.activityType ? String(data.activityType) : undefined,
-              city: data.city ? String(data.city) : undefined,
-              extraDiscountPercent: Number(data.extraDiscountPercent ?? EXCLUSIVE_TRUST_DISCOUNT_PERCENT),
-              trialDays: Number(data.trialDays ?? EXCLUSIVE_TRIAL_DAYS),
-              trialStartedAt: String(data.trialStartedAt || ''),
-              trialEndsAt: String(data.trialEndsAt || ''),
-              createdAt: data.createdAt ? String(data.createdAt) : undefined,
-            };
-          }
+          const parsed = parseFounderDoc(snap.id, snap.data() as Record<string, any>);
+          if (!parsed) return;
+          if (parsed.countryCode !== targetCountry) return;
+          next[parsed.category] = parsed.record;
         });
         onUpdate(next);
       },
@@ -145,28 +182,19 @@ export function subscribeToExclusiveCategoryFounders(
   }
 }
 
-export async function fetchExclusiveCategoryFounders(): Promise<ExclusiveFoundersMap> {
+export async function fetchExclusiveCategoryFounders(
+  countryCode?: string | null
+): Promise<ExclusiveFoundersMap> {
   const path = 'exclusive_category_founders';
+  const targetCountry = normalizeExclusiveCountryCode(countryCode);
   try {
-    const snap = await getDocs(query(collection(db, path), limit(10)));
+    const snap = await getDocs(query(collection(db, path), limit(200)));
     const next: ExclusiveFoundersMap = {};
     snap.forEach((docSnap) => {
-      const data = docSnap.data() as Record<string, any>;
-      if (isExclusiveFounderCategory(docSnap.id) && data?.shopId && data?.ownerUid) {
-        next[docSnap.id] = {
-          category: docSnap.id,
-          shopId: String(data.shopId),
-          ownerUid: String(data.ownerUid),
-          businessName: data.businessName ? String(data.businessName) : undefined,
-          activityType: data.activityType ? String(data.activityType) : undefined,
-          city: data.city ? String(data.city) : undefined,
-          extraDiscountPercent: Number(data.extraDiscountPercent ?? EXCLUSIVE_TRUST_DISCOUNT_PERCENT),
-          trialDays: Number(data.trialDays ?? EXCLUSIVE_TRIAL_DAYS),
-          trialStartedAt: String(data.trialStartedAt || ''),
-          trialEndsAt: String(data.trialEndsAt || ''),
-          createdAt: data.createdAt ? String(data.createdAt) : undefined,
-        };
-      }
+      const parsed = parseFounderDoc(docSnap.id, docSnap.data() as Record<string, any>);
+      if (!parsed) return;
+      if (parsed.countryCode !== targetCountry) return;
+      next[parsed.category] = parsed.record;
     });
     return next;
   } catch (error) {
@@ -177,6 +205,7 @@ export async function fetchExclusiveCategoryFounders(): Promise<ExclusiveFounder
 
 export async function claimExclusiveCategoryFounderSlot(params: {
   category: string;
+  countryCode?: string | null;
   shop: Record<string, any>;
 }): Promise<
   | { claimed: true; record: ExclusiveCategoryFounderRecord; shop: Record<string, any> }
@@ -191,12 +220,14 @@ export async function claimExclusiveCategoryFounderSlot(params: {
   }
 
   const category = params.category;
+  const targetCountry = normalizeExclusiveCountryCode(params.countryCode ?? params.shop?.countryCode);
+  const founderDocId = buildExclusiveFounderDocId(category, targetCountry);
   const shopId = String(params.shop?.id || generateValidShopId('biz'));
-  const founderPath = `exclusive_category_founders/${category}`;
+  const founderPath = `exclusive_category_founders/${founderDocId}`;
 
   try {
     const result = await runTransaction(db, async (tx) => {
-      const founderRef = doc(db, 'exclusive_category_founders', category);
+      const founderRef = doc(db, 'exclusive_category_founders', founderDocId);
       const shopRef = doc(db, 'shops', shopId);
       const existingSnap = await tx.get(founderRef);
       if (existingSnap.exists()) {
@@ -206,6 +237,7 @@ export async function claimExclusiveCategoryFounderSlot(params: {
           reason: 'already_claimed' as const,
           existingFounder: {
             category,
+            countryCode: targetCountry !== 'GLOBAL' ? targetCountry : undefined,
             shopId: String(existingData.shopId || ''),
             ownerUid: String(existingData.ownerUid || ''),
             businessName: existingData.businessName ? String(existingData.businessName) : undefined,
@@ -227,6 +259,7 @@ export async function claimExclusiveCategoryFounderSlot(params: {
 
       const founderRecord: ExclusiveCategoryFounderRecord = {
         category,
+        ...(targetCountry !== 'GLOBAL' ? { countryCode: targetCountry } : {}),
         shopId,
         ownerUid: authenticatedUid,
         businessName: String(params.shop?.name || '').trim().slice(0, 200) || 'Attività',
@@ -243,6 +276,7 @@ export async function claimExclusiveCategoryFounderSlot(params: {
         ...params.shop,
         id: shopId,
         ownerUid: authenticatedUid,
+        ...(targetCountry !== 'GLOBAL' ? { countryCode: targetCountry } : {}),
         exclusiveCategoryFounder: true,
         exclusiveCategory: category,
         exclusiveDiscountPercent: EXCLUSIVE_TRUST_DISCOUNT_PERCENT,

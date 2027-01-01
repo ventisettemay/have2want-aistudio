@@ -56,7 +56,7 @@ export const DiscreetAIAssistant: React.FC<DiscreetAIAssistantProps> = ({
   const [messages, setMessages] = useState<Message[]>([
     {
       sender: "ai",
-      text: "Assistente Discreto pronto. Chiedimi annunci, guide pratiche o punti di incontro sicuri.",
+      text: "Assistente Discreto pronto. Chiedimi annunci o guide pratiche.",
     },
   ]);
   const [inputQuery, setInputQuery] = useState("");

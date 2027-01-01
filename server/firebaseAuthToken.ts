@@ -208,12 +208,17 @@ export async function getGoogleDatastoreAccessToken(
     assertion,
   });
 
-  const res = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: body.toString(),
-    redirect: 'error',
-  });
+  let res: Response;
+  try {
+    res = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+      redirect: 'error',
+    });
+  } catch (err: any) {
+    throw new Error(`Google OAuth2 network error: ${err?.message || String(err)}`);
+  }
   if (!res.ok) {
     throw new Error(`Google OAuth2 token error HTTP ${res.status}`);
   }

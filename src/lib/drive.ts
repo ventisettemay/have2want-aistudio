@@ -58,13 +58,18 @@ export async function uploadFileToGoogleDrive({
     form.append("file", content);
   }
 
-  const res = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
-    body: form,
-  });
+  let res: Response;
+  try {
+    res = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: form,
+    });
+  } catch (err: any) {
+    throw new Error(`Errore di rete durante il caricamento su Google Drive: ${err?.message || String(err)}`);
+  }
 
   if (!res.ok) {
     const errText = await res.text();

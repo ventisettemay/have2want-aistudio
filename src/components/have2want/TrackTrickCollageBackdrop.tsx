@@ -205,7 +205,7 @@ const COLLAGE_TILES: CollageTileDef[] = [
     src: salutePhoto,
     badge: 'check',
     positionClass: 'bottom-2 right-[24%] sm:right-[22%] w-24 h-18 sm:w-36 sm:h-24',
-    badgeCornerClass: '-top-2 -left-2',
+    badgeCornerClass: 'top-1.5 left-1.5',
     rotateClass: '-rotate-3',
     zClass: 'z-[2]',
   },

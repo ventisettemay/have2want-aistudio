@@ -2,29 +2,18 @@ import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
-  Compass,
-  RotateCw,
-  Layers,
-  Pause,
-  MapPin,
   X,
   Navigation,
   ChevronDown,
   ChevronUp,
-  Maximize2,
-  Minimize2,
   Search,
-  Radar,
-  Mountain,
   Camera,
-  Building2,
-  SlidersHorizontal,
-  Train,
   AlertTriangle,
   Car,
   MessageCircle,
   Clock,
   ExternalLink,
+  ArrowLeft,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -40,12 +29,13 @@ import MerchantDetailModal from './MerchantDetailModal';
 import {
   getRealtimeWeather,
   getDwdRadarData,
+  getGlobalRainViewerRadarData,
   getRouteWeatherForecast,
 } from '@/lib/weatherService';
 import {
   fetchRealExternalServicesForArea,
 } from '@/lib/externalGatewayServices';
-import { calculateRealRoutes } from '@/lib/routingService';
+import { calculateRealRoutes, getTrafficForRoute } from '@/lib/routingService';
 import {
   collectRainViewerTimelineFrames,
   buildRainViewerMapLibreTileUrl,
@@ -173,6 +163,14 @@ const TRANSIT_ICONS = {
   bus: '🚌',
 };
 
+const TRANSIT_MAP_LABELS = {
+  train: 'Treno',
+  subway: 'Metro',
+  tram: 'Tram',
+  ferry: 'Traghetto',
+  bus: 'Bus',
+};
+
 const OPENFREEMAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 
 function localizeSymbolLabels(map) {
@@ -206,23 +204,33 @@ function buildStyleObject(mapStyleMode, showBuildings3D) {
 
   const isSatellite = mapStyleMode === 'satellite';
   const osmBuildingLayers = buildOsmBuildingLayers({ mode: mapStyleMode, showBuildings3D });
+  const glyphsUrl = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
 
   if (isSatellite) {
     return {
       version: 8,
+      glyphs: glyphsUrl,
       sources: {
         'satellite-base': {
           type: 'raster',
           tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
           tileSize: 256,
-          maxzoom: 17,
-          attribution: '© Esri, Maxar',
+          maxzoom: 18,
+          attribution: '© Esri, Maxar, Earthstar Geographics',
         },
-        'roads-ref': {
+        'roads-transport': {
           type: 'raster',
-          tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{x}/{y}'],
+          tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}'],
           tileSize: 256,
-          maxzoom: 16,
+          maxzoom: 18,
+          attribution: '© Esri Roads',
+        },
+        'places-boundaries': {
+          type: 'raster',
+          tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
+          tileSize: 256,
+          maxzoom: 18,
+          attribution: '© Esri Places',
         },
         openmaptiles: {
           type: 'vector',
@@ -231,8 +239,38 @@ function buildStyleObject(mapStyleMode, showBuildings3D) {
         'terrain-dem': TERRARIUM_DEM_SOURCE_CONFIG,
       },
       layers: [
-        { id: 'satellite-base-layer', type: 'raster', source: 'satellite-base', minzoom: 0, maxzoom: 20 },
-        { id: 'roads-ref-layer', type: 'raster', source: 'roads-ref', minzoom: 2, maxzoom: 20, paint: { 'raster-opacity': 0.72 } },
+        {
+          id: 'satellite-base-layer',
+          type: 'raster',
+          source: 'satellite-base',
+          minzoom: 0,
+          maxzoom: 20,
+          paint: {
+            'raster-saturation': 0.16,
+            'raster-contrast': 0.12,
+            'raster-brightness-min': 0.02,
+          },
+        },
+        {
+          id: 'roads-transport-layer',
+          type: 'raster',
+          source: 'roads-transport',
+          minzoom: 4,
+          maxzoom: 20,
+          paint: {
+            'raster-opacity': ['interpolate', ['linear'], ['zoom'], 4, 0.45, 7, 0.72, 11, 0.9, 14, 0.98],
+          },
+        },
+        {
+          id: 'places-boundaries-layer',
+          type: 'raster',
+          source: 'places-boundaries',
+          minzoom: 2,
+          maxzoom: 20,
+          paint: {
+            'raster-opacity': ['interpolate', ['linear'], ['zoom'], 2, 0.72, 6, 0.88, 12, 0.96],
+          },
+        },
         ...osmBuildingLayers,
       ],
     };
@@ -240,6 +278,7 @@ function buildStyleObject(mapStyleMode, showBuildings3D) {
 
   return {
     version: 8,
+    glyphs: glyphsUrl,
     sources: {
       'night-base': {
         type: 'raster',
@@ -247,6 +286,12 @@ function buildStyleObject(mapStyleMode, showBuildings3D) {
         tileSize: 256,
         maxzoom: 16,
         attribution: '© Esri',
+      },
+      'roads-transport': {
+        type: 'raster',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}'],
+        tileSize: 256,
+        maxzoom: 18,
       },
       'night-labels': {
         type: 'raster',
@@ -262,6 +307,16 @@ function buildStyleObject(mapStyleMode, showBuildings3D) {
     },
     layers: [
       { id: 'night-base-layer', type: 'raster', source: 'night-base', minzoom: 0, maxzoom: 20 },
+      {
+        id: 'roads-transport-layer',
+        type: 'raster',
+        source: 'roads-transport',
+        minzoom: 5,
+        maxzoom: 20,
+        paint: {
+          'raster-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.45, 10, 0.78, 14, 0.92],
+        },
+      },
       { id: 'night-labels-layer', type: 'raster', source: 'night-labels', minzoom: 2, maxzoom: 20 },
       ...osmBuildingLayers,
     ],
@@ -322,17 +377,15 @@ export default function Urbano3D({
   lng = null,
   onBazarSelect = undefined,
   countryName = '',
-  isFullscreen = false,
-  onToggleFullscreen = undefined,
   placeData = null,
   onLocationChange = undefined,
   filteredListings = [],
   onSelectListing = undefined,
   selectedListing = null,
+  onBackToGlobe = undefined,
   sponsoredBusinesses = [],
   onOpenVoiceChat = undefined,
   onSelectExternalPlace = undefined,
-  onOpenZoneAnnouncements = undefined,
   onOpenWeather = undefined,
   externalPickupTarget = null,
   onSheetOpenChange = undefined,
@@ -349,6 +402,9 @@ export default function Urbano3D({
   const mapRef = useRef(null);
   const gpsWatchIdRef = useRef(null);
   const userMarkerRef = useRef(null);
+  const routeMarkersRef = useRef([]);
+  const handleCalculateRouteRef = useRef(null);
+  const lastAutoDestRef = useRef(null);
   const dragStartYRef = useRef(null);
   const orbitIntervalRef = useRef(null);
   const pinsDataRef = useRef({ type: 'FeatureCollection', features: [] });
@@ -373,10 +429,11 @@ export default function Urbano3D({
   const [pitch, setPitch] = useState(hasValidCoords ? 60 : 0);
   const [bearing, setBearing] = useState(0);
   const [is3D, setIs3D] = useState(hasValidCoords);
-  const [isOrbiting, setIsOrbiting] = useState(false);
-  const [mapStyleMode, setMapStyleMode] = useState('vector3d');
+  const [isOrbiting] = useState(false);
+  // Satellite HD vivido di default con stradario reale e nomi luoghi in sovrimpressione quando ti avvicini
+  const [mapStyleMode] = useState('satellite');
   const [showBuildings3D] = useState(true);
-  const [showTerrain3D, setShowTerrain3D] = useState(true);
+  const [showTerrain3D] = useState(true);
   const [useGooglePhotorealistic, setUseGooglePhotorealistic] = useState(false);
 
   const [selectedCity, setSelectedCity] = useState(placeData?.name || countryName || '');
@@ -398,6 +455,9 @@ export default function Urbano3D({
   const [radarHost, setRadarHost] = useState('https://maps.dwd.de/geoserver/dwd/wms');
   const [radarFrames, setRadarFrames] = useState([]);
   const [radarFrameIdx, setRadarFrameIdx] = useState(0);
+  const [globalRadarHost, setGlobalRadarHost] = useState('https://tilecache.rainviewer.com');
+  const [globalRadarFrames, setGlobalRadarFrames] = useState([]);
+  const [globalRadarIdx, setGlobalRadarIdx] = useState(0);
   const [radarPlaying] = useState(false);
 
   // Modali & strumenti
@@ -407,17 +467,19 @@ export default function Urbano3D({
   const [selectedMerchantModal, setSelectedMerchantModal] = useState(null);
   const [camPreview, setCamPreview] = useState({ loading: false, webcams: [], streetPhotos: [], note: '' });
 
-  // Routing OSRM + navigazione turn-by-turn
-  const [showRoutePlanner, setShowRoutePlanner] = useState(false);
-  const [isUrbanToolsOpen, setIsUrbanToolsOpen] = useState(false);
+  // Routing OSRM + navigazione automatica
   const [navProfile, setNavProfile] = useState('driving');
   const [activeRoute, setActiveRoute] = useState(null);
   const [routeWeather, setRouteWeather] = useState(null);
   const [routeAlerts, setRouteAlerts] = useState([]);
+  const [routeWebcams, setRouteWebcams] = useState([]);
+  const [routeIncidents, setRouteIncidents] = useState([]);
+  const [routeTrafficLevel, setRouteTrafficLevel] = useState(null);
+  const [routeTrafficDelay, setRouteTrafficDelay] = useState(0);
   const [isCalculatingRoute, setIsCalculatingRoute] = useState(false);
-  const [isNavigating, setIsNavigating] = useState(false);
+  const [, setIsNavigating] = useState(false);
   const [userLocation, setUserLocation] = useState(null);
-  const [gpsStatus, setGpsStatus] = useState('idle'); // 'idle' | 'locating' | 'active' | 'denied' | 'unavailable'
+  const [, setGpsStatus] = useState('idle'); // 'idle' | 'locating' | 'active' | 'denied' | 'unavailable'
 
   // Ricerca luoghi globale
   const [placeSearchQuery, setPlaceSearchQuery] = useState('');
@@ -568,9 +630,15 @@ export default function Urbano3D({
         })
         .finally(() => setLoadingTransit(false));
     }
-    if (tomtomConfigured && mapRef.current) {
+    if (tomtomConfigured && mapRef.current && zoom >= 10) {
       const b = mapRef.current.getBounds();
-      fetchTomTomIncidents(b.getWest(), b.getSouth(), b.getEast(), b.getNorth())
+      const spanLng = Math.abs(b.getEast() - b.getWest());
+      const spanLat = Math.abs(b.getNorth() - b.getSouth());
+      const minLng = spanLng <= 2 ? b.getWest() : Number(tLng) - 0.08;
+      const maxLng = spanLng <= 2 ? b.getEast() : Number(tLng) + 0.08;
+      const minLat = spanLat <= 2 ? b.getSouth() : Number(tLat) - 0.06;
+      const maxLat = spanLat <= 2 ? b.getNorth() : Number(tLat) + 0.06;
+      fetchTomTomIncidents(minLng, minLat, maxLng, maxLat)
         .then((res) => setTrafficIncidents(res.incidents || []))
         .catch(() => {});
     }
@@ -584,9 +652,21 @@ export default function Urbano3D({
     }
   }, [hasValidCoords, effectiveLat, effectiveLng, placeData?.name, countryName]);
 
-  // Carica frame DWD Radar solo quando abilitato
+  // Carica frame RainViewer globale + DWD Radar quando abilitato
   useEffect(() => {
     if (!radarOverlayEnabled) return;
+    getGlobalRainViewerRadarData()
+      .then((data) => {
+        if (!data) return;
+        const combined = [...(data.pastFrames || []), ...(data.nowcastFrames || [])];
+        if (combined.length > 0) {
+          setGlobalRadarHost(data.host || 'https://tilecache.rainviewer.com');
+          setGlobalRadarFrames(combined);
+          const lastPastIdx = combined.reduce((acc, f, idx) => (!f.isNowcast ? idx : acc), combined.length - 1);
+          setGlobalRadarIdx(Math.max(0, lastPastIdx));
+        }
+      })
+      .catch(() => {});
     getDwdRadarData()
       .then((data) => {
         if (!data) return;
@@ -724,7 +804,7 @@ export default function Urbano3D({
           properties: {
             uid: id,
             kind: 'transit',
-            label: `${TRANSIT_ICONS[st.transitType] || '🚉'} ${st.name}`,
+            label: `${TRANSIT_MAP_LABELS[st.transitType] || 'Fermata'} · ${st.name}`,
             color: st.transitType === 'subway' ? '#ef4444' : st.transitType === 'train' ? '#60a5fa' : '#facc15',
           },
         });
@@ -742,7 +822,7 @@ export default function Urbano3D({
           properties: {
             uid: id,
             kind: 'incident',
-            label: `⚠️ ${inc.description}`,
+            label: `Avviso · ${inc.description}`,
             color: '#f97316',
           },
         });
@@ -754,6 +834,25 @@ export default function Urbano3D({
     pinsDataRef.current = fc;
     return fc;
   }, [allMerchants, validListings, realExternalServices, transitStations, transitEnabled, trafficEnabled, trafficIncidents, satelliteState, commercialAds, defianceVideos]);
+
+  const bringPinsToTop = useCallback((map) => {
+    if (!map || typeof map.moveLayer !== 'function') return;
+    [
+      'h2w-clusters',
+      'h2w-cluster-count',
+      'h2w-unclustered-halo',
+      'h2w-unclustered-points',
+      'h2w-pin-labels',
+    ].forEach((id) => {
+      if (map.getLayer(id)) {
+        try {
+          map.moveLayer(id);
+        } catch {
+          // ignore transient layer order errors
+        }
+      }
+    });
+  }, []);
 
   // Monta i layer GeoJSON clusterizzati, traffico TomTom e radar DWD sulla mappa corrente
   const mountDynamicLayers = useCallback((map) => {
@@ -767,7 +866,48 @@ export default function Urbano3D({
       } else {
         map.getSource('h2w-global-pins').setData(pinsDataRef.current);
       }
+    } catch {
+      return;
+    }
 
+    try {
+      if (!map.getLayer('h2w-unclustered-halo')) {
+        map.addLayer({
+          id: 'h2w-unclustered-halo',
+          type: 'circle',
+          source: 'h2w-global-pins',
+          filter: ['!', ['has', 'point_count']],
+          paint: {
+            'circle-color': 'rgba(2, 6, 23, 0.85)',
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 8.5, 5, 11, 10, 13.5, 14, 15.5],
+            'circle-blur': 0.25,
+          },
+        });
+      }
+    } catch {
+      // ignore
+    }
+
+    try {
+      if (!map.getLayer('h2w-unclustered-points')) {
+        map.addLayer({
+          id: 'h2w-unclustered-points',
+          type: 'circle',
+          source: 'h2w-global-pins',
+          filter: ['!', ['has', 'point_count']],
+          paint: {
+            'circle-color': ['coalesce', ['get', 'color'], '#00ff66'],
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 6.2, 5, 8.2, 10, 10.5, 14, 12.5],
+            'circle-stroke-width': 2.4,
+            'circle-stroke-color': '#ffffff',
+          },
+        });
+      }
+    } catch {
+      // ignore
+    }
+
+    try {
       if (!map.getLayer('h2w-clusters')) {
         map.addLayer({
           id: 'h2w-clusters',
@@ -788,7 +928,11 @@ export default function Urbano3D({
           },
         });
       }
+    } catch {
+      // ignore
+    }
 
+    try {
       if (!map.getLayer('h2w-cluster-count')) {
         map.addLayer({
           id: 'h2w-cluster-count',
@@ -798,32 +942,46 @@ export default function Urbano3D({
           layout: {
             'text-field': ['get', 'point_count_abbreviated'],
             'text-size': 12,
-            'text-font': ['Noto Sans Bold', 'Open Sans Bold', 'Arial Unicode MS Bold'],
+            'text-font': ['Noto Sans Bold'],
           },
           paint: {
             'text-color': '#020617',
           },
         });
       }
+    } catch {
+      // ignore font errors
+    }
 
-      if (!map.getLayer('h2w-unclustered-points')) {
+    try {
+      if (!map.getLayer('h2w-pin-labels')) {
         map.addLayer({
-          id: 'h2w-unclustered-points',
-          type: 'circle',
+          id: 'h2w-pin-labels',
+          type: 'symbol',
           source: 'h2w-global-pins',
+          minzoom: 9.0,
           filter: ['!', ['has', 'point_count']],
+          layout: {
+            'text-field': ['get', 'label'],
+            'text-size': 11,
+            'text-font': ['Noto Sans Regular'],
+            'text-offset': [0, 1.35],
+            'text-anchor': 'top',
+            'text-max-width': 10,
+          },
           paint: {
-            'circle-color': ['coalesce', ['get', 'color'], '#00ff66'],
-            'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 4.2, 6, 5.5, 12, 8.0],
-            'circle-stroke-width': 2.0,
-            'circle-stroke-color': '#ffffff',
+            'text-color': '#ffffff',
+            'text-halo-color': 'rgba(2, 6, 23, 0.94)',
+            'text-halo-width': 1.8,
           },
         });
       }
     } catch {
-      // Stile ancora in caricamento
+      // ignore font errors
     }
-  }, []);
+
+    bringPinsToTop(map);
+  }, [bringPinsToTop]);
 
   // Apre la scheda nel banner unico per un punto selezionato
   const openFeatureInBanner = useCallback(async (featureInfo) => {
@@ -871,27 +1029,40 @@ export default function Urbano3D({
       setBannerTab('detail');
       setSheetState('compact');
     }
-  }, [transitlandConfigured, loadAreaContext, onBazarSelect, onSelectListing, onSelectExternalPlace]);
+    const targetData = featureInfo?.data;
+    const tLat = Number(targetData?.lat);
+    const tLng = Number(targetData?.lng);
+    if (featureInfo?.kind !== 'incident' && isStrictGlobalCoord(tLat, tLng)) {
+      handleCalculateRouteRef.current?.(
+        tLat,
+        tLng,
+        targetData?.name || targetData?.title || selectedCity || 'Destinazione'
+      );
+    }
+  }, [transitlandConfigured, loadAreaContext, onBazarSelect, onSelectListing, onSelectExternalPlace, selectedCity]);
 
-  // Centra automaticamente la mappa su un'entità selezionata da Marketplace / DefiancePulse / Track&Trick
+  // Centra automaticamente la mappa su un'entità selezionata e calcola subito la rotta
   useEffect(() => {
     if (!externalFocusEntity || !externalFocusEntity.trigger) return;
     const data = externalFocusEntity.data || externalFocusEntity;
     const fLat = Number(data?.lat);
     const fLng = Number(data?.lng);
-    if (isStrictGlobalCoord(fLat, fLng) && mapRef.current) {
-      try {
-        mapRef.current.flyTo({ center: [fLng, fLat], zoom: Math.max(mapRef.current.getZoom(), 14.5), pitch: is3D ? 60 : 0, duration: 900 });
-      } catch {
-        // ignore map not ready
+    if (isStrictGlobalCoord(fLat, fLng)) {
+      if (mapRef.current) {
+        try {
+          mapRef.current.flyTo({ center: [fLng, fLat], zoom: Math.max(mapRef.current.getZoom(), 14.5), pitch: is3D ? 60 : 0, duration: 900 });
+        } catch {
+          // ignore map not ready
+        }
       }
       loadAreaContext(fLat, fLng, 15);
+      handleCalculateRouteRef.current?.(fLat, fLng, data?.name || data?.title || 'Destinazione');
     }
     setSelectedFeature({
       kind: externalFocusEntity.kind || 'listing',
       data,
     });
-    setBannerTab('detail');
+    setBannerTab('route');
     setSheetState('compact');
   }, [externalFocusEntity]);
 
@@ -910,6 +1081,7 @@ export default function Urbano3D({
     const map = new maplibregl.Map({
       container: mapContainerRef.current,
       attributionControl: false,
+      projection: { type: 'globe' },
       style: buildStyleObject(mapStyleMode, showBuildings3D),
       center: hasValidCoords ? [Number(effectiveLng), Number(effectiveLat)] : [12, 24],
       zoom: initialZoom,
@@ -941,26 +1113,33 @@ export default function Urbano3D({
         }
         if (typeof map.setSky === 'function') {
           map.setSky({
-            'sky-color': mapStyleMode === 'night3d' ? '#020617' : '#0b2545',
-            'horizon-color': mapStyleMode === 'night3d' ? '#0f172a' : '#38bdf8',
-            'fog-color': '#020617',
-            'atmosphere-blend': 0.8,
+            'sky-color': '#020617',
+            'horizon-color': mapStyleMode === 'night3d' ? '#0f172a' : '#1e3a5f',
+            'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.72, 4, 0.4, 7, 0],
           });
         }
         localizeSymbolLabels(map);
-        if (showTerrain3D && map.getSource('terrain-dem')) {
-          map.setTerrain({ source: 'terrain-dem', exaggeration: 1.35 });
-        } else if (showTerrain3D && !map.getSource('terrain-dem')) {
-          map.addSource('terrain-dem', TERRARIUM_DEM_SOURCE_CONFIG);
-          map.setTerrain({ source: 'terrain-dem', exaggeration: 1.35 });
-        }
       } catch {
         // fallback silenzioso
+      }
+      try {
+        const allowTerrainNow = showTerrain3D && map.getZoom() >= 7.5;
+        if (allowTerrainNow) {
+          if (!map.getSource('terrain-dem')) {
+            map.addSource('terrain-dem', TERRARIUM_DEM_SOURCE_CONFIG);
+          }
+          map.setTerrain({ source: 'terrain-dem', exaggeration: 1.2 });
+        } else if (map.getTerrain?.()) {
+          map.setTerrain(null);
+        }
+      } catch {
+        // Ignora errori terrain senza mai bloccare i PIN
       }
       mountDynamicLayers(map);
     };
 
     map.on('style.load', onStyleLoad);
+    map.once('load', () => mountDynamicLayers(map));
     map.on('error', (evt) => {
       const msg = evt?.error?.message || '';
       if (msg) {
@@ -976,6 +1155,21 @@ export default function Urbano3D({
 
     map.on('moveend', () => {
       const z = map.getZoom();
+      try {
+        const shouldUseTerrain = showTerrain3D && z >= 7.5;
+        if (shouldUseTerrain) {
+          if (!map.getSource('terrain-dem')) {
+            map.addSource('terrain-dem', TERRARIUM_DEM_SOURCE_CONFIG);
+          }
+          if (!map.getTerrain?.()) {
+            map.setTerrain({ source: 'terrain-dem', exaggeration: 1.35 });
+          }
+        } else if (map.getTerrain?.()) {
+          map.setTerrain(null);
+        }
+      } catch {
+        // ignore terrain toggle issues
+      }
       if (z >= 11.5) {
         const c = map.getCenter();
         if (isStrictGlobalCoord(c.lat, c.lng)) {
@@ -1051,11 +1245,7 @@ export default function Urbano3D({
     };
     map.on('dragstart', markUserInteraction);
     map.on('zoomstart', markUserInteraction);
-    map.on('zoom', () => {
-      if (mapRef.current && typeof mapRef.current.setPadding === 'function' && mapRef.current.getZoom() >= 2.5) {
-        mapRef.current.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-      }
-    });
+    // NON modificare il padding durante il gesto di zoom: lasciamo pinch e rotella liberi e fluidi
 
     const resizeObserver = new ResizeObserver(() => {
       if (!mapRef.current || !mapContainerRef.current) return;
@@ -1085,10 +1275,11 @@ export default function Urbano3D({
     if (!map) return;
     if (map.getSource('h2w-global-pins')) {
       map.getSource('h2w-global-pins').setData(unifiedGeoJson);
+      bringPinsToTop(map);
     } else if (map.isStyleLoaded()) {
       mountDynamicLayers(map);
     }
-  }, [unifiedGeoJson, mountDynamicLayers]);
+  }, [unifiedGeoJson, mountDynamicLayers, bringPinsToTop]);
 
   // Aggiorna layer TomTom Traffic Flow quando abilitato e chiave server presente
   useEffect(() => {
@@ -1112,6 +1303,7 @@ export default function Urbano3D({
             paint: { 'raster-opacity': 0.8 },
           });
         }
+        bringPinsToTop(map);
       } else {
         if (map.getLayer('tomtom-traffic-flow-layer')) map.removeLayer('tomtom-traffic-flow-layer');
         if (map.getSource('tomtom-traffic-flow')) map.removeSource('tomtom-traffic-flow');
@@ -1119,16 +1311,19 @@ export default function Urbano3D({
     } catch {
       // ignore
     }
-  }, [trafficEnabled, tomtomConfigured, mapStyleMode]);
+  }, [trafficEnabled, tomtomConfigured, mapStyleMode, bringPinsToTop]);
 
-  // Aggiorna layer Radar DWD Open Data quando abilitato
+  // Aggiorna layer pioggia live RainViewer globale (fallback DWD Europa) quando attivo
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !map.isStyleLoaded()) return;
-    const frame = radarFrames[radarFrameIdx] || null;
+    const rvFrame = globalRadarFrames[globalRadarIdx] || null;
+    const dwdFrame = radarFrames[radarFrameIdx] || null;
     try {
-      if (radarOverlayEnabled && frame) {
-        const tileUrl = buildRainViewerMapLibreTileUrl(radarHost, frame, false);
+      if (radarOverlayEnabled && (rvFrame || dwdFrame)) {
+        const tileUrl = rvFrame
+          ? buildRainViewerMapLibreTileUrl(globalRadarHost || 'https://tilecache.rainviewer.com', rvFrame, false)
+          : buildRainViewerMapLibreTileUrl(radarHost, dwdFrame, false);
         if (map.getLayer('urbano-dwd-radar-layer')) map.removeLayer('urbano-dwd-radar-layer');
         if (map.getSource('urbano-dwd-radar')) map.removeSource('urbano-dwd-radar');
         map.addSource('urbano-dwd-radar', { type: 'raster', tiles: [tileUrl], tileSize: 256 });
@@ -1138,6 +1333,7 @@ export default function Urbano3D({
           source: 'urbano-dwd-radar',
           paint: { 'raster-opacity': 0.62 },
         });
+        bringPinsToTop(map);
       } else {
         if (map.getLayer('urbano-dwd-radar-layer')) map.removeLayer('urbano-dwd-radar-layer');
         if (map.getSource('urbano-dwd-radar')) map.removeSource('urbano-dwd-radar');
@@ -1145,14 +1341,14 @@ export default function Urbano3D({
     } catch {
       // ignore
     }
-  }, [radarOverlayEnabled, radarFrames, radarFrameIdx, radarHost, mapStyleMode]);
+  }, [radarOverlayEnabled, globalRadarFrames, globalRadarIdx, globalRadarHost, radarFrames, radarFrameIdx, radarHost, mapStyleMode, bringPinsToTop]);
 
-  // Toggle rilievo DEM 3D
+  // Toggle rilievo DEM 3D (solo a zoom ravvicinato per evitare avvisi nebbia sul globo)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !map.isStyleLoaded()) return;
     try {
-      if (showTerrain3D) {
+      if (showTerrain3D && map.getZoom() >= 7.5) {
         if (!map.getSource('terrain-dem')) map.addSource('terrain-dem', TERRARIUM_DEM_SOURCE_CONFIG);
         map.setTerrain({ source: 'terrain-dem', exaggeration: 1.35 });
       } else {
@@ -1176,7 +1372,7 @@ export default function Urbano3D({
     });
   }, [hasValidCoords, effectiveLat, effectiveLng, placeData?.defaultZoom]);
 
-  // Volo su annuncio selezionato
+  // Volo su annuncio selezionato + calcolo automatico percorso (eseguito via openFeatureInBanner)
   useEffect(() => {
     if (!selectedListing || !mapRef.current) return;
     if (!isStrictGlobalCoord(selectedListing.lat, selectedListing.lng)) return;
@@ -1189,10 +1385,10 @@ export default function Urbano3D({
     openFeatureInBanner({ kind: 'listing', data: selectedListing });
   }, [selectedListing]);
 
-  // Pickup Km 0 route trigger
+  // Pickup Km 0 / destinazione esterna -> calcolo automatico percorso
   useEffect(() => {
     if (!externalPickupTarget || !isStrictGlobalCoord(externalPickupTarget.lat, externalPickupTarget.lng)) return;
-    handleCalculateRoute(externalPickupTarget.lat, externalPickupTarget.lng, externalPickupTarget.name || 'Ritiro Km 0');
+    handleCalculateRouteRef.current?.(externalPickupTarget.lat, externalPickupTarget.lng, externalPickupTarget.name || 'Ritiro Km 0');
   }, [externalPickupTarget?.trigger]);
 
   // Rotazione orbitale 360°
@@ -1237,9 +1433,38 @@ export default function Urbano3D({
           },
         });
       }
+      bringPinsToTop(map);
     } catch {
       // ignore
     }
+  }, [bringPinsToTop]);
+
+  const clearRouteMarkers = useCallback(() => {
+    if (Array.isArray(routeMarkersRef.current)) {
+      routeMarkersRef.current.forEach((m) => {
+        try { m.remove(); } catch { /* ignore */ }
+      });
+      routeMarkersRef.current = [];
+    }
+  }, []);
+
+  const addRouteOverlayMarker = useCallback((lngVal, latVal, text, bgColor, borderColor, onClick) => {
+    const map = mapRef.current;
+    if (!map || !isStrictGlobalCoord(latVal, lngVal)) return;
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.style.cssText = `padding:3px 7px;border-radius:999px;background:${bgColor};border:1.5px solid ${borderColor};color:#fff;font-size:10px;font-weight:800;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,0.7);cursor:pointer;`;
+    el.textContent = text;
+    if (typeof onClick === 'function') {
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        onClick();
+      });
+    }
+    const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+      .setLngLat([Number(lngVal), Number(latVal)])
+      .addTo(map);
+    routeMarkersRef.current.push(marker);
   }, []);
 
   const clearRouteLine = () => {
@@ -1252,9 +1477,15 @@ export default function Urbano3D({
         // ignore
       }
     }
+    clearRouteMarkers();
+    lastAutoDestRef.current = null;
     setActiveRoute(null);
     setRouteWeather(null);
     setRouteAlerts([]);
+    setRouteWebcams([]);
+    setRouteIncidents([]);
+    setRouteTrafficLevel(null);
+    setRouteTrafficDelay(0);
     setIsNavigating(false);
     if (gpsWatchIdRef.current !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
       navigator.geolocation.clearWatch(gpsWatchIdRef.current);
@@ -1262,11 +1493,17 @@ export default function Urbano3D({
     }
   };
 
-  const handleCalculateRoute = async (destLat, destLng, destName = 'Destinazione') => {
+  const handleCalculateRoute = async (destLat, destLng, destName = 'Destinazione', profileOverride = null) => {
     if (!isStrictGlobalCoord(destLat, destLng)) {
       toast.error('Coordinate di destinazione non valide');
       return;
     }
+    const activeProfile = profileOverride || navProfile;
+    const osrmProfile = activeProfile === 'transit' ? 'driving' : activeProfile;
+    if (activeProfile === 'transit') {
+      setTransitEnabled(true);
+    }
+
     const startLat = userLocation?.lat ?? (hasValidCoords ? Number(effectiveLat) : mapRef.current?.getCenter()?.lat);
     const startLng = userLocation?.lng ?? (hasValidCoords ? Number(effectiveLng) : mapRef.current?.getCenter()?.lng);
     if (!isStrictGlobalCoord(startLat, startLng)) {
@@ -1274,9 +1511,13 @@ export default function Urbano3D({
       return;
     }
 
+    lastAutoDestRef.current = { lat: Number(destLat), lng: Number(destLng), name: destName };
     setIsCalculatingRoute(true);
+    setRadarOverlayEnabled(true);
+    clearRouteMarkers();
+
     try {
-      const routes = await calculateRealRoutes(startLat, startLng, destLat, destLng, navProfile);
+      const routes = await calculateRealRoutes(startLat, startLng, destLat, destLng, osrmProfile);
       const chosen = Array.isArray(routes) && routes[0] ? routes[0] : null;
       if (!chosen) {
         toast.error('Impossibile calcolare la rotta OSRM per questo punto');
@@ -1284,6 +1525,7 @@ export default function Urbano3D({
       }
       const routePayload = {
         ...chosen,
+        profile: activeProfile,
         destinationName: destName,
         destLat,
         destLng,
@@ -1295,12 +1537,123 @@ export default function Urbano3D({
       setBannerTab('route');
       setSheetState('compact');
 
-      if (mapRef.current && Array.isArray(chosen.coordinates) && chosen.coordinates.length > 1) {
+      if (mapRef.current && Array.isArray(chosen.coordinates) && chosen.coordinates.length > 0) {
         const bounds = new maplibregl.LngLatBounds();
         chosen.coordinates.forEach((c) => bounds.extend(c));
-        mapRef.current.fitBounds(bounds, { padding: { top: 90, bottom: 240, left: 40, right: 60 }, duration: 900 });
-        getRouteWeatherForecast(chosen.coordinates).then((rw) => setRouteWeather(rw)).catch(() => {});
-        const mid = chosen.coordinates[Math.floor(chosen.coordinates.length / 2)];
+        mapRef.current.fitBounds(bounds, { padding: { top: 112, bottom: 240, left: 36, right: 36 }, duration: 900 });
+
+        const mid = chosen.coordinates[Math.floor(chosen.coordinates.length / 2)] || [destLng, destLat];
+        if (activeProfile === 'transit') {
+          fetchGlobalTransitStations(mid[1], mid[0], 2200)
+            .then((res) => setTransitStations(res.stations || []))
+            .catch(() => {});
+        }
+
+        // 1. Meteo live + pioggia/vento lungo la strada (weatherService)
+        getRouteWeatherForecast(chosen.coordinates)
+          .then((rw) => {
+            setRouteWeather(rw);
+            (rw?.points || []).forEach((pt) => {
+              const rainTxt = pt.precipitation > 0 ? ` · ${pt.precipitation}mm` : '';
+              const windTxt = typeof pt.windSpeed === 'number' ? ` · ${Math.round(pt.windSpeed)}km/h` : '';
+              addRouteOverlayMarker(
+                pt.lng,
+                pt.lat,
+                `${pt.icon || '🌤️'} ${Math.round(pt.temp)}°C${rainTxt}${windTxt}`,
+                'rgba(8,47,73,0.92)',
+                '#38bdf8',
+                () => {
+                  setBannerTab('route');
+                  setSheetState('compact');
+                }
+              );
+            });
+          })
+          .catch(() => {});
+
+        // 2. Webcam stradali/meteo lungo la tratta (webcamService)
+        Promise.all([
+          fetchNearbyLiveWebcams(startLat, startLng, 25).catch(() => ({ webcams: [] })),
+          fetchNearbyLiveWebcams(mid[1], mid[0], 25).catch(() => ({ webcams: [] })),
+          fetchNearbyLiveWebcams(destLat, destLng, 25).catch(() => ({ webcams: [] })),
+        ]).then((wcResults) => {
+          const seenWc = new Set();
+          const mergedWc = [];
+          wcResults.forEach((r) => {
+            (r?.webcams || []).forEach((w) => {
+              if (w?.id && !seenWc.has(w.id)) {
+                seenWc.add(w.id);
+                mergedWc.push(w);
+              }
+            });
+          });
+          setRouteWebcams(mergedWc);
+          if (mergedWc.length > 0) {
+            setCamPreview((prev) => ({ ...prev, webcams: mergedWc, loading: false, note: '' }));
+          }
+          mergedWc.slice(0, 6).forEach((w) => {
+            addRouteOverlayMarker(
+              w.lng,
+              w.lat,
+              `📷 ${w.city || w.title || 'Webcam'}`.slice(0, 22),
+              'rgba(24,24,27,0.92)',
+              '#f59e0b',
+              () => {
+                setCamPreview({ loading: false, webcams: [w, ...mergedWc.filter((x) => x.id !== w.id)], streetPhotos: [], note: '' });
+                setBannerTab('cam');
+                setSheetState('compact');
+              }
+            );
+          });
+        }).catch(() => {});
+
+        // 3. Ostacoli, lavori, rallentamenti (routingService + TomTom se attivo) e allerte meteo lungo la rotta
+        const incidentTasks = [
+          getTrafficForRoute(chosen.coordinates, osrmProfile),
+        ];
+        if (tomtomConfigured) {
+          const bMinLng = Math.min(startLng, destLng, mid[0]) - 0.05;
+          const bMaxLng = Math.max(startLng, destLng, mid[0]) + 0.05;
+          const bMinLat = Math.min(startLat, destLat, mid[1]) - 0.05;
+          const bMaxLat = Math.max(startLat, destLat, mid[1]) + 0.05;
+          incidentTasks.push(
+            fetchTomTomIncidents(bMinLng, bMinLat, bMaxLng, bMaxLat)
+              .then((res) => ({
+                trafficLevel: null,
+                delayMinutes: 0,
+                incidents: (res?.incidents || []).map((inc) => ({
+                  type: 'roadwork',
+                  severity: 'medium',
+                  location: [Number(inc.lng), Number(inc.lat)],
+                  description: inc.description || 'Rallentamento o lavori',
+                  delayMinutes: 0,
+                })),
+              }))
+              .catch(() => ({ trafficLevel: null, delayMinutes: 0, incidents: [] }))
+          );
+        }
+        Promise.all(incidentTasks).then((tResults) => {
+          const primary = tResults[0];
+          setRouteTrafficLevel(primary?.trafficLevel || 'free');
+          setRouteTrafficDelay(primary?.delayMinutes || 0);
+          const mergedInc = tResults.flatMap((t) => Array.isArray(t?.incidents) ? t.incidents : []);
+          setRouteIncidents(mergedInc);
+          mergedInc.slice(0, 8).forEach((inc) => {
+            if (!Array.isArray(inc.location) || inc.location.length < 2) return;
+            addRouteOverlayMarker(
+              inc.location[0],
+              inc.location[1],
+              `⚠️ ${inc.description}`.slice(0, 26),
+              'rgba(124,45,18,0.92)',
+              '#fb923c',
+              () => {
+                setBannerTab('route');
+                setSheetState('compact');
+              }
+            );
+          });
+        }).catch(() => {});
+
         Promise.all([
           fetchGlobalMetAlerts(startLat, startLng, 150),
           fetchGlobalMetAlerts(mid[1], mid[0], 150),
@@ -1321,6 +1674,8 @@ export default function Urbano3D({
       setIsCalculatingRoute(false);
     }
   };
+
+  handleCalculateRouteRef.current = handleCalculateRoute;
 
   const handleOpenCamOrStreet3D = async () => {
     const c = mapRef.current?.getCenter();
@@ -1399,30 +1754,6 @@ export default function Urbano3D({
     }
   };
 
-  const toggle2D3D = () => {
-    const map = mapRef.current;
-    if (!map) return;
-    if (pitch > 10) {
-      map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
-      setPitch(0);
-      setBearing(0);
-      setIs3D(false);
-    } else {
-      map.easeTo({ pitch: 60, zoom: Math.max(map.getZoom(), 14.5), duration: 600 });
-      setPitch(60);
-      setIs3D(true);
-    }
-  };
-
-  const cycle3DPerspective = () => {
-    const map = mapRef.current;
-    if (!map) return;
-    const nextPitch = pitch >= 78 ? 0 : pitch >= 65 ? 82 : pitch >= 45 ? 75 : pitch > 10 ? 60 : 50;
-    map.easeTo({ pitch: nextPitch, duration: 550 });
-    setPitch(nextPitch);
-    setIs3D(nextPitch > 10);
-  };
-
   const applyUserGpsPosition = useCallback((pos, shouldFly = true) => {
     const uLat = pos.coords.latitude;
     const uLng = pos.coords.longitude;
@@ -1449,31 +1780,6 @@ export default function Urbano3D({
       }
     }
   }, [loadAreaContext]);
-
-  const handleLocateMe = () => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGpsStatus('unavailable');
-      toast.error('Geolocalizzazione non supportata dal browser.');
-      return;
-    }
-    setGpsStatus('locating');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => applyUserGpsPosition(pos, true),
-      (err) => {
-        if (err && err.code === 1) {
-          setGpsStatus('denied');
-          toast.error('Permesso GPS negato: abilitalo nelle impostazioni del sito o cerca una città.');
-        } else if (err && err.code === 3) {
-          setGpsStatus('unavailable');
-          toast.error('Timeout GPS: segnale troppo debole. Riprova o usa la ricerca.');
-        } else {
-          setGpsStatus('unavailable');
-          toast.error('Posizione GPS non rilevabile al momento.');
-        }
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
-    );
-  };
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return;
@@ -1545,17 +1851,32 @@ export default function Urbano3D({
 
       <WeatherAtmosphereOverlay weather={weatherData} enabled={weatherEffectsEnabled} />
 
-      {/* 2. RICERCA LUOGO COMPATTA SENZA BARRA DUPLICATA */}
-      <div className="absolute top-3 left-2.5 right-16 z-30 pointer-events-auto flex flex-col gap-1.5 max-w-2xl">
-        <div className="flex items-center gap-1.5 bg-black/75 backdrop-blur-md border-0 focus-within:ring-1 focus-within:ring-[#00ff66] px-2.5 py-1.5">
-          <Search className="w-3.5 h-3.5 text-[#00ff66] shrink-0" />
+      {/* 2. BARRA DI RICERCA E SCELTA MEZZO (Piedi, Bici, Auto, Mezzi) */}
+      <div
+        className="absolute left-2.5 right-2.5 z-30 pointer-events-auto flex flex-col gap-1.5 max-w-xl mx-auto"
+        style={{ top: 'max(12px, env(safe-area-inset-top, 12px))' }}
+      >
+        <div className="flex items-center gap-1.5 bg-black/82 backdrop-blur-md border border-white/15 rounded-xl focus-within:ring-1 focus-within:ring-[#00ff66] px-2.5 py-2 shadow-xl">
+          {onBackToGlobe && (
+            <button
+              type="button"
+              id="btn-urbano-back-home"
+              onClick={onBackToGlobe}
+              className="p-1 text-zinc-200 hover:text-[#00ff66] cursor-pointer shrink-0"
+              aria-label="Torna alla Home"
+              title="Torna alla Home"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          )}
+          <Search className="w-4 h-4 text-[#00ff66] shrink-0" />
           <input
             id="input-urbano-search-place"
             type="text"
             value={placeSearchQuery}
             onChange={(e) => setPlaceSearchQuery(e.target.value)}
-            placeholder="Cerca città, via, stazione o negozio..."
-            className="flex-1 min-w-0 bg-transparent text-xs text-white placeholder-zinc-400 outline-none font-medium"
+            placeholder="Cerca destinazione, città, via o negozio..."
+            className="flex-1 min-w-0 bg-transparent text-xs sm:text-sm text-white placeholder-zinc-400 outline-none font-medium"
           />
           {placeSearchQuery && (
             <button
@@ -1570,350 +1891,67 @@ export default function Urbano3D({
               <X className="w-3.5 h-3.5" />
             </button>
           )}
-          <button
-            type="button"
-            id="btn-urbano-city-modal"
-            onClick={() => setShowWorldModal(true)}
-            className="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[10px] font-black text-sky-300 shrink-0 cursor-pointer whitespace-nowrap"
-            title="Sfoglia Paesi, Regioni e Città"
-          >
-            🌍 Città
-          </button>
         </div>
 
-        {/* Risultati autocomplete ricerca globale */}
+        {/* Scelta rapida del mezzo: Piedi, Bici, Auto, Mezzi */}
+        <div
+          id="urbano-route-transport-bar"
+          data-no-swipe="true"
+          className="flex items-center gap-1 bg-black/82 backdrop-blur-md border border-white/15 rounded-xl p-1 shadow-lg w-fit max-w-full overflow-x-auto no-scrollbar"
+        >
+          {[
+            { id: 'walking', label: 'Piedi' },
+            { id: 'cycling', label: 'Bici' },
+            { id: 'driving', label: 'Auto' },
+            { id: 'transit', label: 'Mezzi' },
+          ].map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => {
+                setNavProfile(m.id);
+                if (m.id === 'transit') setTransitEnabled(true);
+                const dest = lastAutoDestRef.current;
+                if (dest && isStrictGlobalCoord(dest.lat, dest.lng)) {
+                  handleCalculateRoute(dest.lat, dest.lng, dest.name, m.id);
+                }
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-black cursor-pointer transition-colors whitespace-nowrap ${
+                navProfile === m.id ? 'bg-[#00ff66] text-black' : 'text-zinc-200 hover:bg-white/10'
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Risultati autocomplete ricerca globale -> calcola subito il percorso */}
         {(isSearchingPlace || placeSearchResults.length > 0) && (
           <div data-no-swipe="true" className="bg-black/95 backdrop-blur-xl border border-zinc-700 rounded-xl shadow-2xl overflow-hidden max-h-56 overflow-y-auto">
             {isSearchingPlace && placeSearchResults.length === 0 && (
               <div className="px-3 py-2 text-xs text-zinc-400">Ricerca globale in corso...</div>
             )}
             {placeSearchResults.map((resItem) => (
-              <div
+              <button
                 key={resItem.id}
-                className="px-3 py-2 border-b border-zinc-900 last:border-b-0 flex items-center justify-between gap-2 hover:bg-zinc-900/80"
+                type="button"
+                onClick={() => {
+                  handleSelectWorldPlace(resItem);
+                  setPlaceSearchQuery('');
+                  setPlaceSearchResults([]);
+                  handleCalculateRoute(resItem.lat, resItem.lng, resItem.name);
+                }}
+                className="w-full px-3 py-2.5 border-b border-zinc-900 last:border-b-0 flex items-center justify-between gap-2 hover:bg-zinc-900/80 text-left cursor-pointer"
               >
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleSelectWorldPlace(resItem);
-                    setPlaceSearchQuery('');
-                    setPlaceSearchResults([]);
-                  }}
-                  className="flex-1 text-left text-xs font-bold text-white truncate cursor-pointer"
-                >
+                <span className="flex-1 text-xs font-bold text-white truncate">
                   {resItem.displayName || resItem.name}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlaceSearchQuery('');
-                    setPlaceSearchResults([]);
-                    handleCalculateRoute(resItem.lat, resItem.lng, resItem.name);
-                  }}
-                  className="px-2 py-1 rounded-lg bg-[#00ff66] text-black text-[10px] font-black cursor-pointer shrink-0"
-                >
-                  ROTTA
-                </button>
-              </div>
+                </span>
+                <Navigation className="w-3.5 h-3.5 text-[#00ff66] shrink-0" />
+              </button>
             ))}
           </div>
         )}
-
-        {/* Accesso rapido hub globali */}
-        {!placeSearchQuery && (
-          <div data-no-swipe="true" className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-            {WORLD_COUNTRIES.slice(0, 10)
-              .filter((c) => isStrictGlobalCoord(c.lat, c.lng))
-              .map((c) => (
-                <button
-                  key={c.code}
-                  type="button"
-                  onClick={() => handleSelectWorldPlace({
-                    name: c.capital || c.name,
-                    countryName: c.name,
-                    countryCode: c.code,
-                    flag: c.flag,
-                    lat: c.lat,
-                    lng: c.lng,
-                    defaultZoom: 13.5,
-                    timezone: c.timezone,
-                  })}
-                  className="px-2 py-0.5 rounded-lg bg-black/75 hover:bg-[#00ff66] hover:text-black text-[10px] font-bold text-zinc-200 shrink-0 cursor-pointer transition-colors"
-                >
-                  {c.flag} {c.capital || c.name}
-                </button>
-              ))}
-          </div>
-        )}
       </div>
-
-      {/* 3. DOCK CONTROLLI DESTRO */}
-      <div className="absolute right-2.5 top-3 z-25 flex flex-col items-center gap-1.5 pointer-events-auto max-h-[calc(100%-1.5rem)] overflow-y-auto no-scrollbar">
-        {onToggleFullscreen && (
-          <button
-            id="btn-urbano-toggle-fullscreen"
-            type="button"
-            onClick={onToggleFullscreen}
-            className={`w-10 h-10 rounded-xl shadow-xl flex items-center justify-center cursor-pointer border ${
-              isFullscreen ? 'bg-[#00ff66] text-black border-[#00ff66]' : 'bg-black/85 text-[#00ff66] border-zinc-700'
-            }`}
-            title={isFullscreen ? 'Riduci cartina' : 'Schermo intero'}
-          >
-            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-          </button>
-        )}
-
-        <button
-          id="btn-toggle-2d-3d"
-          type="button"
-          onClick={toggle2D3D}
-          className={`w-10 h-10 rounded-xl shadow-xl flex flex-col items-center justify-center font-black cursor-pointer border ${
-            is3D ? 'bg-emerald-500 text-black border-emerald-300' : 'bg-black/85 text-sky-300 border-zinc-700'
-          }`}
-          title="Alterna 2D (0°) e 3D (60°)"
-        >
-          <span className="text-[11px] leading-none">{is3D ? '3D' : '2D'}</span>
-          <span className="text-[8px] font-mono leading-none">{pitch}°</span>
-        </button>
-
-        <button
-          id="btn-locate-me"
-          type="button"
-          onClick={handleLocateMe}
-          className={`w-10 h-10 rounded-xl border shadow-xl flex flex-col items-center justify-center cursor-pointer transition-colors ${
-            gpsStatus === 'active'
-              ? 'bg-emerald-500 text-black border-emerald-300'
-              : gpsStatus === 'locating'
-                ? 'bg-amber-500/90 text-black border-amber-300 animate-pulse'
-                : gpsStatus === 'denied'
-                  ? 'bg-rose-950/90 text-rose-300 border-rose-500/70'
-                  : 'bg-black/85 hover:bg-zinc-900 text-emerald-400 border-zinc-700'
-          }`}
-          title={
-            gpsStatus === 'active'
-              ? 'GPS attivo — centra sulla tua posizione'
-              : gpsStatus === 'locating'
-                ? 'Rilevamento posizione GPS in corso...'
-                : gpsStatus === 'denied'
-                  ? 'Permesso GPS negato — clicca per riprovare'
-                  : 'Centra sulla mia posizione GPS'
-          }
-        >
-          <Navigation className="w-4 h-4" />
-          <span className="text-[7px] font-mono leading-none mt-0.5">GPS</span>
-        </button>
-
-        <button
-          id="btn-urbano-toggle-route"
-          type="button"
-          onClick={() => setShowRoutePlanner((prev) => !prev)}
-          className={`w-10 h-10 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer border font-black text-[7px] ${
-            showRoutePlanner || Boolean(activeRoute)
-              ? 'bg-[#00ff66] text-black border-[#00ff66]'
-              : 'bg-black/85 text-sky-300 border-zinc-700'
-          }`}
-          title="Pianifica ROTTA (Piedi / Bici / Auto)"
-        >
-          <Compass className="w-4 h-4" />
-          <span className="leading-none mt-0.5">ROTTA</span>
-        </button>
-
-        <button
-          id="btn-open-street-view-360"
-          type="button"
-          onClick={handleOpenCamOrStreet3D}
-          className="w-10 h-10 rounded-xl bg-amber-500 hover:bg-amber-400 text-black border border-amber-300 shadow-xl flex flex-col items-center justify-center cursor-pointer font-black text-[8px]"
-          title="360° / CAM (Windy / KartaView / Vista Strada 3D 82°)"
-        >
-          <Camera className="w-3.5 h-3.5" />
-          <span className="leading-none">360°</span>
-        </button>
-
-        {onOpenZoneAnnouncements && (
-          <button
-            id="btn-urbano-zone-listings"
-            type="button"
-            onClick={onOpenZoneAnnouncements}
-            className="w-10 h-10 rounded-xl bg-black/85 hover:bg-sky-950 text-sky-300 border border-sky-500/60 shadow-xl flex flex-col items-center justify-center cursor-pointer font-black text-[7px]"
-            title="Annunci in questa zona"
-          >
-            <MapPin className="w-4 h-4" />
-            <span className="leading-none mt-0.5">ZONA</span>
-          </button>
-        )}
-
-        <button
-          id="btn-urbano-toggle-tools"
-          type="button"
-          onClick={() => setIsUrbanToolsOpen((prev) => !prev)}
-          className={`w-10 h-10 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer border font-black text-[7px] ${
-            isUrbanToolsOpen ? 'bg-[#00ff66] text-black border-[#00ff66]' : 'bg-black/85 text-zinc-200 border-zinc-700'
-          }`}
-          title="Strumenti mappa (Traffico, Trasporti, Stile, DEM, Radar)"
-        >
-          <SlidersHorizontal className="w-4 h-4" />
-          <span className="leading-none mt-0.5">EXTRA</span>
-        </button>
-
-        {isUrbanToolsOpen && (
-          <>
-            <button
-              id="btn-urbano-transit"
-              type="button"
-              onClick={() => setTransitEnabled((prev) => !prev)}
-              className={`w-10 h-10 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer border font-black text-[7px] ${
-                transitEnabled ? 'bg-blue-500 text-white border-blue-300' : 'bg-black/85 text-zinc-300 border-zinc-700'
-              }`}
-              title="Mostra/Nascondi stazioni treni, metro e fermate bus"
-            >
-              <Train className="w-3.5 h-3.5" />
-              <span className="leading-none mt-0.5">TRENI</span>
-            </button>
-
-            <button
-              id="btn-urbano-traffic"
-              type="button"
-              onClick={() => {
-                if (!tomtomConfigured) {
-                  toast.info('Traffico TomTom: configura TOMTOM_API_KEY nei Secrets del server');
-                }
-                setTrafficEnabled((prev) => !prev);
-              }}
-              className={`w-10 h-10 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer border font-black text-[7px] ${
-                trafficEnabled && tomtomConfigured ? 'bg-orange-500 text-black border-orange-300' : 'bg-black/85 text-zinc-300 border-zinc-700'
-              }`}
-              title="Traffico live globale TomTom"
-            >
-              <Car className="w-3.5 h-3.5" />
-              <span className="leading-none mt-0.5">TRAF</span>
-            </button>
-
-            <button
-              id="btn-urbano-style-mode"
-              type="button"
-              onClick={() => setMapStyleMode((p) => (p === 'vector3d' ? 'satellite' : p === 'satellite' ? 'night3d' : 'vector3d'))}
-              className="w-10 h-10 rounded-xl bg-black/85 text-[#00ff66] border border-zinc-700 shadow-xl flex flex-col items-center justify-center cursor-pointer font-black text-[7px]"
-              title="Cambia stile (Strade 3D / Satellite / Notte)"
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span className="leading-none mt-0.5 uppercase">{mapStyleMode === 'satellite' ? 'SAT' : mapStyleMode === 'night3d' ? 'NOTTE' : '3D'}</span>
-            </button>
-
-            <button
-              id="btn-pitch-preset"
-              type="button"
-              onClick={cycle3DPerspective}
-              className="w-10 h-10 rounded-xl bg-black/85 text-emerald-300 border border-zinc-700 shadow-xl flex flex-col items-center justify-center cursor-pointer font-black text-[8px]"
-              title="Cicla inclinazione (0° / 50° / 60° / 75° / 82°)"
-            >
-              <span>📐</span>
-              <span>{pitch}°</span>
-            </button>
-
-            <button
-              id="btn-orbit-360"
-              type="button"
-              onClick={() => setIsOrbiting((p) => !p)}
-              className={`w-10 h-10 rounded-xl shadow-xl flex items-center justify-center cursor-pointer border ${
-                isOrbiting ? 'bg-blue-500 text-white border-blue-300' : 'bg-black/85 text-zinc-200 border-zinc-700'
-              }`}
-              title="Orbita panoramica 360°"
-            >
-              {isOrbiting ? <Pause className="w-4 h-4" /> : <RotateCw className="w-4 h-4" />}
-            </button>
-
-            <button
-              id="btn-urbano-terrain-dem"
-              type="button"
-              onClick={() => setShowTerrain3D((p) => !p)}
-              className={`w-10 h-10 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer border font-black text-[7px] ${
-                showTerrain3D ? 'bg-emerald-500 text-black border-emerald-300' : 'bg-black/85 text-emerald-300 border-zinc-700'
-              }`}
-              title="Rilievo orografico DEM 3D"
-            >
-              <Mountain className="w-3.5 h-3.5" />
-              <span className="leading-none mt-0.5">DEM</span>
-            </button>
-
-            <button
-              id="btn-urbano-radar"
-              type="button"
-              onClick={() => setRadarOverlayEnabled((p) => !p)}
-              className={`w-10 h-10 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer border font-black text-[7px] ${
-                radarOverlayEnabled ? 'bg-sky-500 text-black border-sky-300' : 'bg-black/85 text-sky-400 border-zinc-700'
-              }`}
-              title="Radar DWD Open Data"
-            >
-              <Radar className="w-3.5 h-3.5" />
-              <span className="leading-none mt-0.5">DWD</span>
-            </button>
-
-            {Boolean(getConfiguredGoogleMapsKey()) && (
-              <button
-                id="btn-urbano-photorealistic"
-                type="button"
-                onClick={() => setUseGooglePhotorealistic((p) => !p)}
-                className={`w-10 h-10 rounded-xl shadow-xl flex flex-col items-center justify-center cursor-pointer border font-black text-[7px] ${
-                  useGooglePhotorealistic ? 'bg-[#00ff66] text-black border-[#00ff66]' : 'bg-black/85 text-amber-300 border-zinc-700'
-                }`}
-                title="Google Photorealistic 3D Tiles"
-              >
-                <Building2 className="w-3.5 h-3.5" />
-                <span className="leading-none mt-0.5">FOTO3D</span>
-              </button>
-            )}
-          </>
-        )}
-      </div>
-
-      {/* BARRA MEZZI PERCORSO (visibile SOLO quando l'utente apre il tasto ROTTA) */}
-      {!isNavigating && showRoutePlanner && (
-        <div
-          id="urbano-route-transport-bar"
-          className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-16 z-35 pointer-events-auto flex items-center gap-1.5 bg-black/92 border border-zinc-700 rounded-xl p-1.5 shadow-2xl"
-        >
-          {[
-            { id: 'walking', label: '🚶 Piedi' },
-            { id: 'cycling', label: '🚲 Bici' },
-            { id: 'driving', label: '🚗 Auto' },
-          ].map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => setNavProfile(m.id)}
-              className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer ${
-                navProfile === m.id ? 'bg-sky-500 text-black' : 'text-zinc-300 hover:bg-zinc-900'
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
-          <button
-            id="btn-quick-start-navigation"
-            type="button"
-            onClick={() => {
-              const target = selectedFeature?.data;
-              if (target && isStrictGlobalCoord(target.lat, target.lng)) {
-                handleCalculateRoute(target.lat, target.lng, target.name || target.title || 'Destinazione');
-              } else {
-                toast.info('Tocca un PIN, una stazione o cerca un luogo per calcolare la ROTTA');
-              }
-            }}
-            disabled={isCalculatingRoute}
-            className="px-2.5 py-1 rounded-lg bg-[#00ff66] text-black text-[10px] font-black cursor-pointer ml-auto"
-          >
-            {isCalculatingRoute ? 'Calcolo...' : 'Calcola'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowRoutePlanner(false)}
-            className="p-1 text-zinc-400 hover:text-white cursor-pointer"
-            aria-label="Chiudi barra rotta"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
 
       {/* 4. BANNER UNICO ESPANDIBILE AL TOCCO (z-40 sopra tutti i PIN e sopra il rail laterale nascosto) */}
       {sheetState !== 'hidden' && (
@@ -2408,7 +2446,7 @@ export default function Urbano3D({
               </div>
             )}
 
-            {/* TAB: ROTTA OSRM + Meteo & Allerte percorso */}
+            {/* TAB: ROTTA OSRM + Webcam, Meteo live & Ostacoli lungo la strada */}
             {bannerTab === 'route' && (
               <div className="space-y-3">
                 {activeRoute ? (
@@ -2418,6 +2456,8 @@ export default function Urbano3D({
                         <div className="font-black text-emerald-300">Verso: {activeRoute.destinationName}</div>
                         <div className="text-[11px] text-zinc-300">
                           {activeRoute.totalDistanceKm} km • {activeRoute.totalDurationMinutes} min
+                          {routeTrafficLevel ? ` • Traffico: ${routeTrafficLevel === 'free' ? 'Scorrevole' : routeTrafficLevel === 'moderate' ? 'Moderato' : 'Intenso'}` : ''}
+                          {routeTrafficDelay > 0 ? ` (+${routeTrafficDelay} min)` : ''}
                         </div>
                         <div className="text-[11px] text-sky-300 font-bold">{nextTurnBanner.text}</div>
                       </div>
@@ -2430,6 +2470,29 @@ export default function Urbano3D({
                       </button>
                     </div>
                     {routeWeather?.points?.length > 0 && <RouteWeatherSparkline points={routeWeather.points} />}
+                    {routeWebcams.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[10px] font-black uppercase text-amber-300">Webcam stradali lungo il percorso ({routeWebcams.length})</div>
+                        <div className="grid grid-cols-2 gap-2">
+                          {routeWebcams.slice(0, 4).map((w) => (
+                            <div key={w.id} className="rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800">
+                              <img src={w.previewImageUrl} alt={w.title} className="w-full h-20 object-cover" />
+                              <div className="p-1.5 text-[10px] font-bold text-white truncate">{w.city || w.title}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {routeIncidents.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[10px] font-black uppercase text-orange-300">Ostacoli, lavori e rallentamenti</div>
+                        {routeIncidents.map((inc, idx) => (
+                          <div key={idx} className="p-2 rounded-xl bg-orange-950/40 border border-orange-500/40 text-[11px] text-orange-100">
+                            {inc.description}{inc.delayMinutes > 0 ? ` (+${inc.delayMinutes} min)` : ''}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     {routeAlerts.length > 0 && (
                       <div className="space-y-1.5">
                         <div className="text-[10px] font-black uppercase text-amber-300">Allerte Meteo ufficiali lungo la rotta</div>
@@ -2444,7 +2507,9 @@ export default function Urbano3D({
                   </>
                 ) : (
                   <div className="text-zinc-400">
-                    Tocca un qualsiasi punto sulla mappa, un PIN o una stazione e premi <strong className="text-white">ROTTA</strong>.
+                    {isCalculatingRoute
+                      ? 'Calcolo automatico del percorso, webcam e meteo stradale...'
+                      : 'Cerca una destinazione o tocca un punto sulla mappa per avviare subito il percorso.'}
                   </div>
                 )}
               </div>

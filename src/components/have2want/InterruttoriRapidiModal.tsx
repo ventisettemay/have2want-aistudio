@@ -34,7 +34,6 @@ export interface InterruttoriRapidiModalProps {
   onOpenShops: () => void;
   onOpenTutor: () => void;
   onOpenLegalShield: () => void;
-  onOpenSafePoints: () => void;
   onResetWorld: () => void;
 }
 
@@ -51,7 +50,6 @@ export default function InterruttoriRapidiModal({
   onOpenShops,
   onOpenTutor,
   onOpenLegalShield,
-  onOpenSafePoints,
   onResetWorld,
 }: InterruttoriRapidiModalProps) {
   if (!isOpen) return null;
@@ -268,27 +266,6 @@ export default function InterruttoriRapidiModal({
                   </div>
                 </div>
                 <span className="text-xs font-bold text-zinc-400">Vetrina →</span>
-              </button>
-
-              {/* Punti Sicuri Incontro */}
-              <button
-                id="panel-btn-meeting"
-                onClick={() => {
-                  onClose();
-                  onOpenSafePoints();
-                }}
-                className="p-3 rounded-2xl bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-between gap-3 transition-colors cursor-pointer text-left"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0">
-                    <ShieldCheck className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <span className="text-xs font-bold text-white block">Punti Certificati</span>
-                    <span className="text-[10px] text-zinc-400">Luoghi pubblici per lo scambio</span>
-                  </div>
-                </div>
-                <span className="text-xs font-bold text-zinc-400">Punti →</span>
               </button>
 
               {/* Scudo Legale & Manleva */}

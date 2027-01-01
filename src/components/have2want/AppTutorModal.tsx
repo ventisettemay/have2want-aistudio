@@ -136,19 +136,19 @@ const TUTOR_STEPS = [
   {
     id: 'stretta_mano',
     stepNumber: 7,
-    title: 'Stretta di Mano & Punti Certificati',
-    subtitle: 'Concludi l\'Accordo in Totale Sicurezza',
+    title: 'Stretta di Mano & Accordo P2P',
+    subtitle: 'Concludi l\'Accordo in Totale Trasparenza',
     icon: Handshake,
     badgeColor: 'bg-zinc-950 text-[#00ff66] border-zinc-800',
     description:
-      'Quando trovi l\'oggetto o il servizio che ti interessa, premi "Stretta di Mano". Si aprirà una schermata trasparente per siglare l\'intesa reciproca e concordare lo scambio.',
+      'Quando trovi l\'oggetto o il servizio che ti interessa, concorda lo scambio direttamente tra privati per siglare l\'intesa reciproca.',
     tips: [
-      'Consulta i "Punti Sicuri": luoghi pubblici certificati (piazze, stazioni, municipi) dove incontrarsi senza rischi.',
+      'Accordo diretto e paritario tra le parti con massima tutela della privacy.',
       'Firma la Stretta di Mano Digitale per confermare l\'onorabilità e il rispetto dell\'accordo.',
       'Puoi assegnare un punteggio e recensire l\'esperienza per rafforzare la fiducia nella comunità.'
     ],
-    actionLabel: 'Vedi Punti Sicuri',
-    actionCode: 'open_meeting'
+    actionLabel: 'Consulta Scudo Legale',
+    actionCode: 'open_legal'
   },
   {
     id: 'privacy_legale',

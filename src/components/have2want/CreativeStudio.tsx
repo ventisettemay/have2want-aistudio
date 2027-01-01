@@ -18,6 +18,8 @@ import { resolveApiUrl } from '@/lib/apiConfig';
 import { getClientAuthHeaders } from '@/lib/clientAuthHeaders';
 import { getCurrentPiAccessToken } from '@/lib/piSdkService';
 import { FREE_STOCK_PRESETS, generateClientSidePattern } from '@/lib/creativeImageGenerator';
+import { publishSyncMessage } from '@/lib/freeServicesConfig';
+import { resolvePricingCountryCode } from '@/lib/priceLockClient';
 import DisappearingAdBanner from './DisappearingAdBanner';
 import VoiceAdCreatorModal from './VoiceAdCreatorModal';
 
@@ -123,6 +125,7 @@ interface CreativeStudioProps {
   currentUserId?: string;
   currentCity?: string;
   currentBusinessName?: string;
+  countryCode?: string;
   embedded?: boolean;
 }
 
@@ -141,8 +144,10 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
   currentUserId,
   currentCity = '',
   currentBusinessName = '',
+  countryCode,
   embedded = false,
 }) => {
+  const activeCountryCode = resolvePricingCountryCode(countryCode) || 'GLOBAL';
   const { user } = useAuth();
   const [disclaimerAccepted, setDisclaimerAccepted] = useState<boolean>(() => readDisclaimerAccepted());
   const [aiPrompt, setAiPrompt] = useState<string>('');
@@ -507,6 +512,14 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
       link.click();
       document.body.removeChild(link);
 
+      publishSyncMessage('CREATOR_PROMO_PUBLISHED', {
+        id: `cs_${Date.now()}`,
+        title: title || currentBusinessName || 'Creatività H2W',
+        mediaUrl: dataUrl,
+        placement: 'BANNER',
+        countryCode: activeCountryCode,
+      });
+
       if (onExport) {
         onExport({ format, width: dimensions.w, height: dimensions.h, dataUrl, mimeType });
       }
@@ -593,8 +606,8 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
       <div
         className={
           embedded
-            ? 'relative w-full max-w-6xl mx-auto flex-1 min-h-0 flex flex-col text-sm text-white'
-            : 'relative w-full max-w-6xl max-h-[95vh] bg-zinc-950 shadow-2xl overflow-hidden flex flex-col text-sm text-white'
+            ? 'relative w-full max-w-6xl mx-auto flex-1 min-h-0 flex flex-col text-sm text-white overflow-y-auto overscroll-y-contain touch-pan-y'
+            : 'relative w-full max-w-6xl max-h-[95vh] bg-zinc-950 shadow-2xl overflow-y-auto overscroll-y-contain touch-pan-y flex flex-col text-sm text-white'
         }
       >
         {!embedded && (
@@ -611,9 +624,9 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
         )}
 
         {/* Area Principale: A sinistra AI Testuale (+ testo breve non responsabilità), a destra anteprima */}
-        <div className="flex-1 flex flex-col md:flex-row min-h-0">
+        <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-y-auto md:overflow-visible overscroll-y-contain touch-pan-y">
           {/* Colonna Sinistra: AI Testuale & Controlli */}
-          <div className="w-full md:w-[420px] bg-zinc-900/35 p-4 shrink-0 flex flex-col gap-3 md:min-h-0 md:overflow-y-auto overscroll-y-contain">
+          <div className="w-full md:w-[420px] bg-zinc-900/35 p-4 shrink-0 flex flex-col gap-3 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y">
             <div className="flex items-center justify-between pb-1 border-b border-white/10">
               <div className="flex items-center gap-2">
                 <Palette className="w-4 h-4 text-[#00ff66] shrink-0" />
@@ -1035,7 +1048,7 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
             })}
           </div>
 
-          <DisappearingAdBanner placement="creative_studio" sizeMode="compact" />
+          <DisappearingAdBanner placement="creative_studio" sizeMode="compact" countryCode={activeCountryCode} />
         </div>
 
         {mediaOpen && (
@@ -1073,6 +1086,7 @@ export const CreativeStudio: React.FC<CreativeStudioProps> = ({
             onClose={() => setVoiceAdModalOpen(false)}
             defaultCity={currentCity}
             defaultSellerName={currentBusinessName}
+            countryCode={activeCountryCode}
           />
         )}
       </div>

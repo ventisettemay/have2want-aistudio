@@ -188,6 +188,40 @@ function excludeUnusedAiStudioAssetsPlugin(): Plugin {
   };
 }
 
+// Serve maplibre-gl-worker.mjs e maplibre-gl-shared.mjs senza transform Vite (evita injection /@vite/client che causa ReferenceError: HTMLElement is not defined nel Web Worker)
+function maplibreWorkerDevPlugin(): Plugin {
+  const allowedFiles = new Set(['maplibre-gl-worker.mjs', 'maplibre-gl-shared.mjs']);
+  const distDir = path.resolve(__dirname, 'node_modules', 'maplibre-gl', 'dist');
+  return {
+    name: 'maplibre-worker-dev-plugin',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const cleanUrl = (req.url || '').split('?')[0];
+        if (!cleanUrl.startsWith('/__maplibre-worker/')) {
+          next();
+          return;
+        }
+        const filename = path.basename(cleanUrl);
+        if (!allowedFiles.has(filename)) {
+          res.statusCode = 404;
+          res.end('Not found');
+          return;
+        }
+        const filePath = path.join(distDir, filename);
+        if (!fs.existsSync(filePath)) {
+          res.statusCode = 404;
+          res.end('Not found');
+          return;
+        }
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.statusCode = 200;
+        fs.createReadStream(filePath).pipe(res);
+      });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const cesiumIonToken = process.env.VITE_CESIUM_ION_TOKEN ?? env.VITE_CESIUM_ION_TOKEN ?? '';
@@ -200,7 +234,7 @@ export default defineConfig(({ mode }) => {
       'import.meta.env.VITE_GOOGLE_MAPS_API_KEY': JSON.stringify(googleMapsApiKey),
       'import.meta.env.VITE_MAPILLARY_ACCESS_TOKEN': JSON.stringify(mapillaryAccessToken),
     },
-    plugins: [react(), tailwindcss(), testnetDevServerPlugin(), excludeUnusedAiStudioAssetsPlugin()],
+    plugins: [react(), tailwindcss(), testnetDevServerPlugin(), maplibreWorkerDevPlugin(), excludeUnusedAiStudioAssetsPlugin()],
     optimizeDeps: {
       exclude: ['maplibre-gl'],
       esbuildOptions: {

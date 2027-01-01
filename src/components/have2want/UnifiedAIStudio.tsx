@@ -46,6 +46,7 @@ interface UnifiedAIStudioProps {
   onRemoveSpot?: (id: string) => void;
   currentUserId?: string;
   currentCity?: string;
+  countryCode?: string;
   defaultSellerName?: string;
 }
 
@@ -56,6 +57,7 @@ export default function UnifiedAIStudio({
   onRemoveSpot,
   currentUserId = 'current_user',
   currentCity = '',
+  countryCode,
   defaultSellerName = '',
 }: UnifiedAIStudioProps) {
   const [activeTab, setActiveTab] = useState<StudioTab>('VIDEO_EVENTI');
@@ -241,6 +243,7 @@ export default function UnifiedAIStudio({
             onClose={() => setOverlay('NONE')}
             currentUserId={currentUserId}
             currentCity={currentCity}
+            countryCode={countryCode}
             onExport={(res) => {
               if (res?.dataUrl) {
                 setGraphicUrl(res.dataUrl);
@@ -275,6 +278,7 @@ export default function UnifiedAIStudio({
             embedded={true}
             onClose={() => setOverlay('NONE')}
             currentUserId={currentUserId}
+            countryCode={countryCode}
             onExport={(res) => {
               if (res?.blobUrl) {
                 setVideoUrl(res.blobUrl);
@@ -320,26 +324,11 @@ export default function UnifiedAIStudio({
         className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y"
       >
         <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-5 pb-20 space-y-5">
-          {/* Header minimal con scopo chiaro */}
-          <header className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-white truncate">
-                AI Studio Unificato
-              </h1>
-              <p className="text-xs text-slate-300 mt-0.5">
-                Crea, regola in anteprima e pubblica lo spot nei banner dell&apos;app.
-              </p>
-            </div>
-            {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Chiudi AI Studio"
-                className="min-h-[38px] min-w-[38px] rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-slate-200 flex items-center justify-center cursor-pointer transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+          {/* Header compatto (chiusura nella ShowcaseAutoBar) */}
+          <header className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-white truncate">
+              AI Studio Unificato
+            </h1>
           </header>
 
           {/* Switch Interno / Esterno */}
@@ -373,39 +362,7 @@ export default function UnifiedAIStudio({
             </button>
           </section>
 
-          {/* Sezioni Video & Eventi / Audio & Voce AI */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => setActiveTab('VIDEO_EVENTI')}
-              className={`min-h-[48px] px-3.5 py-2.5 rounded-2xl border text-left transition-colors cursor-pointer ${
-                activeTab === 'VIDEO_EVENTI'
-                  ? 'bg-white/[0.12] border-emerald-300/45 text-white'
-                  : 'bg-white/[0.04] border-white/10 text-slate-300 hover:bg-white/[0.08]'
-              }`}
-            >
-              <div className="flex items-center gap-2 text-sm font-bold">
-                <Video className="w-4 h-4 text-emerald-300 shrink-0" />
-                <span>Video &amp; Eventi</span>
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('AUDIO_VOCE')}
-              className={`min-h-[48px] px-3.5 py-2.5 rounded-2xl border text-left transition-colors cursor-pointer ${
-                activeTab === 'AUDIO_VOCE'
-                  ? 'bg-white/[0.12] border-sky-300/45 text-white'
-                  : 'bg-white/[0.04] border-white/10 text-slate-300 hover:bg-white/[0.08]'
-              }`}
-            >
-              <div className="flex items-center gap-2 text-sm font-bold">
-                <Mic className="w-4 h-4 text-sky-300 shrink-0" />
-                <span>Audio &amp; Voce AI</span>
-              </div>
-            </button>
-          </div>
-
-          {/* I 4 comandi principali */}
+          {/* I 4 comandi principali (tab duplicate rimosse: gestite da ShowcaseAutoBar) */}
           <section
             aria-label="Strumenti di creazione"
             className="grid grid-cols-1 sm:grid-cols-2 gap-3"
@@ -551,14 +508,6 @@ export default function UnifiedAIStudio({
               {audioUrl && (
                 <audio src={audioUrl} controls className="w-full h-10" />
               )}
-              <button
-                type="button"
-                onClick={() => setIsVoiceModalOpen(true)}
-                className="min-h-[42px] px-4 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-300/40 text-sky-100 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors"
-              >
-                <Mic className="w-4 h-4" />
-                <span>Apri creatore Voce / Spot AI</span>
-              </button>
             </section>
           )}
 
@@ -648,6 +597,7 @@ export default function UnifiedAIStudio({
         onClose={() => setIsVoiceModalOpen(false)}
         defaultCity={currentCity}
         defaultSellerName={defaultSellerName}
+        countryCode={countryCode}
       />
 
       <SpotPreviewModal

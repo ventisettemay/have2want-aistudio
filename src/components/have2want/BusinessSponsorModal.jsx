@@ -79,6 +79,7 @@ export default function BusinessSponsorModal({
   const [liveQuote, setLiveQuote] = useState(null);
   const [exclusiveFounders, setExclusiveFounders] = useState({});
   const [allowStandardWhenLocked, setAllowStandardWhenLocked] = useState(false);
+  const [lockedPrice, setLockedPrice] = useState(null);
   const { isPlaying: isAdGatePlaying, runRewardedGate } = useRewardedAd();
   const isTestnet = resolvePiSandboxMode();
 
@@ -86,9 +87,9 @@ export default function BusinessSponsorModal({
     if (!isOpen && !embedded) return;
     const unsubscribe = subscribeToExclusiveCategoryFounders((foundersMap) => {
       setExclusiveFounders(foundersMap || {});
-    });
+    }, countryCode);
     return unsubscribe;
-  }, [isOpen, embedded]);
+  }, [isOpen, embedded, countryCode]);
 
   const currentFounderForCategory = exclusiveFounders?.[category] || null;
   const currentUid = auth.currentUser?.uid || '';
@@ -149,7 +150,14 @@ export default function BusinessSponsorModal({
   }, [isOpen, embedded, quoteCountry, quoteDays]);
 
   const pricing = getCountryAdPricingByType(countryCode, adType, durationTier, launchCoeff);
-  const effectivePiAmount = liveQuote?.discountedAmountPi ?? pricing.currentPricePi;
+  const isLockedPriceValid = Boolean(
+    lockedPrice &&
+    lockedPrice.status !== 'CONSUMED' &&
+    new Date(lockedPrice.expiresAt).getTime() > Date.now()
+  );
+  const effectivePiAmount = isLockedPriceValid
+    ? lockedPrice.amountPi
+    : liveQuote?.discountedAmountPi ?? pricing.currentPricePi;
   const fullPiAmount = liveQuote?.fullAmountPi ?? pricing.listPricePi;
 
   if (!isOpen && !embedded) return null;
@@ -201,6 +209,7 @@ export default function BusinessSponsorModal({
             durationTier,
             countryCode,
             pricePi: effectivePiAmount,
+            ...(isLockedPriceValid && lockedPrice?.id ? { priceLockId: lockedPrice.id } : {}),
           },
           requireLivePiBrowser: true,
         });
@@ -243,6 +252,7 @@ export default function BusinessSponsorModal({
             costPerImpression: estimatedCpm,
             durationDays: pricing.durationDays,
             countryCode: countryCode || undefined,
+            ...(isLockedPriceValid && lockedPrice?.id ? { priceLockId: lockedPrice.id } : {}),
             idempotencyKey: resolvedTxId,
             targeting: {
               city: city.trim(),
@@ -320,12 +330,13 @@ export default function BusinessSponsorModal({
       let finalBiz = {
         ...baseBiz,
         exclusiveCategoryFounder: false,
-        publicPageDisabled: true,
+        publicPageDisabled: false,
       };
 
       if (!isCategoryClaimed) {
         const claimRes = await claimExclusiveCategoryFounderSlot({
           category,
+          countryCode,
           shop: baseBiz,
         });
         if (claimRes.claimed) {
@@ -339,23 +350,23 @@ export default function BusinessSponsorModal({
             publicPageDisabled: false,
           };
           toast.success(
-            `Esclusiva #1 "${EXCLUSIVE_CATEGORY_LABELS[category]}" sbloccata! Premio Fiducia -${EXCLUSIVE_TRUST_DISCOUNT_PERCENT}% + Prova gratuita ${EXCLUSIVE_TRIAL_DAYS}gg · Pagina & Mini-App: ${publicPath}`
+            `Esclusiva #1 "${EXCLUSIVE_CATEGORY_LABELS[category]}" (${countryCode || 'GLOBAL'}) sbloccata! -${EXCLUSIVE_TRUST_DISCOUNT_PERCENT}% + Prova ${EXCLUSIVE_TRIAL_DAYS}gg · Pagina & QR: ${publicPath}`
           );
         } else if (claimRes.reason === 'already_claimed') {
           toast.warning(
-            'Il posto Esclusivo #1 per questa categoria è stato appena assegnato a un altro commerciante: vetrina salvata in modalità standard in App.'
+            'Il posto Esclusivo #1 per questa categoria e Stato è stato appena assegnato: vetrina e pagina pubblica attivate in modalità standard.'
           );
         } else if (claimRes.reason === 'auth_required') {
           toast.warning(
-            'Accesso richiesto per bloccare lo slot Esclusivo #1 su Firestore: vetrina salvata in modalità standard locale.'
+            'Accesso richiesto per bloccare lo slot Esclusivo #1 su Firestore: vetrina e pagina pubblica salvate in modalità standard.'
           );
         } else {
           toast.warning(
-            'Slot esclusivo non assegnato su cloud: vetrina salvata in modalità standard in App.'
+            'Slot esclusivo non assegnato su cloud: vetrina e pagina pubblica attivate in modalità standard.'
           );
         }
       } else {
-        toast.success(`Vetrina standard "${name.trim()}" attivata in App (${effectivePiAmount} π).`);
+        toast.success(`Vetrina "${name.trim()}" con pagina web e QR attivata (${effectivePiAmount} π).`);
       }
 
       onAddSponsoredBusiness(finalBiz);
@@ -482,20 +493,19 @@ export default function BusinessSponsorModal({
 
                 {!isCategoryClaimed ? (
                   <p className="text-[11px] text-emerald-100 leading-snug">
-                    Il primo commerciante che clicca per questa categoria ottiene automaticamente:
-                    {' '}<strong>Premio Fiducia ulteriore -{EXCLUSIVE_TRUST_DISCOUNT_PERCENT}%</strong> sull&apos;utilizzo futuro
-                    {' '}e <strong>Prova Gratuita {EXCLUSIVE_TRIAL_DAYS} giorni</strong> per App, Pagina Web pubblica e Mini-App installabile (nessuna approvazione manuale).
+                    1° commerciante in <strong>{countryCode && countryCode !== 'GLOBAL' ? countryCode : 'questo territorio'}</strong>:
+                    {' '}<strong>-{EXCLUSIVE_TRUST_DISCOUNT_PERCENT}%</strong> futuro e <strong>{EXCLUSIVE_TRIAL_DAYS}gg gratis</strong>.
                   </p>
                 ) : (
                   <div className="space-y-1 text-[11px] text-zinc-300 leading-snug">
                     <p>
                       {isCategoryClaimedByMe
-                        ? 'Hai già rivendicato lo slot Esclusivo #1 per questa categoria con il tuo account.'
-                        : `Lo slot #1 Pagina Web + Mini-App per questa categoria è già stato assegnato automaticamente${
+                        ? `Hai già lo slot Esclusivo #1 per ${countryCode || 'GLOBAL'}.`
+                        : `Slot #1 occupato in ${countryCode || 'GLOBAL'}${
                             currentFounderForCategory?.businessName
                               ? ` (${currentFounderForCategory.businessName})`
                               : ''
-                          }. Il pulsante esclusivo è bloccato.`}
+                          }.`}
                     </p>
                     <label className="flex items-center gap-2 pt-1 text-zinc-200 font-semibold cursor-pointer">
                       <input
@@ -504,7 +514,7 @@ export default function BusinessSponsorModal({
                         onChange={(e) => setAllowStandardWhenLocked(e.target.checked)}
                         className="accent-[#00ff66]"
                       />
-                      <span>Pubblica comunque come vetrina standard solo in App (senza Pagina Web/Mini-App)</span>
+                      <span>Pubblica come vetrina standard (con Pagina Web &amp; QR inclusi)</span>
                     </label>
                   </div>
                 )}
@@ -833,10 +843,12 @@ export default function BusinessSponsorModal({
             )}
           </div>
 
-          {/* Prezzo internazionale bloccato lato server: 249 Paesi, durate 1/7/14/30 giorni */}
+          {/* Prezzo internazionale bloccato lato server: un solo flusso di pagamento nel footer */}
           <PriceLockCheckout
             initialCountryCode={quoteCountry || undefined}
             initialDurationDays={durationTier === 'DAILY' ? 1 : durationTier === 'MONTHLY' ? 30 : 7}
+            enablePayment={false}
+            onLocked={(lock) => setLockedPrice(lock)}
           />
 
           {/* Prezzo finale scontato con conversione valuta locale e stato Pi Testnet */}

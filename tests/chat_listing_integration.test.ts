@@ -41,19 +41,17 @@ describe('Rimozione Punto Incontro e integrazione annuncio in PiChatUnifiedHub',
     expect(serverSrc).not.toContain('/api/handshakes/confirm');
   });
 
-  it('CertifiedMeetingPointsModal resta presente e montato in src/App.jsx senza riferimenti a PuntoIncontro', () => {
-    expect(fs.existsSync(path.join(ROOT, 'src/components/CertifiedMeetingPointsModal.tsx'))).toBe(true);
+  it('CertifiedMeetingPointsModal è stato rimosso e smontato da src/App.jsx', () => {
+    expect(fs.existsSync(path.join(ROOT, 'src/components/CertifiedMeetingPointsModal.tsx'))).toBe(false);
     const appSrc = readRel('src/App.jsx');
-    expect(appSrc).toContain('<CertifiedMeetingPointsModal');
-    expect(appSrc).not.toContain('PuntoIncontro');
-    expect(appSrc).not.toContain('selectedHandshakeListing');
-    expect(appSrc).not.toContain('handleTriggerHandshake');
+    expect(appSrc).not.toContain('CertifiedMeetingPointsModal');
+    expect(appSrc).not.toContain('showMeetingPoints');
   });
 
-  it('ListingDetailModal rimuove Proponi Baratto P2P e mantiene Contatta Venditore', () => {
+  it('ListingDetailModal include sia Contatta Venditore sia Proponi Baratto P2P con onProposeBarter', () => {
     const modalSrc = readRel('src/components/have2want/ListingDetailModal.tsx');
-    expect(modalSrc).not.toContain('Proponi Baratto P2P');
-    expect(modalSrc).not.toContain('onProposeBarter');
+    expect(modalSrc).toContain('Proponi Baratto P2P');
+    expect(modalSrc).toContain('onProposeBarter');
     expect(modalSrc).toContain('Contatta Venditore');
   });
 

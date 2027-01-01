@@ -56,6 +56,7 @@ interface ListingDetailModalProps {
   listing: ListingDetailItem | null;
   onClose: () => void;
   onContactSeller: (listing: ListingDetailItem) => void;
+  onProposeBarter?: (listing: ListingDetailItem) => void;
   onReport?: (listing: ListingDetailItem) => void;
   onLocateOnMap?: (listing: ListingDetailItem) => void;
   onVerifyPrice?: (listing: ListingDetailItem) => void;
@@ -66,6 +67,7 @@ export const ListingDetailModal: React.FC<ListingDetailModalProps> = ({
   listing,
   onClose,
   onContactSeller,
+  onProposeBarter,
   onReport,
   onLocateOnMap,
   onVerifyPrice,
@@ -393,6 +395,21 @@ export const ListingDetailModal: React.FC<ListingDetailModalProps> = ({
             >
               <MessageSquare className="w-4 h-4 text-cyan-400" />
               <span>Contatta Venditore</span>
+            </button>
+
+            <button
+              onClick={() => {
+                onClose();
+                if (onProposeBarter) {
+                  onProposeBarter(listing);
+                } else {
+                  onContactSeller(listing);
+                }
+              }}
+              className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-[#00ff66] hover:bg-[#00e65c] text-black font-black text-xs flex items-center justify-center gap-2 transition-transform active:scale-95 cursor-pointer shadow-md shadow-[#00ff66]/20"
+            >
+              <Handshake className="w-4 h-4" />
+              <span>Proponi Baratto P2P</span>
             </button>
           </div>
         </div>

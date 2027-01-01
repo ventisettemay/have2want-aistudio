@@ -324,6 +324,7 @@ export default function VetrinaKmZero({
   const [viewMode, setViewMode] = useState<KmZeroViewMode>('TIPOLOGIE');
   const [selectedMacroTileId, setSelectedMacroTileId] = useState<string | null>(null);
   const [selectedProducer, setSelectedProducer] = useState<ProducerProfileRef | null>(null);
+  const [producerFilterKey, setProducerFilterKey] = useState<string>('ALL');
 
   const [radiusFilterKm, setRadiusFilterKm] = useState<number | null>(null);
   const [isMerchantAiRunning, setIsMerchantAiRunning] = useState(false);
@@ -491,8 +492,36 @@ export default function VetrinaKmZero({
     return products.filter((p) => productMatchesTile(p, selectedMacroTile));
   }, [products, selectedMacroTile]);
 
+  const availableProducers = useMemo(() => {
+    const map = new Map<string, ProducerProfileRef>();
+    realKmZeroMerchants.forEach((m) => {
+      const key = String(m.id || m.ownerUid || m.name || '');
+      if (!key) return;
+      map.set(key, {
+        key,
+        name: String(m.name || 'Produttore Km 0'),
+        location: String(m.city || m.address || 'Filiera locale'),
+        verified: Boolean(m.verified || m.badge),
+        merchant: m,
+        distanceKm: getItemDistanceKm(m),
+      });
+    });
+    products.forEach((p) => {
+      const ref = resolveProducerForProduct(p);
+      if (!map.has(ref.key)) map.set(ref.key, ref);
+    });
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, 'it'));
+  }, [realKmZeroMerchants, products, getItemDistanceKm]);
+
   const { items: filteredProducts, hiddenWithoutCoords: productsHiddenNoCoords } = useMemo(() => {
-    const enriched = baseTileProducts.map((item) => ({
+    const activeProducerObj =
+      producerFilterKey !== 'ALL'
+        ? availableProducers.find((pr) => pr.key === producerFilterKey) || null
+        : null;
+    const producerScoped = activeProducerObj
+      ? baseTileProducts.filter((p) => productBelongsToProducer(p, activeProducerObj))
+      : baseTileProducts;
+    const enriched = producerScoped.map((item) => ({
       item,
       distanceKm: getItemDistanceKm(item),
     }));
@@ -516,7 +545,7 @@ export default function VetrinaKmZero({
       return entry.distanceKm <= radiusFilterKm;
     });
     return { items: within, hiddenWithoutCoords };
-  }, [baseTileProducts, getItemDistanceKm, radiusFilterKm, safeUserCoords]);
+  }, [baseTileProducts, availableProducers, producerFilterKey, getItemDistanceKm, radiusFilterKm, safeUserCoords]);
 
   // Livello 3: tutti i prodotti di quel produttore
   const producerProducts = useMemo(() => {
@@ -852,7 +881,7 @@ export default function VetrinaKmZero({
     {
       id: 'tipologie',
       label: 'Tipologie',
-      icon: <LayoutGrid className="w-3.5 h-3.5" />,
+      imageSrc: km0OrtaggiImg,
       active: viewMode === 'TIPOLOGIE' && !selectedMacroTile && !selectedProducer,
       accent: 'emerald',
       onSelect: () => {
@@ -864,7 +893,7 @@ export default function VetrinaKmZero({
     {
       id: 'promo',
       label: 'Promo',
-      icon: <Tag className="w-3.5 h-3.5" />,
+      imageSrc: km0PromoBasketImg,
       active: selectedMacroTileId === 'PROMO_KM0' && !selectedProducer,
       accent: 'rose',
       onSelect: () => handleOpenTipologia('PROMO_KM0'),
@@ -872,7 +901,7 @@ export default function VetrinaKmZero({
     {
       id: 'produttori',
       label: 'Produttori',
-      icon: <Users className="w-3.5 h-3.5" />,
+      imageSrc: km0FormaggiImg,
       active: viewMode === 'PRODUTTORI' && !selectedProducer,
       accent: 'amber',
       onSelect: () => {
@@ -884,7 +913,7 @@ export default function VetrinaKmZero({
     {
       id: 'raggio',
       label: radiusFilterKm ? `Raggio ${radiusFilterKm} km` : 'Raggio GPS',
-      icon: <MapPin className="w-3.5 h-3.5" />,
+      imageSrc: km0FruttaImg,
       active: showRadiusPanel || radiusFilterKm !== null,
       accent: 'sky',
       onSelect: () => setShowRadiusPanel((prev) => !prev),
@@ -892,7 +921,7 @@ export default function VetrinaKmZero({
     {
       id: 'ordini',
       label: 'Ordini QR',
-      icon: <ShoppingBag className="w-3.5 h-3.5" />,
+      imageSrc: km0OlioImg,
       active: showOrdersHistory,
       accent: 'emerald',
       onSelect: () => {
@@ -903,7 +932,7 @@ export default function VetrinaKmZero({
     {
       id: 'gestisci',
       label: 'Gestisci',
-      icon: <Smartphone className="w-3.5 h-3.5" />,
+      imageSrc: km0PaneImg,
       active: showMobileSyncPanel,
       accent: 'sky',
       onSelect: () => setShowMobileSyncPanel((prev) => !prev),
@@ -911,7 +940,7 @@ export default function VetrinaKmZero({
     {
       id: 'pubblica',
       label: 'Pubblica',
-      icon: <Plus className="w-3.5 h-3.5" />,
+      imageSrc: km0PescatoImg,
       active: showUploadForm,
       accent: 'emerald',
       onSelect: () => setShowUploadForm((prev) => !prev),
@@ -979,13 +1008,15 @@ export default function VetrinaKmZero({
           )}
         </header>
 
-        {/* Barra interna a scomparsa solo immagini statiche, controllata dall'utente */}
+        {/* Barra interna a scomparsa solo immagini, leggibile e rotante continua */}
         <ShowcaseAutoBar
           items={autoBarItems}
           visible={isBarVisible}
           onReveal={() => setIsBarVisible(true)}
           onHide={() => setIsBarVisible(false)}
-          ariaLabel="Comandi Filiera Km 0"
+          ariaLabel="Filiera Km 0"
+          autoRotate={true}
+          accentTheme="emerald"
         />
 
         {/* Corpo scorrevole */}
@@ -993,7 +1024,7 @@ export default function VetrinaKmZero({
           onScroll={handleBodyScroll}
           className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-4 sm:px-6 py-4 space-y-5"
         >
-          <DisappearingAdBanner placement="vetrina_km0" />
+          <DisappearingAdBanner placement="vetrina_km0" countryCode={countryCode} />
 
           {/* Pannello raggio GPS (solo se richiamato dalla barra) */}
           {showRadiusPanel && (
@@ -1549,7 +1580,35 @@ export default function VetrinaKmZero({
 
           {/* LIVELLO 1: SOLO le 9 Tipologie (mosaico asimmetrico "su e giù" 3x3 — zero duplicati sotto!) */}
           {!selectedProducer && !selectedMacroTile && viewMode === 'TIPOLOGIE' && (
-            <section className="pt-2 pb-12 sm:pb-14">
+            <section className="pt-2 pb-12 sm:pb-14 space-y-3">
+              {availableProducers.length > 0 && (
+                <div className="flex items-center gap-2 rounded-xl bg-white/[0.06] border border-white/12 px-3 py-2">
+                  <Users className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                  <select
+                    id="km0-producer-filter-home"
+                    aria-label="Filtra per produttore o agricoltore"
+                    value={producerFilterKey}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setProducerFilterKey(val);
+                      if (val !== 'ALL') {
+                        const chosen = availableProducers.find((p) => p.key === val);
+                        if (chosen) setSelectedProducer(chosen);
+                      }
+                    }}
+                    className="flex-1 bg-transparent text-xs text-white focus:outline-none cursor-pointer"
+                  >
+                    <option value="ALL" className="bg-slate-900 text-white">
+                      Tutti i produttori / agricoltori ({availableProducers.length})
+                    </option>
+                    {availableProducers.map((pr) => (
+                      <option key={pr.key} value={pr.key} className="bg-slate-900 text-white">
+                        {pr.name} · {pr.location}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
                 {KM0_MACRO_TILES.map((tile, idx) => {
                   const colOffset =
@@ -1582,21 +1641,16 @@ export default function VetrinaKmZero({
                       )}
                       <div className="absolute inset-0 bg-gradient-to-t from-[#111722]/92 via-[#111722]/22 to-[#111722]/28" />
 
-                      <div className="relative h-full p-2.5 sm:p-4 flex flex-col justify-between">
-                        <span
-                          className={`text-[10px] sm:text-xs font-medium tracking-wide ${
-                            tile.isPromo
-                              ? 'text-rose-200'
-                              : tile.id === 'ITTICO'
-                                ? 'text-sky-200'
-                                : 'text-emerald-200'
-                          }`}
-                        >
-                          {tile.shortTag}
-                        </span>
-                        <div className="rounded-xl bg-[#1C2432]/58 backdrop-blur-md border border-white/12 px-2.5 py-2 sm:px-3 sm:py-2.5">
-                          <div className="text-xs sm:text-sm font-semibold text-white leading-snug">
-                            {tile.label}
+                      <div className="relative h-full p-2.5 sm:p-4 flex flex-col justify-end">
+                        <div className="rounded-xl bg-[#1C2432]/65 backdrop-blur-md border border-white/12 px-2.5 py-2 sm:px-3 sm:py-2.5">
+                          <div className="text-xs sm:text-sm font-semibold text-white leading-snug whitespace-normal break-words">
+                            {tile.id === 'OLIO_CONSERVE' ? (
+                              <>
+                                Olio e<br />Conserve
+                              </>
+                            ) : (
+                              tile.label
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1610,6 +1664,37 @@ export default function VetrinaKmZero({
           {/* LIVELLO 2: SOLO i Prodotti della Tipologia scelta (zero prezzi; clic sul produttore -> Livello 3) */}
           {!selectedProducer && selectedMacroTile && (
             <section className="space-y-4 pb-8">
+              {availableProducers.length > 0 && (
+                <div className="flex items-center gap-2 rounded-xl bg-white/[0.06] border border-white/12 px-3 py-2">
+                  <Users className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                  <select
+                    id="km0-producer-filter"
+                    aria-label="Filtra per singolo produttore o agricoltore"
+                    value={producerFilterKey}
+                    onChange={(e) => setProducerFilterKey(e.target.value)}
+                    className="flex-1 bg-transparent text-xs text-white focus:outline-none cursor-pointer"
+                  >
+                    <option value="ALL" className="bg-slate-900 text-white">
+                      Tutti i produttori / agricoltori ({availableProducers.length})
+                    </option>
+                    {availableProducers.map((pr) => (
+                      <option key={pr.key} value={pr.key} className="bg-slate-900 text-white">
+                        {pr.name} · {pr.location}
+                      </option>
+                    ))}
+                  </select>
+                  {producerFilterKey !== 'ALL' && (
+                    <button
+                      type="button"
+                      onClick={() => setProducerFilterKey('ALL')}
+                      className="text-[10px] font-bold text-amber-300 hover:text-amber-200 cursor-pointer whitespace-nowrap"
+                    >
+                      Azzera
+                    </button>
+                  )}
+                </div>
+              )}
+
               {productsHiddenNoCoords > 0 && (
                 <div className="text-xs text-amber-200/90">
                   {productsHiddenNoCoords} prodotto/i nascosti dal filtro raggio perché privi di coordinate GPS valide.

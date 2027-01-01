@@ -70,6 +70,7 @@ import {
 } from '@/lib/priceLockClient';
 import { toSafeExternalUrl } from '@/lib/urlSafety';
 import DisappearingAdBanner from './DisappearingAdBanner';
+import ShowcaseAutoBar, { type ShowcaseAutoBarItem } from './ShowcaseAutoBar';
 import TrackTrickCollageBackdrop from './TrackTrickCollageBackdrop';
 
 interface TrackTrickSectionBlock {
@@ -267,6 +268,8 @@ export default function TrackTrickPage({
   const [intelligencePlan, setIntelligencePlan] = useState<ResolvedIntelligencePlan | null>(null);
   const [isIntelPanelOpen, setIsIntelPanelOpen] = useState(false);
   const [intelTab, setIntelTab] = useState<'rilevate' | 'categorie' | 'fonti' | 'agenti' | 'copertura'>('rilevate');
+  const [intelBarVisible, setIntelBarVisible] = useState(true);
+  const lastScrollTopRef = useRef(0);
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [categoryFilter, setCategoryFilter] = useState('');
   const [onlyUncoveredCats, setOnlyUncoveredCats] = useState(false);
@@ -768,103 +771,186 @@ export default function TrackTrickPage({
     analysis || barcodeProduct || webComparisons.length > 0
   );
 
+  const handleBodyScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const nextTop = e.currentTarget.scrollTop;
+    const prevTop = lastScrollTopRef.current;
+    if (nextTop > 40 && nextTop > prevTop + 6) {
+      setIntelBarVisible(false);
+    } else if (nextTop < prevTop - 6 || nextTop <= 16) {
+      setIntelBarVisible(true);
+    }
+    lastScrollTopRef.current = nextTop;
+  };
+
+  const trackTrickBarItems: ShowcaseAutoBarItem[] = [
+    {
+      id: 'tt_rilevate',
+      label: 'Rilevate',
+      icon: <Eye className="w-4 h-4 shrink-0" />,
+      active: isIntelPanelOpen && intelTab === 'rilevate',
+      accent: 'amber',
+      onSelect: () => {
+        setIsIntelPanelOpen(true);
+        setIntelTab('rilevate');
+      },
+    },
+    {
+      id: 'tt_categorie',
+      label: '35 Categorie',
+      icon: <Layers className="w-4 h-4 shrink-0" />,
+      active: isIntelPanelOpen && intelTab === 'categorie',
+      accent: 'amber',
+      onSelect: () => {
+        setIsIntelPanelOpen(true);
+        setIntelTab('categorie');
+      },
+    },
+    {
+      id: 'tt_fonti',
+      label: 'Fonti A–F',
+      icon: <Globe2 className="w-4 h-4 shrink-0" />,
+      active: isIntelPanelOpen && intelTab === 'fonti',
+      accent: 'amber',
+      onSelect: () => {
+        setIsIntelPanelOpen(true);
+        setIntelTab('fonti');
+      },
+    },
+    {
+      id: 'tt_agenti',
+      label: '16 Agenti',
+      icon: <Bot className="w-4 h-4 shrink-0" />,
+      active: isIntelPanelOpen && intelTab === 'agenti',
+      accent: 'amber',
+      onSelect: () => {
+        setIsIntelPanelOpen(true);
+        setIntelTab('agenti');
+      },
+    },
+    {
+      id: 'tt_copertura',
+      label: 'Copertura',
+      icon: <ShieldAlert className="w-4 h-4 shrink-0" />,
+      active: isIntelPanelOpen && intelTab === 'copertura',
+      accent: 'amber',
+      onSelect: () => {
+        setIsIntelPanelOpen(true);
+        setIntelTab('copertura');
+      },
+    },
+    ...(embedded && onLocateOfferOnMap
+      ? [
+          {
+            id: 'tt_mappa',
+            label: 'Mappa 3D',
+            icon: <MapPin className="w-4 h-4 shrink-0" />,
+            accent: 'emerald' as const,
+            onSelect: () => onLocateOfferOnMap(queryText || geoLabel || ''),
+          },
+        ]
+      : []),
+    ...(onOpenLocalMarket
+      ? [
+          {
+            id: 'tt_market',
+            label: 'Market',
+            icon: <CheckCircle2 className="w-4 h-4 shrink-0" />,
+            accent: 'emerald' as const,
+            onSelect: onOpenLocalMarket,
+          },
+        ]
+      : []),
+    ...(onOpenExternalMarket
+      ? [
+          {
+            id: 'tt_esterni',
+            label: 'Market Esterni',
+            icon: <ExternalLink className="w-4 h-4 shrink-0" />,
+            accent: 'amber' as const,
+            onSelect: onOpenExternalMarket,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div
       className={
         embedded
-          ? 'relative w-full h-full bg-[#060606] text-white overflow-hidden'
-          : 'fixed inset-0 z-50 bg-[#060606] text-white overflow-hidden'
+          ? 'relative w-full h-full flex flex-col bg-[#060606] text-white overflow-hidden'
+          : 'fixed inset-0 z-50 flex flex-col bg-[#060606] text-white overflow-hidden'
       }
     >
       {/* SFONDO CONDIVISO COLLAGE REALE + 11 BADGE VETTORIALI (attenuato automaticamente in ricerca / sottosezioni) */}
       <TrackTrickCollageBackdrop dimmed={isBackdropDimmed} />
 
-      {/* CONTENUTO A 3 FASCE (Alto: Logo · Centro: IA Testuale · Basso: Confronto Foto Web) */}
-      <div className="relative z-10 w-full h-full overflow-y-auto overscroll-y-contain touch-pan-y">
-        <div className="max-w-4xl w-full min-h-full mx-auto px-4 pt-4 pb-10 flex flex-col justify-between gap-6">
-          {/* ================================================================
-              FASCIA 1 (IN ALTO): LOGO TRACK & TRICK + NAVIGAZIONE ESSENZIALE
-             ================================================================ */}
-          <header className="flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-2xl bg-black/75 border border-white/15 backdrop-blur-md">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <svg
-                  viewBox="0 0 24 24"
-                  className="w-6 h-6 shrink-0 text-[#fbbf24]"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2" />
-                  <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="2" />
-                  <path d="M12 12l6-5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-                </svg>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h1 className="text-base sm:text-lg font-black tracking-tight text-white">
-                      Track <span className="text-[#fbbf24]">&amp;</span> Trick
-                    </h1>
-                    <span className="text-[10px] font-mono font-bold text-[#fbbf24] uppercase tracking-wider">
-                      AI VERIFY
-                    </span>
-                  </div>
-                </div>
-              </div>
+      {/* ================================================================
+          FASCIA 1 (IN ALTO): MARCHIO RICONOSCIBILE TRACK & TRICK + BARRA A SCOMPARSA
+         ================================================================ */}
+      <header className="relative z-20 shrink-0 px-4 pt-3 pb-2.5 bg-gradient-to-r from-[#241a05]/95 via-[#12100a]/95 to-black/95 border-b border-amber-400/25 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-amber-400/18 border border-amber-400/45 flex items-center justify-center shrink-0">
+            <svg
+              viewBox="0 0 24 24"
+              className="w-5 h-5 text-[#fbbf24]"
+              fill="none"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2" />
+              <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="2" />
+              <path d="M12 12l6-5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-white leading-tight whitespace-nowrap">
+              Track <span className="text-[#fbbf24]">&amp;</span> Trick
+            </h1>
+            <p className="text-xs text-zinc-300 truncate">
+              Verifica prezzi, clausole e fonti
+            </p>
+          </div>
+        </div>
 
-              <div className="flex items-center gap-3 text-[11px] font-semibold shrink-0">
-                {embedded && onLocateOfferOnMap && (
-                  <button
-                    type="button"
-                    onClick={() => onLocateOfferOnMap(queryText || geoLabel || '')}
-                    className="bg-transparent border-0 p-0 text-[#00ff66] hover:text-white cursor-pointer"
-                  >
-                    Mappa
-                  </button>
-                )}
-                {onOpenLocalMarket && (
-                  <button
-                    type="button"
-                    onClick={onOpenLocalMarket}
-                    className="bg-transparent border-0 p-0 text-emerald-300 hover:text-white cursor-pointer"
-                  >
-                    ← Market
-                  </button>
-                )}
-                {onOpenExternalMarket && (
-                  <button
-                    type="button"
-                    onClick={onOpenExternalMarket}
-                    className="bg-transparent border-0 p-0 text-orange-300 hover:text-white cursor-pointer"
-                  >
-                    Esterni →
-                  </button>
-                )}
-                {!embedded && onClose && (
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    aria-label="Chiudi Track & Trick"
-                    className="p-1.5 bg-transparent border-0 text-zinc-400 hover:text-white cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            </div>
+        {!embedded && onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Chiudi Track & Trick"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center bg-transparent border-0 text-zinc-300 hover:text-white cursor-pointer shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        )}
+      </header>
 
-            {analysis && <DisappearingAdBanner placement="tracktrick" />}
-          </header>
+      <div className="relative z-20 shrink-0">
+        <ShowcaseAutoBar
+          items={trackTrickBarItems}
+          visible={intelBarVisible}
+          onReveal={() => setIntelBarVisible(true)}
+          onHide={() => setIntelBarVisible(false)}
+          ariaLabel="Track & Trick"
+          autoRotate={true}
+          accentTheme="amber"
+        />
+      </div>
+
+      {/* CONTENUTO A FASCE */}
+      <div
+        onScroll={handleBodyScroll}
+        className="relative z-10 flex-1 min-h-0 w-full overflow-y-auto overscroll-y-contain touch-pan-y"
+      >
+        <div className="max-w-4xl w-full min-h-full mx-auto px-4 pt-3 pb-10 flex flex-col justify-between gap-6">
+          {analysis && <DisappearingAdBanner placement="tracktrick" countryCode={countryCode} />}
 
           {/* ================================================================
               FASCIA 2 (AL CENTRO): INTERFACCIA IA + OUTPUT SOLO TESTUALE ESSENZIALE
              ================================================================ */}
           <section className="my-auto w-full max-w-2xl mx-auto space-y-3">
             <div className="p-4 sm:p-5 rounded-3xl bg-black/85 border border-white/15 backdrop-blur-md shadow-2xl space-y-3">
-              <div className="text-center space-y-1">
+              <div className="text-center">
                 <p className="text-xs sm:text-sm font-bold text-white">
-                  Verifica prezzi, clausole e fonti reali senza muri di testo
-                </p>
-                <p className="text-[11px] text-zinc-400">
-                  Scrivi, parla, fotografa l&apos;etichetta o scansiona il barcode
+                  Verifica prezzi, clausole e fonti reali
                 </p>
               </div>
 
@@ -1103,23 +1189,23 @@ export default function TrackTrickPage({
                   </div>
 
                   {analysis.multiModelArbitrage && (
-                    <div className="p-2.5 rounded-xl bg-zinc-950/90 border border-purple-500/30 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[10px]">
-                      <div>
-                        <span className="font-bold text-emerald-400 block mb-0.5">Consenso AI</span>
+                    <div className="px-2.5 py-2 rounded-xl bg-zinc-950/90 border border-purple-500/30 grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[10px]">
+                      <div className="truncate">
+                        <span className="font-bold text-emerald-400 mr-1">Consenso:</span>
                         <span className="text-zinc-300">
-                          {analysis.multiModelArbitrage.consensus[0] || 'Allineato su fonti aperte'}
+                          {analysis.multiModelArbitrage.consensus[0] || 'Allineato'}
                         </span>
                       </div>
-                      <div>
-                        <span className="font-bold text-amber-400 block mb-0.5">Rilievi</span>
+                      <div className="truncate">
+                        <span className="font-bold text-amber-400 mr-1">Rilievi:</span>
                         <span className="text-zinc-300">
-                          {analysis.multiModelArbitrage.challenges[0] || 'Nessuna criticità aggiuntiva'}
+                          {analysis.multiModelArbitrage.challenges[0] || 'Nessuno'}
                         </span>
                       </div>
-                      <div>
-                        <span className="font-bold text-zinc-400 block mb-0.5">Non documentato</span>
+                      <div className="truncate">
+                        <span className="font-bold text-zinc-400 mr-1">Da verificare:</span>
                         <span className="text-zinc-400">
-                          {analysis.multiModelArbitrage.unverified[0] || 'Verifiche esterne complete'}
+                          {analysis.multiModelArbitrage.unverified[0] || 'Completo'}
                         </span>
                       </div>
                     </div>
@@ -1156,7 +1242,7 @@ export default function TrackTrickPage({
                   <div className="min-w-0 flex items-center gap-2">
                     <Globe2 className="w-4 h-4 text-[#fbbf24] shrink-0" />
                     <span className="text-[11px] font-bold text-zinc-200 truncate">
-                      Rete Fonti Indipendenti · {activeIntelPlan.relevantSources.length} fonti · {SPECIALIZED_RESEARCH_AGENTS.length} agenti
+                      Fonti Indipendenti · {activeIntelPlan.relevantSources.length} fonti
                     </span>
                   </div>
                   <span className="flex items-center gap-1 shrink-0 text-[10px] font-mono text-amber-300">
@@ -1166,29 +1252,8 @@ export default function TrackTrickPage({
                 </button>
 
                 {isIntelPanelOpen && (
-                  <div className="border-t border-zinc-800 p-3 space-y-3">
-                    <div className="flex flex-wrap gap-1.5">
-                      {([
-                        ['rilevate', 'Rilevate'],
-                        ['categorie', '35 Categorie'],
-                        ['fonti', 'Fonti A–F'],
-                        ['agenti', '16 Agenti'],
-                        ['copertura', 'Copertura'],
-                      ] as const).map(([key, label]) => (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => setIntelTab(key)}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-black border cursor-pointer ${
-                            intelTab === key
-                              ? 'bg-[#fbbf24] text-black border-[#fbbf24]'
-                              : 'bg-zinc-900 text-zinc-300 border-zinc-800'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
+                  <div className="border-t border-zinc-800 space-y-3 py-3">
+                    <div className="px-3 space-y-3">
 
                     {intelTab === 'rilevate' && (
                       <div className="space-y-2 text-[11px]">
@@ -1338,6 +1403,7 @@ export default function TrackTrickPage({
                         </div>
                       </div>
                     )}
+                    </div>
                   </div>
                 )}
               </div>

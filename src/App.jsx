@@ -3,8 +3,6 @@ import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import { Toaster, toast } from 'sonner';
 import MapView3DContainer from '@/components/have2want/MapView3DContainer';
 import { CreateListingModal } from '@/components/CreateListingModal';
-import { CertifiedMeetingPointsModal } from '@/components/CertifiedMeetingPointsModal';
-import { DiscreetAIAssistant } from '@/components/DiscreetAIAssistant';
 import { SalvavatuttoArchive } from '@/components/SalvavatuttoArchive';
 import { DriveExporter } from '@/components/DriveExporter';
 import { LegalWelcomeShield } from '@/components/LegalWelcomeShield';
@@ -16,7 +14,6 @@ import AppTutorModal from '@/components/have2want/AppTutorModal';
 import InterruttoriRapidiModal from '@/components/have2want/InterruttoriRapidiModal';
 import AutoTutorPill from '@/components/have2want/AutoTutorPill';
 import ProfileWalletModal from '@/components/have2want/ProfileWalletModal';
-import CommunityRadioPlayer from '@/components/have2want/CommunityRadioPlayer';
 import {
   HOME_HORIZONTAL_INDEX,
   wrapHorizontalIndex,
@@ -64,7 +61,6 @@ import { listMarketplaceOrders } from '@/lib/marketplaceOrdersService';
 import {
   Globe,
   Plus,
-  Sparkles,
   CloudUpload,
   X,
   MapPin,
@@ -194,8 +190,6 @@ function Have2WantPlusMain() {
 
   // Modali secondarie
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [showAIAssistant, setShowAIAssistant] = useState(false);
-  const [showMeetingPoints, setShowMeetingPoints] = useState(false);
   const [showGuides, setShowGuides] = useState(false);
   const [showDriveExport, setShowDriveExport] = useState(false);
   const [showLegalShield, setShowLegalShield] = useState(false);
@@ -232,6 +226,8 @@ function Have2WantPlusMain() {
   const [openMarketIntentCount, setOpenMarketIntentCount] = useState(0);
   const isPureHome =
     horizontalIndex === HOME_HORIZONTAL_INDEX && (verticalLevel === 0 || verticalLevel === 1);
+  const isFullscreenGlobeTool =
+    horizontalIndex === HOME_HORIZONTAL_INDEX && (verticalLevel === 2 || verticalLevel === 3);
 
   const handleHorizontalIndexChange = (nextIdx) => {
     const wrapped = wrapHorizontalIndex(nextIdx);
@@ -249,7 +245,7 @@ function Have2WantPlusMain() {
     name: user?.name || "Utente Have2Want",
     username: user?.username || "@utente_locale",
     avatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
-    piBalance: typeof user?.credit_balance === 'number' ? user.credit_balance : 0,
+    piBalance: typeof user?.pi_balance === 'number' ? user.pi_balance : 0,
     reputation: typeof user?.trust_rating === 'number' ? user.trust_rating : null,
     city: user?.city || "Territorio Globale",
     verifiedKYC: Boolean(user?.verified_kyc),
@@ -463,7 +459,7 @@ function Have2WantPlusMain() {
   const [showTutorModal, setShowTutorModal] = useState(false);
   const [showInterruttoriModal, setShowInterruttoriModal] = useState(false);
   const [isAutoTutorActive, setIsAutoTutorActive] = useState(false);
-  const [openPiHubCount, setOpenPiHubCount] = useState(0);
+  const [openPiHubCount] = useState(0);
   const [openAdModalCount, setOpenAdModalCount] = useState(0);
   const [openVoiceChatCount, setOpenVoiceChatCount] = useState(0);
   const [openCreativeStudioCount] = useState(0);
@@ -476,10 +472,6 @@ function Have2WantPlusMain() {
     }
   };
 
-  const handleOpenPiHub = () => {
-    ensureGlobeMountedForAction();
-    setOpenPiHubCount((prev) => prev + 1);
-  };
   const handleOpenAdModal = () => {
     ensureGlobeMountedForAction();
     handleHorizontalIndexChange(2);
@@ -545,8 +537,6 @@ function Have2WantPlusMain() {
     showCarpoolModal ||
     showEmergencyModal ||
     showProfileWalletModal ||
-    showAIAssistant ||
-    showMeetingPoints ||
     showGuides ||
     showDriveExport ||
     showLegalShield ||
@@ -558,8 +548,8 @@ function Have2WantPlusMain() {
 
   return (
     <div className="w-full flex-1 min-h-0 relative overflow-hidden bg-black text-white select-none flex flex-col font-sans">
-      {/* HEADER UNICO VISIBILE IN HOME E SULLE PAGINE (Brand Home · Selettore Paese · Pubblica) */}
-      {!hasActiveModal && (
+      {/* HEADER UNICO VISIBILE IN HOME E SULLE PAGINE (nascosto in Mappa 3D e Meteo Live per schermo intero 100%) */}
+      {!hasActiveModal && !isFullscreenGlobeTool && (
         <header
           id="have2want-main-header"
           className="w-full h-11 px-3 sm:px-4 bg-black/85 backdrop-blur-md border-b border-white/10 shrink-0 z-30 flex items-center justify-between gap-2"
@@ -992,7 +982,6 @@ function Have2WantPlusMain() {
             onVerticalLevelChange={handleVerticalLevelChange}
             onOpenCarpool={() => setShowCarpoolModal(true)}
             onOpenGuides={() => setShowGuides(true)}
-            onOpenMeetingPoints={() => setShowMeetingPoints(true)}
             onOpenDriveBackup={() => setShowDriveExport(true)}
             onOpenSettings={() => setShowInterruttoriModal(true)}
             onOpenSearch={() => setShowSearchBarPanel((prev) => !prev)}
@@ -1076,63 +1065,6 @@ function Have2WantPlusMain() {
           setVerticalLevel(0);
         }}
       />
-
-      {/* ASSISTENTE AI DISCRETO */}
-      {showAIAssistant && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
-          <div className="relative w-full max-w-2xl bg-[#070b19] border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
-                  <Sparkles className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-black text-white">Assistente AI Discreto</h3>
-                  <p className="text-xs text-slate-400">Simply Discreet • Zero tracciamento • Risponde a comando</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowAIAssistant(false)}
-                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto pt-3">
-              <DiscreetAIAssistant
-                listings={listings}
-                guides={guides}
-                onNavigateToSection={(section) => {
-                  if (section === 'bacheca') {
-                    setHorizontalIndex(7);
-                    setOpenMarketIntentCount((prev) => prev + 1);
-                  } else if (section === 'salvavatutto') setShowGuides(true);
-                  else if (section === 'pi-hub') {
-                    setViewMode('GLOBO');
-                    handleOpenPiHub();
-                  }
-                  setShowAIAssistant(false);
-                }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* PUNTI D'INCONTRO CERTIFICATI */}
-      {showMeetingPoints && (
-        <CertifiedMeetingPointsModal
-          city={user?.city || selectedCountry?.name || "Territorio"}
-          country={selectedCountry?.name || ''}
-          lat={selectedCountry?.lat}
-          lng={selectedCountry?.lng}
-          onSelectMeetingPoint={(point) => {
-            toast.success(`Punto Certificato selezionato: ${point.name} (${point.address})`);
-            setShowMeetingPoints(false);
-          }}
-          onClose={() => setShowMeetingPoints(false)}
-        />
-      )}
 
       {/* ARCHIVIO SALVAVATUTTO GUIDES */}
       {showGuides && (
@@ -1308,9 +1240,6 @@ function Have2WantPlusMain() {
           } else if (action === 'open_carpool') {
             setShowTutorModal(false);
             setShowCarpoolModal(true);
-          } else if (action === 'open_meeting') {
-            setShowTutorModal(false);
-            setShowMeetingPoints(true);
           } else if (action === 'open_legal') {
             setShowTutorModal(false);
             setShowLegalShield(true);
@@ -1337,9 +1266,6 @@ function Have2WantPlusMain() {
         }}
       />
 
-      {/* 📻 RADIO COMUNITARIA H2W (NON INVASIVA) */}
-      <CommunityRadioPlayer />
-
       {/* 🎛️ PANNELLO INTERRUTTORI RAPIDI */}
       <InterruttoriRapidiModal
         isOpen={showInterruttoriModal}
@@ -1357,7 +1283,6 @@ function Have2WantPlusMain() {
         onOpenShops={handleOpenAdModal}
         onOpenTutor={() => setShowTutorModal(true)}
         onOpenLegalShield={() => setShowLegalShield(true)}
-        onOpenSafePoints={() => setShowMeetingPoints(true)}
         onResetWorld={handleResetToWorld}
       />
 

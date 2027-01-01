@@ -36,6 +36,7 @@ import {
 } from '@/lib/marketplaceClient';
 import { toSafeExternalUrl } from '@/lib/urlSafety';
 import DisappearingAdBanner from './DisappearingAdBanner';
+import ShowcaseAutoBar, { type ShowcaseAutoBarItem } from './ShowcaseAutoBar';
 
 export type CreatorPlacementTarget = 'PIN' | 'BANNER' | 'CREATOR_SPACE';
 
@@ -88,6 +89,7 @@ interface MusicTrack {
   chordFreqs: number[];
   durationSec: number;
   audioUrl?: string;
+  countryCode?: string;
 }
 
 interface VideoReelItem {
@@ -105,6 +107,7 @@ interface VideoReelItem {
   lat?: number;
   lng?: number;
   city?: string;
+  countryCode?: string;
 }
 
 interface VideoCommentItem {
@@ -144,58 +147,175 @@ function writeJsonStorage(key: string, value: unknown): void {
 
 const INITIAL_MUSIC_TRACKS: MusicTrack[] = [
   {
-    id: 'trk_1',
+    id: 'trk_it_1',
     title: 'Orbital Meridian 432',
-    artist: 'Studio Pulse Collective',
+    artist: 'Studio Pulse Milano',
     genre: 'Ambient Synth',
     baseFreq: 216,
     chordFreqs: [216, 270, 324],
     durationSec: 185,
+    countryCode: 'IT',
   },
   {
-    id: 'trk_2',
-    title: 'Pioneer Horizon',
-    artist: 'Territorio Wave',
-    genre: 'Electronic Chill',
-    baseFreq: 261.63,
-    chordFreqs: [261.63, 329.63, 392.0],
-    durationSec: 210,
-  },
-  {
-    id: 'trk_3',
-    title: 'Solstice Drift',
-    artist: 'Atelier Sonoro',
+    id: 'trk_it_2',
+    title: 'Notte sul Naviglio',
+    artist: 'Atelier Sonoro Torino',
     genre: 'Lo-Fi Beats',
     baseFreq: 196.0,
     chordFreqs: [196.0, 246.94, 293.66],
     durationSec: 164,
+    countryCode: 'IT',
+  },
+  {
+    id: 'trk_in_1',
+    title: 'Mumbai Monsoon Synth',
+    artist: 'Raga Pulse Collective',
+    genre: 'Fusion Electronic',
+    baseFreq: 261.63,
+    chordFreqs: [261.63, 329.63, 392.0],
+    durationSec: 210,
+    countryCode: 'IN',
+  },
+  {
+    id: 'trk_us_1',
+    title: 'Brooklyn Midnight Drive',
+    artist: 'East Coast Wave',
+    genre: 'Synthwave',
+    baseFreq: 246.94,
+    chordFreqs: [246.94, 311.13, 369.99],
+    durationSec: 192,
+    countryCode: 'US',
+  },
+  {
+    id: 'trk_jp_1',
+    title: 'Shibuya Neon Echoes',
+    artist: 'Kanto Frequency',
+    genre: 'Future Chill',
+    baseFreq: 293.66,
+    chordFreqs: [293.66, 369.99, 440.0],
+    durationSec: 178,
+    countryCode: 'JP',
+  },
+  {
+    id: 'trk_ng_1',
+    title: 'Lagos Horizon Groove',
+    artist: 'AfroPulse Studio',
+    genre: 'Afrobeats',
+    baseFreq: 220.0,
+    chordFreqs: [220.0, 277.18, 329.63],
+    durationSec: 204,
+    countryCode: 'NG',
+  },
+  {
+    id: 'trk_br_1',
+    title: 'Ipanema Sunset Drift',
+    artist: 'Rio Analog Duo',
+    genre: 'Bossa Electronic',
+    baseFreq: 174.61,
+    chordFreqs: [174.61, 220.0, 261.63],
+    durationSec: 188,
+    countryCode: 'BR',
   },
 ];
 
 const INITIAL_VIDEO_REELS: VideoReelItem[] = [
   {
-    id: 'vid_2',
-    title: 'Sessione Live Synth & Percussioni',
-    creator: '@defiance_sound',
+    id: 'vid_it_1',
+    title: 'Sessione Live Synth & Percussioni (Torino)',
+    creator: '@defiance_italia',
     category: 'Live Clip',
     accentHex: '#f43f5e',
     durationSec: 60,
-    description: 'Showcase indipendente dal territorio con synth analogici.',
+    description: 'Showcase indipendente dal territorio italiano con synth analogici.',
     placement: 'CREATOR_SPACE',
     baseLikes: 245,
     baseShares: 34,
+    city: 'Torino',
+    countryCode: 'IT',
   },
   {
-    id: 'vid_3',
-    title: 'Tour Urbano 3D & Vetrine Locali',
-    creator: '@urban_pulse',
+    id: 'vid_it_2',
+    title: 'Tour Botteghe Artigiane (Firenze)',
+    creator: '@artigiani_it',
     category: 'Showcase',
     accentHex: '#38bdf8',
     durationSec: 38,
-    description: 'Presentazione interattiva di botteghe locali e pagamenti Pi.',
+    description: 'Vetrine locali italiane e pagamenti diretti in Pi Coin.',
     placement: 'PIN',
     baseLikes: 94,
     baseShares: 12,
+    city: 'Firenze',
+    countryCode: 'IT',
+  },
+  {
+    id: 'vid_in_1',
+    title: 'Street Beats & Mercato Creativo (Mumbai)',
+    creator: '@pulse_india',
+    category: 'Live Clip',
+    accentHex: '#f97316',
+    durationSec: 45,
+    description: 'Creator e musica dal vivo nella community indiana di Have2Want.',
+    placement: 'CREATOR_SPACE',
+    baseLikes: 312,
+    baseShares: 48,
+    city: 'Mumbai',
+    countryCode: 'IN',
+  },
+  {
+    id: 'vid_us_1',
+    title: 'Analog Synth Session (Austin)',
+    creator: '@pulse_usa',
+    category: 'Live Clip',
+    accentHex: '#0ea5e9',
+    durationSec: 52,
+    description: 'Soundcheck serale e showcase indipendente negli Stati Uniti.',
+    placement: 'CREATOR_SPACE',
+    baseLikes: 198,
+    baseShares: 27,
+    city: 'Austin',
+    countryCode: 'US',
+  },
+  {
+    id: 'vid_jp_1',
+    title: 'Design & Sound Lab (Tokyo)',
+    creator: '@tokyo_pulse',
+    category: 'Showcase',
+    accentHex: '#a855f7',
+    durationSec: 40,
+    description: 'Micro-laboratori creativi e audio sperimentale a Shibuya.',
+    placement: 'CREATOR_SPACE',
+    baseLikes: 284,
+    baseShares: 41,
+    city: 'Tokyo',
+    countryCode: 'JP',
+  },
+  {
+    id: 'vid_ng_1',
+    title: 'Afro Rhythm Rooftop (Lagos)',
+    creator: '@lagos_pulse',
+    category: 'Live Clip',
+    accentHex: '#10b981',
+    durationSec: 50,
+    description: 'Percussioni dal vivo e collettivo creator della scena locale.',
+    placement: 'CREATOR_SPACE',
+    baseLikes: 267,
+    baseShares: 39,
+    city: 'Lagos',
+    countryCode: 'NG',
+  },
+  {
+    id: 'vid_br_1',
+    title: 'Bossa Nova Electro Live (Rio)',
+    creator: '@rio_pulse',
+    category: 'Live Clip',
+    accentHex: '#eab308',
+    durationSec: 47,
+    description: 'Tramonto musicale e arte indipendente sul lungomare di Rio.',
+    placement: 'CREATOR_SPACE',
+    baseLikes: 229,
+    baseShares: 31,
+    city: 'Rio de Janeiro',
+    countryCode: 'BR',
   },
 ];
 
@@ -221,6 +341,7 @@ export default function DefiancePulseHub({
 }: DefiancePulseHubProps) {
   const [section, setSection] = useState<PulseSection>(() => normalizeSection(initialSection));
   const [showPublishComposer, setShowPublishComposer] = useState(false);
+  const [pulseBarVisible, setPulseBarVisible] = useState(true);
 
   // Cloud Firestore posts (split strictly by kind: Video vs Musica)
   const [cloudVideos, setCloudVideos] = useState<VideoReelItem[]>([]);
@@ -284,6 +405,9 @@ export default function DefiancePulseHub({
   const videoElRef = useRef<HTMLVideoElement | null>(null);
   const touchStartYRef = useRef<number | null>(null);
   const touchStartXRef = useRef<number | null>(null);
+  const touchLastYRef = useRef<number | null>(null);
+  const touchLastXRef = useRef<number | null>(null);
+  const didStageSwipeRef = useRef<boolean>(false);
   const lastWheelAtRef = useRef<number>(0);
   const lastTapAtRef = useRef<number>(0);
 
@@ -371,13 +495,27 @@ export default function DefiancePulseHub({
     });
   }, [externalCreatorVideos]);
 
+  const activeCountryNorm = useMemo(() => {
+    const raw = String(currentCountryCode || '').trim().toUpperCase();
+    return raw && raw !== 'GLOBAL' && raw !== 'ALL' && raw !== 'GLOBO' ? raw : null;
+  }, [currentCountryCode]);
+
   const videoReels = useMemo(() => {
     const map = new Map<string, VideoReelItem>();
     [...cloudVideos, ...localVideos].forEach((v) => {
+      if (activeCountryNorm) {
+        const vCode = String(v.countryCode || '').trim().toUpperCase();
+        if (vCode && vCode !== activeCountryNorm) return;
+      }
       if (!map.has(v.id)) map.set(v.id, v);
     });
     return Array.from(map.values());
-  }, [cloudVideos, localVideos]);
+  }, [cloudVideos, localVideos, activeCountryNorm]);
+
+  useEffect(() => {
+    setActiveVideoIdx(0);
+    setActiveTrackIdx(0);
+  }, [activeCountryNorm]);
 
   useEffect(() => {
     if (!focusedVideoId) return;
@@ -391,10 +529,14 @@ export default function DefiancePulseHub({
   const tracks = useMemo(() => {
     const map = new Map<string, MusicTrack>();
     [...cloudTracks, ...localTracks].forEach((t) => {
+      if (activeCountryNorm) {
+        const tCode = String(t.countryCode || '').trim().toUpperCase();
+        if (tCode && tCode !== activeCountryNorm) return;
+      }
       if (!map.has(t.id)) map.set(t.id, t);
     });
     return Array.from(map.values());
-  }, [cloudTracks, localTracks]);
+  }, [cloudTracks, localTracks, activeCountryNorm]);
 
   const stopAudioEngine = () => {
     oscNodesRef.current.forEach((osc) => {
@@ -620,6 +762,10 @@ export default function DefiancePulseHub({
 
   const handleStageClick = () => {
     if (!currentVideo) return;
+    if (didStageSwipeRef.current) {
+      didStageSwipeRef.current = false;
+      return;
+    }
     const now = Date.now();
     if (now - lastTapAtRef.current < 280) {
       if (!likedIds[currentVideo.id]) {
@@ -636,21 +782,54 @@ export default function DefiancePulseHub({
 
   const handleStageTouchStart = (e: React.TouchEvent) => {
     if (isCommentsDrawerOpen || showPublishComposer) return;
-    touchStartYRef.current = e.touches[0]?.clientY ?? null;
-    touchStartXRef.current = e.touches[0]?.clientX ?? null;
+    const t = e.touches[0];
+    if (!t) return;
+    touchStartYRef.current = t.clientY;
+    touchStartXRef.current = t.clientX;
+    touchLastYRef.current = t.clientY;
+    touchLastXRef.current = t.clientX;
+    didStageSwipeRef.current = false;
   };
 
-  const handleStageTouchEnd = (e: React.TouchEvent) => {
+  const handleStageTouchMove = (e: React.TouchEvent) => {
     if (touchStartYRef.current === null || isCommentsDrawerOpen || showPublishComposer) return;
-    const endY = e.changedTouches[0]?.clientY ?? touchStartYRef.current;
-    const endX = e.changedTouches[0]?.clientX ?? (touchStartXRef.current ?? 0);
+    const t = e.touches[0];
+    if (!t) return;
+    touchLastYRef.current = t.clientY;
+    touchLastXRef.current = t.clientX;
+    const dy = Math.abs(t.clientY - touchStartYRef.current);
+    const dx = Math.abs(t.clientX - (touchStartXRef.current ?? t.clientX));
+    if (dy > 16 || dx > 16) {
+      didStageSwipeRef.current = true;
+    }
+  };
+
+  const finalizeStageTouch = (endX: number, endY: number) => {
+    if (touchStartYRef.current === null || isCommentsDrawerOpen || showPublishComposer) return;
     const deltaY = endY - touchStartYRef.current;
     const deltaX = endX - (touchStartXRef.current ?? endX);
     touchStartYRef.current = null;
     touchStartXRef.current = null;
+    touchLastYRef.current = null;
+    touchLastXRef.current = null;
     if (Math.abs(deltaY) > 55 && Math.abs(deltaY) > Math.abs(deltaX) * 1.35) {
+      didStageSwipeRef.current = true;
       goToVideoIndex(deltaY < 0 ? 1 : -1);
     }
+  };
+
+  const handleStageTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartYRef.current === null) return;
+    const endY = e.changedTouches[0]?.clientY ?? touchLastYRef.current ?? touchStartYRef.current;
+    const endX = e.changedTouches[0]?.clientX ?? touchLastXRef.current ?? (touchStartXRef.current ?? 0);
+    finalizeStageTouch(endX, endY);
+  };
+
+  const handleStageTouchCancel = () => {
+    if (touchStartYRef.current === null) return;
+    const endY = touchLastYRef.current ?? touchStartYRef.current;
+    const endX = touchLastXRef.current ?? (touchStartXRef.current ?? 0);
+    finalizeStageTouch(endX, endY);
   };
 
   const handleStageWheel = (e: React.WheelEvent) => {
@@ -763,6 +942,7 @@ export default function DefiancePulseHub({
       placement: placementTarget,
       baseLikes: 1,
       baseShares: 0,
+      ...(activeCountryNorm ? { countryCode: activeCountryNorm } : {}),
       ...(validLat !== undefined && validLng !== undefined ? { lat: validLat, lng: validLng } : {}),
       ...(safeCity ? { city: safeCity } : {}),
     };
@@ -787,6 +967,7 @@ export default function DefiancePulseHub({
       title: newVideoTitle.trim(),
       mediaUrl: persistedMediaUrl || mediaUrl,
       placement: placementTarget,
+      ...(activeCountryNorm ? { countryCode: activeCountryNorm } : {}),
     });
 
     if (onPublishCreatorPromo) {
@@ -823,6 +1004,7 @@ export default function DefiancePulseHub({
       baseFreq: 246.94,
       chordFreqs: [246.94, 311.13, 369.99],
       durationSec: 180,
+      ...(activeCountryNorm ? { countryCode: activeCountryNorm } : {}),
     };
     setLocalTracks((prev) => [added, ...prev]);
     setActiveTrackIdx(0);
@@ -849,6 +1031,54 @@ export default function DefiancePulseHub({
     (currentVideo?.baseShares ?? 7) + (currentVideo ? shareBonusByVideo[currentVideo.id] || 0 : 0);
   const isCreatorFollowed = currentVideo ? Boolean(followedCreators[currentVideo.creator]) : false;
 
+  const pulseBarItems: ShowcaseAutoBarItem[] = [
+    {
+      id: 'pulse_video',
+      domId: 'btn-pulse-tab-video',
+      label: `Video (${videoReels.length})`,
+      icon: <Video className="w-4 h-4 shrink-0" />,
+      active: section === 'VIDEO',
+      accent: 'rose',
+      onSelect: () => setSection('VIDEO'),
+    },
+    {
+      id: 'pulse_musica',
+      domId: 'btn-pulse-tab-musica',
+      label: `Musica (${tracks.length})`,
+      icon: <Music className="w-4 h-4 shrink-0" />,
+      active: section === 'MUSICA',
+      accent: 'rose',
+      onSelect: () => setSection('MUSICA'),
+    },
+    ...(section === 'VIDEO'
+      ? [
+          {
+            id: 'pulse_upload',
+            label: showPublishComposer ? 'Chiudi caricamento' : 'Carica video',
+            icon: <Plus className="w-4 h-4 shrink-0" />,
+            active: showPublishComposer,
+            accent: 'slate' as const,
+            onSelect: () => setShowPublishComposer((prev) => !prev),
+          },
+        ]
+      : []),
+    {
+      id: 'pulse_creator_studio',
+      label: 'Creator Studio',
+      ariaLabel: 'Crea Video Defiance',
+      icon: <Video className="w-4 h-4 shrink-0" />,
+      accent: 'amber',
+      onSelect: () => {
+        if (onOpenVideoCreator) {
+          onOpenVideoCreator();
+        } else {
+          setSection('VIDEO');
+          setShowPublishComposer((prev) => !prev);
+        }
+      },
+    },
+  ];
+
   return (
     <div
       className={
@@ -859,112 +1089,85 @@ export default function DefiancePulseHub({
     >
       <span className="sr-only">DEFIANCE PULSE HUB</span>
 
-      {/* Controlli inline essenziali senza barre duplicate o cornici */}
-      <div
-        className={
-          section === 'VIDEO'
-            ? 'absolute top-6 left-0 right-0 z-20 px-4 py-1 flex items-center justify-between gap-2 pointer-events-none'
-            : 'relative z-20 px-4 pt-6 pb-2 bg-zinc-950 flex items-center justify-between gap-2 shrink-0'
-        }
-      >
-        <div className="flex items-center gap-4 pointer-events-auto">
-          <button
-            type="button"
-            id="btn-pulse-tab-video"
-            onClick={() => setSection('VIDEO')}
-            className={`bg-transparent border-0 p-0 pb-0.5 text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors border-b-2 ${
-              section === 'VIDEO'
-                ? 'text-rose-400 border-rose-400'
-                : 'text-zinc-300 hover:text-white border-transparent'
-            }`}
-          >
-            <Video className="w-3.5 h-3.5" />
-            <span>Video ({videoReels.length})</span>
-          </button>
-
-          <button
-            type="button"
-            id="btn-pulse-tab-musica"
-            onClick={() => setSection('MUSICA')}
-            className={`bg-transparent border-0 p-0 pb-0.5 text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors border-b-2 ${
-              section === 'MUSICA'
-                ? 'text-rose-400 border-rose-400'
-                : 'text-zinc-300 hover:text-white border-transparent'
-            }`}
-          >
-            <Music className="w-3.5 h-3.5" />
-            <span>Musica ({tracks.length})</span>
-          </button>
+      {/* Marchio riconoscibile DefiancePulse (nome pagina sempre visibile) */}
+      <header className="relative z-20 shrink-0 px-4 pt-3 pb-2.5 bg-gradient-to-r from-[#230914] via-[#130912] to-[#07070c] border-b border-rose-500/25 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-rose-500/18 border border-rose-400/45 flex items-center justify-center shrink-0">
+            <svg viewBox="0 0 24 24" className="w-5 h-5 text-rose-400" fill="none" aria-hidden="true">
+              <path
+                d="M3 12h3l2.5-6 3.5 12 3-8 2 2H21"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-white leading-tight truncate">
+              Defiance<span className="text-rose-400">Pulse</span>
+            </h1>
+            <p className="text-xs text-zinc-300 truncate">
+              {section === 'VIDEO' ? 'Video e creazioni dal territorio' : 'Musica e ascolto'}
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0 pointer-events-auto">
-          {section === 'VIDEO' && (
-            <button
-              type="button"
-              onClick={() => setShowPublishComposer((prev) => !prev)}
-              className="bg-transparent border-0 p-0 text-zinc-200 hover:text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 text-rose-400" />
-              <span className="hidden xs:inline">{showPublishComposer ? 'Chiudi' : 'Carica'}</span>
-            </button>
-          )}
-
+        {!embedded && onClose && (
           <button
             type="button"
-            aria-label="Crea Video Defiance"
-            title="Crea Video Defiance"
             onClick={() => {
-              if (onOpenVideoCreator) {
-                onOpenVideoCreator();
-              } else {
-                setSection('VIDEO');
-                setShowPublishComposer((prev) => !prev);
-              }
+              stopAudioEngine();
+              setIsPlayingVideo(false);
+              onClose();
             }}
-            className="bg-transparent border-0 p-0 text-xs font-black flex items-center gap-1 cursor-pointer text-rose-400 hover:text-white"
+            aria-label="Chiudi Defiance Pulse"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center bg-transparent border-0 text-zinc-300 hover:text-white cursor-pointer shrink-0"
           >
-            <Video className="w-3.5 h-3.5" />
-            <span>Creator Studio</span>
+            <X className="w-5 h-5" />
           </button>
+        )}
+      </header>
 
-          {!embedded && onClose && (
-            <button
-              type="button"
-              onClick={() => {
-                stopAudioEngine();
-                setIsPlayingVideo(false);
-                onClose();
-              }}
-              aria-label="Chiudi Defiance Pulse"
-              className="p-1 bg-transparent border-0 text-zinc-300 hover:text-white cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-      </div>
+      {/* Unica barra categorie a scomparsa con rotazione automatica */}
+      <ShowcaseAutoBar
+        items={pulseBarItems}
+        visible={pulseBarVisible}
+        onReveal={() => setPulseBarVisible(true)}
+        onHide={() => setPulseBarVisible(false)}
+        ariaLabel="Categorie DefiancePulse"
+        autoRotate={true}
+        accentTheme="rose"
+      />
 
       {/* ====================================================================
           SEZIONE 1: VIDEO A INTERA PAGINA (TIKTOK-STYLE)
          ==================================================================== */}
       {section === 'VIDEO' && currentVideo && (
         <div
-          className="relative flex-1 min-h-0 w-full h-full bg-black overflow-hidden"
+          className="relative flex-1 min-h-0 w-full h-full bg-black overflow-hidden touch-none overscroll-none"
           onTouchStart={handleStageTouchStart}
+          onTouchMove={handleStageTouchMove}
           onTouchEnd={handleStageTouchEnd}
+          onTouchCancel={handleStageTouchCancel}
           onWheel={handleStageWheel}
         >
           {/* Video a tutto schermo (HTML5 / Embed / Canvas Full-Bleed) — controllo Play/Pausa confinato al pulsante centrale */}
           <div
-            className="absolute inset-0 w-full h-full bg-black flex items-center justify-center"
+            className="absolute inset-0 w-full h-full bg-black flex items-center justify-center touch-none"
           >
             {resolvedVideoMedia && resolvedVideoMedia.isEmbed ? (
-              <iframe
-                src={resolvedVideoMedia.url}
-                title={currentVideo.title}
-                className="w-full h-full border-0"
-                allowFullScreen
-              />
+              <>
+                <iframe
+                  src={resolvedVideoMedia.url}
+                  title={currentVideo.title}
+                  className="w-full h-full border-0"
+                  allowFullScreen
+                />
+                {/* Fasce laterali trasparenti per permettere sempre lo scorrimento verso le altre pagine anche sopra un video incorporato */}
+                <div className="absolute inset-y-0 left-0 w-6 z-10 touch-none bg-transparent" aria-hidden="true" />
+                <div className="absolute inset-y-0 right-0 w-6 z-10 touch-none bg-transparent" aria-hidden="true" />
+              </>
             ) : resolvedVideoMedia ? (
               <video
                 ref={videoElRef}
@@ -973,7 +1176,7 @@ export default function DefiancePulseHub({
                 playsInline
                 autoPlay
                 loop
-                className="w-full h-full object-cover"
+                className="w-full h-full object-cover touch-none"
                 onTimeUpdate={(e) => {
                   const v = e.currentTarget;
                   if (v.duration > 0) {
@@ -989,22 +1192,21 @@ export default function DefiancePulseHub({
                 width={900}
                 height={1400}
                 data-allow-horizontal-swipe="true"
-                className="w-full h-full object-cover block"
+                className="w-full h-full object-cover block touch-none"
               />
             )}
 
             {/* Gradiente leggibilità inferiore */}
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-56 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
 
-            {/* Pulsante fisso centrale Play / Pausa (unico punto di avvio/arresto video) */}
+            {/* Pulsante fisso centrale Play / Pausa (consente comunque lo scorrimento se trascinato) */}
             {!resolvedVideoMedia?.isEmbed && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-10">
                 <button
                   type="button"
-                  data-no-swipe="true"
                   onClick={handleStageClick}
                   aria-label={isPlayingVideo ? 'Metti in pausa video' : 'Avvia video'}
-                  className={`pointer-events-auto w-16 h-16 rounded-full flex items-center justify-center text-white cursor-pointer transition-opacity ${
+                  className={`pointer-events-auto w-16 h-16 rounded-full flex items-center justify-center text-white cursor-pointer transition-opacity touch-none ${
                     isPlayingVideo
                       ? 'bg-black/25 hover:bg-black/60 opacity-30 hover:opacity-100'
                       : 'bg-black/60 backdrop-blur-sm opacity-100'
@@ -1026,18 +1228,8 @@ export default function DefiancePulseHub({
             )}
           </div>
 
-          {/* Banner "Entra & Esci" dentro al video (anche quando nessun banner sponsor è definito) */}
-          <div className="absolute left-3 bottom-32 sm:bottom-28 z-20 w-[250px] sm:w-[320px] max-w-[72vw] pointer-events-auto">
-            <DisappearingAdBanner
-              disappearAfterMs={8000}
-              reappearAfterMs={7000}
-              placement="defiance_video"
-              sizeMode="auto"
-            />
-          </div>
-
           {/* Rail Azioni TikTok a destra dentro al video */}
-          <div className="absolute right-2.5 sm:right-4 top-14 bottom-20 z-20 flex flex-col items-center justify-end gap-2.5 overflow-y-auto no-scrollbar text-white">
+          <div className="absolute right-2.5 sm:right-4 top-3 bottom-20 z-20 flex flex-col items-center justify-end gap-2.5 overflow-y-auto no-scrollbar text-white">
             {/* Avatar + Segui Creator */}
             <div className="relative flex flex-col items-center">
               <button
@@ -1074,14 +1266,17 @@ export default function DefiancePulseHub({
                 toggleLikeVideo(currentVideo.id);
               }}
               aria-label="Metti mi piace"
-              className="flex flex-col items-center gap-0.5 bg-transparent border-0 p-0 cursor-pointer"
+              className="w-10 flex flex-col items-center justify-center gap-1 bg-transparent border-0 p-0 cursor-pointer"
             >
               <Heart
-                className={`w-7 h-7 drop-shadow transition-transform active:scale-125 ${
+                strokeWidth={2.2}
+                className={`w-7 h-7 block mx-auto drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] transition-transform active:scale-125 ${
                   isLiked ? 'text-rose-500 fill-rose-500' : 'text-white'
                 }`}
               />
-              <span className="text-[11px] font-bold drop-shadow">{likeCount}</span>
+              <span className="text-[11px] leading-none font-extrabold tabular-nums text-center drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
+                {likeCount}
+              </span>
             </button>
 
             {/* Commenti */}
@@ -1414,7 +1609,7 @@ export default function DefiancePulseHub({
           {/* Composer Pubblica Video sovrapposto quando richiesto */}
           {showPublishComposer && (
             <div
-              className="absolute inset-x-3 top-14 z-30 max-w-2xl mx-auto max-h-[calc(100%-4.5rem)] overflow-y-auto overscroll-y-contain touch-pan-y bg-zinc-950/95 backdrop-blur-md p-4"
+              className="absolute inset-x-3 top-3 z-30 max-w-2xl mx-auto max-h-[calc(100%-1.5rem)] overflow-y-auto overscroll-y-contain touch-pan-y bg-zinc-950/95 backdrop-blur-md p-4 rounded-2xl border border-rose-500/25"
               onClick={(e) => e.stopPropagation()}
             >
               <form onSubmit={handlePublishVideo} className="space-y-3">
@@ -1490,7 +1685,7 @@ export default function DefiancePulseHub({
          ==================================================================== */}
       {section === 'MUSICA' && currentTrack && (
         <div className="p-4 sm:p-5 overflow-y-auto overscroll-y-contain touch-pan-y space-y-4 flex-1 min-h-0 bg-zinc-950">
-          <DisappearingAdBanner disappearAfterMs={9000} placement="defiance_music" />
+          <DisappearingAdBanner disappearAfterMs={9000} placement="defiance_music" countryCode={currentCountryCode} />
 
           {/* Player Audio Web Audio API */}
           <div className="p-4 bg-zinc-900/60 border-0 space-y-3">

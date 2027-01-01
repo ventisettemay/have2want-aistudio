@@ -1199,6 +1199,136 @@ async function startServer() {
     }
   });
 
+  // Batch MET Norway (/api/weather/batch) - Ritorna temperature reali in parallelo per regioni/città visibili sulla cartina
+  app.post('/api/weather/batch', async (req, res) => {
+    const rawPoints = Array.isArray(req.body?.points) ? req.body.points : [];
+    if (rawPoints.length === 0) {
+      return res.status(200).json({ source: 'MET Norway Locationforecast 2.0 (CC BY 4.0)', items: [] });
+    }
+
+    const safePoints = rawPoints
+      .slice(0, 16)
+      .map((p: any, idx: number) => ({
+        id: String(p?.id || `pt_${idx}`).slice(0, 64),
+        label: String(p?.label || '').slice(0, 60),
+        lat: Number(p?.lat),
+        lng: Number(p?.lng ?? p?.lon),
+      }))
+      .filter((p: any) => Number.isFinite(p.lat) && Number.isFinite(p.lng) && p.lat >= -90 && p.lat <= 90 && p.lng >= -180 && p.lng <= 180);
+
+    if (safePoints.length === 0) {
+      return res.status(400).json({ error: 'Nessuna coordinata valida per batch meteo' });
+    }
+
+    const now = Date.now();
+    const items = await Promise.all(
+      safePoints.map(async (pt: { id: string; label: string; lat: number; lng: number }) => {
+        const roundLat = Number(pt.lat.toFixed(4));
+        const roundLng = Number(pt.lng.toFixed(4));
+        const cacheKey = `${roundLat},${roundLng}`;
+        const cached = metnoWeatherCache.get(cacheKey);
+        if (cached && now - cached.timestamp < 20 * 60 * 1000) {
+          const d = cached.data;
+          return {
+            id: pt.id,
+            label: pt.label,
+            lat: roundLat,
+            lng: roundLng,
+            temperature: d.temperature,
+            symbolCode: d.symbolCode,
+            isDay: d.isDay,
+            windSpeedKmh: d.windSpeedKmh,
+            precipitationMm: d.precipitationMm,
+            precipitationType: d.precipitationType,
+            isRealData: true,
+          };
+        }
+
+        try {
+          const url = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${roundLat}&lon=${roundLng}`;
+          const upstream = await fetch(url, {
+            headers: {
+              'User-Agent': 'HAVE2WANT-PLUS/2.0 (https://have2want.app; contact@have2want.app)',
+              Accept: 'application/json',
+            },
+            redirect: 'error',
+            signal: AbortSignal.timeout(7000),
+          });
+          if (!upstream.ok) return null;
+          const json: any = await upstream.json();
+          const rawSeries = Array.isArray(json?.properties?.timeseries) ? json.properties.timeseries : [];
+          const instant = rawSeries[0]?.data?.instant?.details || {};
+          const next1h = rawSeries[0]?.data?.next_1_hours || {};
+          const next6h = rawSeries[0]?.data?.next_6_hours || {};
+          const temp = typeof instant.air_temperature === 'number' ? instant.air_temperature : null;
+          const windSpeed = typeof instant.wind_speed === 'number' ? instant.wind_speed : null;
+          const windDir = typeof instant.wind_from_direction === 'number' ? instant.wind_from_direction : null;
+          const precip1h = typeof next1h?.details?.precipitation_amount === 'number' ? next1h.details.precipitation_amount : 0;
+          const precipProb = typeof next1h?.details?.probability_of_precipitation === 'number'
+            ? next1h.details.probability_of_precipitation
+            : typeof next6h?.details?.probability_of_precipitation === 'number'
+            ? next6h.details.probability_of_precipitation
+            : null;
+          const precipitationType = precip1h > 0 && temp !== null ? (temp <= 1.5 ? 'snow' : 'rain') : 'none';
+          const symbolCode = next1h?.summary?.symbol_code || next6h?.summary?.symbol_code || 'clearsky_day';
+
+          const payload = {
+            source: 'MET Norway Locationforecast 2.0 (CC BY 4.0)',
+            coordinates: { lat: roundLat, lng: roundLng },
+            temperature: temp !== null ? Math.round(temp * 10) / 10 : null,
+            humidity: typeof instant.relative_humidity === 'number' ? Math.round(instant.relative_humidity) : null,
+            pressure: typeof instant.air_pressure_at_sea_level === 'number' ? Math.round(instant.air_pressure_at_sea_level) : null,
+            cloudCover: typeof instant.cloud_area_fraction === 'number' ? Math.round(instant.cloud_area_fraction) : null,
+            windSpeedKmh: windSpeed !== null ? Math.round(windSpeed * 3.6 * 10) / 10 : null,
+            windDirectionDeg: windDir !== null ? Math.round(windDir) : null,
+            precipitationMm: precip1h,
+            precipitationProbability: precipProb,
+            precipitationType,
+            symbolCode,
+            isDay: !symbolCode.includes('_night'),
+            timeseries: rawSeries.map((t: any) => ({
+              time: t.time,
+              temperature: t?.data?.instant?.details?.air_temperature ?? null,
+              humidity: t?.data?.instant?.details?.relative_humidity ?? null,
+              pressure: t?.data?.instant?.details?.air_pressure_at_sea_level ?? null,
+              cloudCover: t?.data?.instant?.details?.cloud_area_fraction ?? null,
+              precipitation: t?.data?.next_1_hours?.details?.precipitation_amount ?? t?.data?.next_6_hours?.details?.precipitation_amount ?? 0,
+              probabilityOfPrecipitation: t?.data?.next_1_hours?.details?.probability_of_precipitation ?? t?.data?.next_6_hours?.details?.probability_of_precipitation ?? null,
+              windSpeed: t?.data?.instant?.details?.wind_speed ?? null,
+              windDirectionDeg: t?.data?.instant?.details?.wind_from_direction ?? null,
+              symbolCode: t?.data?.next_1_hours?.summary?.symbol_code || t?.data?.next_6_hours?.summary?.symbol_code || 'clearsky_day',
+            })),
+            lastUpdated: new Date().toISOString(),
+          };
+          metnoWeatherCache.set(cacheKey, { data: payload, timestamp: now });
+
+          return {
+            id: pt.id,
+            label: pt.label,
+            lat: roundLat,
+            lng: roundLng,
+            temperature: payload.temperature,
+            symbolCode: payload.symbolCode,
+            isDay: payload.isDay,
+            windSpeedKmh: payload.windSpeedKmh,
+            precipitationMm: payload.precipitationMm,
+            precipitationType: payload.precipitationType,
+            isRealData: true,
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    res.setHeader('Cache-Control', 'public, max-age=600');
+    return res.status(200).json({
+      source: 'MET Norway Locationforecast 2.0 (CC BY 4.0)',
+      items: items.filter(Boolean),
+      lastUpdated: new Date().toISOString(),
+    });
+  });
+
   // MET Norway Oceanforecast 2.0 (/api/weather/metno-ocean) - Cache 20 min
   const metnoOceanCache = new Map<string, { data: any; timestamp: number }>();
   app.get('/api/weather/metno-ocean', async (req, res) => {
@@ -1478,14 +1608,67 @@ async function startServer() {
         ? features.filter((f) => pointMatchesGeometry(lat, lng, f?.geometry, radiusKm))
         : features.slice(0, 25);
 
+      const ISO_OID_TO_COUNTRY: Record<string, { code: string; name: string }> = {
+        '578': { code: 'NO', name: 'Norvegia' },
+        '380': { code: 'IT', name: 'Italia' },
+        '250': { code: 'FR', name: 'Francia' },
+        '276': { code: 'DE', name: 'Germania' },
+        '724': { code: 'ES', name: 'Spagna' },
+        '756': { code: 'CH', name: 'Svizzera' },
+        '040': { code: 'AT', name: 'Austria' },
+        '826': { code: 'GB', name: 'Regno Unito' },
+        '752': { code: 'SE', name: 'Svezia' },
+        '246': { code: 'FI', name: 'Finlandia' },
+        '208': { code: 'DK', name: 'Danimarca' },
+        '352': { code: 'IS', name: 'Islanda' },
+      };
+      const EVENT_LABEL_IT: Record<string, string> = {
+        gale: 'Burrasca / Vento forte',
+        wind: 'Vento forte',
+        icing: 'Ghiaccio',
+        snow: 'Neve',
+        blowingSnow: 'Bufera di neve',
+        rain: 'Pioggia intensa',
+        thunderstorm: 'Temporale',
+        lightning: 'Fulmini',
+        flood: 'Alluvione',
+        forestFire: 'Incendio boschivo',
+        forestfire: 'Incendio boschivo',
+        avalanches: 'Valanghe',
+        polarLow: 'Depressione polare',
+        stormSurge: 'Mareggiata',
+        drivingConditions: 'Strade ghiacciate / Difficili',
+      };
+      const inferCountryFromAlert = (idStr: string) => {
+        const oidMatch = idStr.match(/^2\.49\.0\.1\.(\d{3})\./);
+        if (oidMatch && ISO_OID_TO_COUNTRY[oidMatch[1]]) {
+          return ISO_OID_TO_COUNTRY[oidMatch[1]];
+        }
+        if (idStr.startsWith('2.49.0.1.578')) {
+          return { code: 'NO', name: 'Norvegia' };
+        }
+        return null;
+      };
+
       const alerts = matched.slice(0, 15).map((f: any) => {
         const p = f?.properties || {};
         const center = getGeometryCenter(f?.geometry);
+        const rawId = String(p.id || f?.id || '');
+        const rawEvent = String(p.event || p.eventAwarenessName || 'Allerta meteo');
+        const inferredCountry = inferCountryFromAlert(rawId);
+        const eventKey = rawEvent.trim();
+        const eventLabel =
+          EVENT_LABEL_IT[eventKey] ||
+          EVENT_LABEL_IT[eventKey.toLowerCase()] ||
+          String(p.eventAwarenessName || rawEvent);
         return {
-          id: String(p.id || f?.id || ''),
-          event: String(p.event || p.eventAwarenessName || 'Allerta meteo'),
-          title: String(p.title || p.eventAwarenessName || p.event || 'Allerta ufficiale'),
+          id: rawId,
+          event: rawEvent,
+          eventLabel,
+          title: String(p.title || p.eventAwarenessName || rawEvent || 'Allerta ufficiale'),
           area: String(p.area || ''),
+          countryCode: inferredCountry?.code || null,
+          country: inferredCountry?.name || null,
           severity: String(p.severity || 'Moderate'),
           certainty: String(p.certainty || ''),
           awarenessLevel: String(p.awareness_level || ''),
@@ -1514,6 +1697,298 @@ async function startServer() {
         alerts: [],
         error: err?.message || 'Errore upstream MET Norway MetAlerts',
       });
+    }
+  });
+
+  // Meteo Neve Globale & Alpi (/api/weather/snow) - Cache 15 min, solo dati reali MET Norway Locationforecast 2.0
+  const SNOW_STATIONS: Array<{
+    id: string;
+    name: string;
+    region: string;
+    country: string;
+    countryCode: string;
+    lat: number;
+    lng: number;
+    elevationM: number;
+  }> = [
+    { id: 'livigno', name: 'Livigno', region: 'Lombardia', country: 'Italia', countryCode: 'IT', lat: 46.5386, lng: 10.1357, elevationM: 1816 },
+    { id: 'cortina', name: "Cortina d'Ampezzo", region: 'Veneto', country: 'Italia', countryCode: 'IT', lat: 46.5405, lng: 12.1357, elevationM: 1224 },
+    { id: 'cervinia', name: 'Breuil-Cervinia', region: "Valle d'Aosta", country: 'Italia', countryCode: 'IT', lat: 45.9347, lng: 7.6311, elevationM: 2050 },
+    { id: 'courmayeur', name: 'Courmayeur', region: "Valle d'Aosta", country: 'Italia', countryCode: 'IT', lat: 45.7969, lng: 6.9689, elevationM: 1224 },
+    { id: 'campiglio', name: 'Madonna di Campiglio', region: 'Trentino', country: 'Italia', countryCode: 'IT', lat: 46.2292, lng: 10.8266, elevationM: 1550 },
+    { id: 'bormio', name: 'Bormio', region: 'Lombardia', country: 'Italia', countryCode: 'IT', lat: 46.4682, lng: 10.3709, elevationM: 1225 },
+    { id: 'abetone', name: 'Abetone', region: 'Toscana', country: 'Italia', countryCode: 'IT', lat: 44.1456, lng: 10.6656, elevationM: 1388 },
+    { id: 'roccaraso', name: 'Roccaraso', region: 'Abruzzo', country: 'Italia', countryCode: 'IT', lat: 41.8475, lng: 14.0792, elevationM: 1236 },
+    { id: 'etna', name: 'Etna Nord (Piano Provenzana)', region: 'Sicilia', country: 'Italia', countryCode: 'IT', lat: 37.7955, lng: 15.0369, elevationM: 1810 },
+    { id: 'zermatt', name: 'Zermatt', region: 'Vallese', country: 'Svizzera', countryCode: 'CH', lat: 46.0207, lng: 7.7491, elevationM: 1620 },
+    { id: 'stmoritz', name: 'St. Moritz', region: 'Grigioni', country: 'Svizzera', countryCode: 'CH', lat: 46.4908, lng: 9.8355, elevationM: 1822 },
+    { id: 'chamonix', name: 'Chamonix-Mont-Blanc', region: 'Alpi Francesi', country: 'Francia', countryCode: 'FR', lat: 45.9237, lng: 6.8694, elevationM: 1035 },
+    { id: 'innsbruck', name: 'Innsbruck (Nordkette)', region: 'Tirolo', country: 'Austria', countryCode: 'AT', lat: 47.2692, lng: 11.4041, elevationM: 1905 },
+    { id: 'tromso', name: 'Tromsø', region: 'Norvegia del Nord', country: 'Norvegia', countryCode: 'NO', lat: 69.6492, lng: 18.9553, elevationM: 50 },
+    { id: 'reykjavik_snow', name: 'Akureyri', region: 'Islanda del Nord', country: 'Islanda', countryCode: 'IS', lat: 65.6835, lng: -18.1105, elevationM: 40 },
+    { id: 'niseko', name: 'Niseko', region: 'Hokkaido', country: 'Giappone', countryCode: 'JP', lat: 42.862, lng: 140.6992, elevationM: 300 },
+    { id: 'aspen', name: 'Aspen', region: 'Colorado', country: 'Stati Uniti', countryCode: 'US', lat: 39.1911, lng: -106.8175, elevationM: 2438 },
+    { id: 'banff', name: 'Banff', region: 'Alberta', country: 'Canada', countryCode: 'CA', lat: 51.1784, lng: -115.5708, elevationM: 1383 },
+  ];
+
+  let snowOverviewCache: { data: any; timestamp: number } | null = null;
+  app.get('/api/weather/snow', async (_req, res) => {
+    const now = Date.now();
+    if (snowOverviewCache && now - snowOverviewCache.timestamp < 15 * 60 * 1000) {
+      res.setHeader('Cache-Control', 'public, max-age=900');
+      return res.status(200).json(snowOverviewCache.data);
+    }
+
+    try {
+      const results = await Promise.all(
+        SNOW_STATIONS.map(async (st) => {
+          try {
+            const url = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${st.lat.toFixed(4)}&lon=${st.lng.toFixed(4)}`;
+            const upstream = await fetch(url, {
+              headers: {
+                'User-Agent': 'HAVE2WANT-PLUS/2.0 (https://have2want.app; contact@have2want.app)',
+                Accept: 'application/json',
+              },
+              redirect: 'error',
+              signal: AbortSignal.timeout(8000),
+            });
+            if (!upstream.ok) return null;
+            const json: any = await upstream.json();
+            const rawSeries = Array.isArray(json?.properties?.timeseries) ? json.properties.timeseries : [];
+            if (rawSeries.length === 0) return null;
+
+            const instant = rawSeries[0]?.data?.instant?.details || {};
+            const next1h = rawSeries[0]?.data?.next_1_hours || {};
+            const next6h = rawSeries[0]?.data?.next_6_hours || {};
+            const temp = typeof instant.air_temperature === 'number' ? instant.air_temperature : null;
+            const windSpeedMs = typeof instant.wind_speed === 'number' ? instant.wind_speed : null;
+            const cloudCover = typeof instant.cloud_area_fraction === 'number' ? Math.round(instant.cloud_area_fraction) : null;
+            const humidity = typeof instant.relative_humidity === 'number' ? Math.round(instant.relative_humidity) : null;
+            const precipNowMm = typeof next1h?.details?.precipitation_amount === 'number'
+              ? next1h.details.precipitation_amount
+              : typeof next6h?.details?.precipitation_amount === 'number'
+              ? next6h.details.precipitation_amount / 6
+              : 0;
+            const symbolCode = String(next1h?.summary?.symbol_code || next6h?.summary?.symbol_code || 'cloudy');
+            const isSnowSymbol = symbolCode.toLowerCase().includes('snow') || symbolCode.toLowerCase().includes('sleet');
+            const isSnowingNow = isSnowSymbol || (precipNowMm > 0 && temp !== null && temp <= 1.5);
+            const isBelowFreezing = temp !== null && temp <= 0;
+
+            let snowNext24hMm = 0;
+            let snowNext72hMm = 0;
+            let minTemp24h: number | null = temp;
+            const nowMs = Date.now();
+            for (const entry of rawSeries) {
+              const tMs = Date.parse(entry?.time || '');
+              if (!Number.isFinite(tMs)) continue;
+              const diffH = (tMs - nowMs) / 3600000;
+              if (diffH < -1 || diffH > 72) continue;
+              const dTemp = entry?.data?.instant?.details?.air_temperature;
+              const dSym = String(entry?.data?.next_1_hours?.summary?.symbol_code || entry?.data?.next_6_hours?.summary?.symbol_code || '').toLowerCase();
+              const dPrecip = entry?.data?.next_1_hours?.details?.precipitation_amount;
+              if (diffH <= 24 && typeof dTemp === 'number') {
+                if (minTemp24h === null || dTemp < minTemp24h) minTemp24h = dTemp;
+              }
+              const stepMm = typeof dPrecip === 'number' ? dPrecip : 0;
+              if (stepMm > 0 && (dSym.includes('snow') || dSym.includes('sleet') || (typeof dTemp === 'number' && dTemp <= 1.5))) {
+                snowNext72hMm += stepMm;
+                if (diffH <= 24) snowNext24hMm += stepMm;
+              }
+            }
+
+            return {
+              ...st,
+              temperature: temp !== null ? Math.round(temp * 10) / 10 : null,
+              minTemp24h: minTemp24h !== null ? Math.round(minTemp24h * 10) / 10 : null,
+              windSpeedKmh: windSpeedMs !== null ? Math.round(windSpeedMs * 3.6) : null,
+              humidity,
+              cloudCover,
+              symbolCode,
+              precipitationNowMm: Math.round(precipNowMm * 10) / 10,
+              isSnowingNow,
+              isBelowFreezing,
+              snowNext24hMm: Math.round(snowNext24hMm * 10) / 10,
+              snowNext72hMm: Math.round(snowNext72hMm * 10) / 10,
+              hasSnowForecast24h: snowNext24hMm >= 0.2,
+              source: 'MET Norway Locationforecast 2.0 (CC BY 4.0)',
+            };
+          } catch {
+            return null;
+          }
+        })
+      );
+
+      const stations = results
+        .filter((s): s is NonNullable<typeof s> => Boolean(s))
+        .sort((a, b) => {
+          if (a.isSnowingNow !== b.isSnowingNow) return a.isSnowingNow ? -1 : 1;
+          if (b.snowNext24hMm !== a.snowNext24hMm) return b.snowNext24hMm - a.snowNext24hMm;
+          return (a.temperature ?? 99) - (b.temperature ?? 99);
+        });
+
+      const payload = {
+        source: 'MET Norway Locationforecast 2.0 (CC BY 4.0)',
+        stations,
+        summary: {
+          total: stations.length,
+          snowingNowCount: stations.filter((s) => s.isSnowingNow).length,
+          belowFreezingCount: stations.filter((s) => s.isBelowFreezing).length,
+          forecast24hCount: stations.filter((s) => s.hasSnowForecast24h).length,
+        },
+        note: 'Dati di temperatura, precipitazione e previsione neve in tempo reale. Altezza manto nevoso al suolo non fornita da MET Norway.',
+        lastUpdated: new Date().toISOString(),
+      };
+
+      snowOverviewCache = { data: payload, timestamp: now };
+      res.setHeader('Cache-Control', 'public, max-age=900');
+      return res.status(200).json(payload);
+    } catch (err: any) {
+      return res.status(502).json({ source: 'MET Norway', stations: [], error: err?.message || 'Errore upstream neve' });
+    }
+  });
+
+  // Stato dei Mari Globale & Mediterraneo (/api/weather/marine-overview) - Cache 20 min
+  // Usa MET Norway Oceanforecast 2.0 sui mari coperti e Open-Meteo Marine (gratuito, senza chiave) per Mediterraneo e bacini mondiali
+  const MARINE_BASINS: Array<{
+    id: string;
+    name: string;
+    area: string;
+    isItaly: boolean;
+    lat: number;
+    lng: number;
+  }> = [
+    { id: 'ligure', name: 'Mar Ligure', area: 'Genova · Liguria', isItaly: true, lat: 44.15, lng: 8.85 },
+    { id: 'tirreno_nord', name: 'Mar Tirreno Settentrionale', area: 'Elba · Toscana', isItaly: true, lat: 42.65, lng: 10.65 },
+    { id: 'tirreno_centro', name: 'Mar Tirreno Centrale', area: 'Roma · Napoli', isItaly: true, lat: 40.95, lng: 13.1 },
+    { id: 'tirreno_sud', name: 'Mar Tirreno Meridionale', area: 'Palermo · Eolie', isItaly: true, lat: 38.65, lng: 14.3 },
+    { id: 'adriatico_nord', name: 'Mar Adriatico Settentrionale', area: 'Venezia · Trieste', isItaly: true, lat: 45.2, lng: 13.0 },
+    { id: 'adriatico_sud', name: 'Mar Adriatico Meridionale', area: 'Bari · Gargano', isItaly: true, lat: 41.35, lng: 17.25 },
+    { id: 'ionio', name: 'Mar Ionio', area: 'Catania · Reggio Calabria', isItaly: true, lat: 37.55, lng: 16.0 },
+    { id: 'sicilia', name: 'Canale di Sicilia', area: 'Trapani · Malta', isItaly: true, lat: 36.8, lng: 12.6 },
+    { id: 'sardegna', name: 'Mar di Sardegna', area: 'Alghero · Costa Ovest', isItaly: true, lat: 40.3, lng: 7.9 },
+    { id: 'med_occ', name: 'Mediterraneo Occidentale', area: 'Barcellona · Baleari', isItaly: false, lat: 40.2, lng: 2.5 },
+    { id: 'egeo', name: 'Mar Egeo', area: 'Atene · Cicladi', isItaly: false, lat: 37.2, lng: 24.8 },
+    { id: 'nord_sea', name: 'Mare del Nord', area: 'Bergen · Norvegia', isItaly: false, lat: 59.5, lng: 4.5 },
+    { id: 'atlantico_pt', name: 'Oceano Atlantico', area: 'Lisbona · Portogallo', isItaly: false, lat: 38.6, lng: -9.8 },
+    { id: 'atlantico_us', name: 'Oceano Atlantico Occidentale', area: 'Miami · Florida', isItaly: false, lat: 25.8, lng: -79.7 },
+    { id: 'pacifico_jp', name: 'Oceano Pacifico', area: 'Tokyo · Giappone', isItaly: false, lat: 34.8, lng: 140.2 },
+  ];
+
+  const computeSeaStateServer = (waveHeight: number | null) => {
+    if (waveHeight === null || !Number.isFinite(waveHeight)) {
+      return { label: 'Non rilevato', badge: 'N/D', level: 0 };
+    }
+    if (waveHeight < 0.2) return { label: 'Calmo', badge: 'Forza 0', level: 0 };
+    if (waveHeight < 0.6) return { label: 'Quasi calmo', badge: 'Forza 1-2', level: 1 };
+    if (waveHeight < 1.25) return { label: 'Poco mosso', badge: 'Forza 3', level: 2 };
+    if (waveHeight < 2.5) return { label: 'Mosso', badge: 'Forza 4', level: 3 };
+    if (waveHeight < 4.0) return { label: 'Molto mosso', badge: 'Forza 5', level: 4 };
+    return { label: 'Agitato / Grosso', badge: 'Forza 6+', level: 5 };
+  };
+
+  let marineOverviewCache: { data: any; timestamp: number } | null = null;
+  app.get('/api/weather/marine-overview', async (_req, res) => {
+    const now = Date.now();
+    if (marineOverviewCache && now - marineOverviewCache.timestamp < 20 * 60 * 1000) {
+      res.setHeader('Cache-Control', 'public, max-age=1200');
+      return res.status(200).json(marineOverviewCache.data);
+    }
+
+    try {
+      const results = await Promise.all(
+        MARINE_BASINS.map(async (basin) => {
+          // 1. Prova prima MET Norway Oceanforecast 2.0 (eccellente su Mare del Nord / Nord Atlantico)
+          try {
+            const metUrl = `https://api.met.no/weatherapi/oceanforecast/2.0/complete?lat=${basin.lat.toFixed(4)}&lon=${basin.lng.toFixed(4)}`;
+            const metRes = await fetch(metUrl, {
+              headers: {
+                'User-Agent': 'HAVE2WANT-PLUS/2.0 (https://have2want.app; contact@have2want.app)',
+                Accept: 'application/json',
+              },
+              redirect: 'error',
+              signal: AbortSignal.timeout(7000),
+            });
+            if (metRes.ok) {
+              const json: any = await metRes.json();
+              const details = json?.properties?.timeseries?.[0]?.data?.instant?.details || {};
+              const waveHeight = typeof details.sea_surface_wave_height === 'number' ? Math.round(details.sea_surface_wave_height * 100) / 100 : null;
+              const waveDir = typeof details.sea_surface_wave_from_direction === 'number' ? Math.round(details.sea_surface_wave_from_direction) : null;
+              const waterTemp = typeof details.sea_water_temperature === 'number' ? Math.round(details.sea_water_temperature * 10) / 10 : null;
+              if (waveHeight !== null || waterTemp !== null) {
+                return {
+                  ...basin,
+                  isCoastal: true,
+                  waveHeightMeters: waveHeight,
+                  waveDirectionDeg: waveDir,
+                  wavePeriodSec: null,
+                  seaWaterTemperature: waterTemp,
+                  seaState: computeSeaStateServer(waveHeight),
+                  source: 'MET Norway Oceanforecast 2.0',
+                };
+              }
+            }
+          } catch {
+            // Prosegue con Open-Meteo Marine per bacini fuori griglia MET Norway (es. Mediterraneo)
+          }
+
+          // 2. Open-Meteo Marine API (reale, gratuita, copertura Mediterraneo e oceani globali)
+          try {
+            const omUrl = `https://marine-api.open-meteo.com/v1/marine?latitude=${basin.lat.toFixed(4)}&longitude=${basin.lng.toFixed(4)}&current=wave_height,wave_direction,wave_period,sea_surface_temperature`;
+            const omRes = await fetch(omUrl, {
+              redirect: 'error',
+              signal: AbortSignal.timeout(7000),
+            });
+            if (omRes.ok) {
+              const omJson: any = await omRes.json();
+              const cur = omJson?.current || {};
+              const waveHeight = typeof cur.wave_height === 'number' ? Math.round(cur.wave_height * 100) / 100 : null;
+              const waveDir = typeof cur.wave_direction === 'number' ? Math.round(cur.wave_direction) : null;
+              const wavePeriod = typeof cur.wave_period === 'number' ? Math.round(cur.wave_period * 10) / 10 : null;
+              const waterTemp = typeof cur.sea_surface_temperature === 'number' ? Math.round(cur.sea_surface_temperature * 10) / 10 : null;
+              if (waveHeight !== null || waterTemp !== null) {
+                return {
+                  ...basin,
+                  isCoastal: true,
+                  waveHeightMeters: waveHeight,
+                  waveDirectionDeg: waveDir,
+                  wavePeriodSec: wavePeriod,
+                  seaWaterTemperature: waterTemp,
+                  seaState: computeSeaStateServer(waveHeight),
+                  source: 'Open-Meteo Marine',
+                };
+              }
+            }
+          } catch {
+            // Ignora singolo bacino irraggiungibile
+          }
+          return null;
+        })
+      );
+
+      const basins = results
+        .filter((b): b is NonNullable<typeof b> => Boolean(b))
+        .sort((a, b) => (b.waveHeightMeters ?? -1) - (a.waveHeightMeters ?? -1));
+
+      const waveHeights = basins.map((b) => b.waveHeightMeters).filter((v): v is number => typeof v === 'number');
+      const waterTemps = basins.map((b) => b.seaWaterTemperature).filter((v): v is number => typeof v === 'number');
+
+      const payload = {
+        source: 'MET Norway Oceanforecast 2.0 + Open-Meteo Marine',
+        basins,
+        summary: {
+          total: basins.length,
+          roughCount: basins.filter((b) => (b.waveHeightMeters ?? 0) >= 1.25).length,
+          maxWaveMeters: waveHeights.length > 0 ? Math.max(...waveHeights) : null,
+          avgWaterTemp: waterTemps.length > 0 ? Math.round((waterTemps.reduce((a, b) => a + b, 0) / waterTemps.length) * 10) / 10 : null,
+        },
+        lastUpdated: new Date().toISOString(),
+      };
+
+      marineOverviewCache = { data: payload, timestamp: now };
+      res.setHeader('Cache-Control', 'public, max-age=1200');
+      return res.status(200).json(payload);
+    } catch (err: any) {
+      return res.status(502).json({ source: 'Marine Overview', basins: [], error: err?.message || 'Errore upstream mari' });
     }
   });
 
@@ -3586,14 +4061,32 @@ async function startServer() {
       const accessToken = await getGoogleDatastoreAccessToken(sa);
       const baseUrl = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/${encodeURIComponent(sa.database_id || 'ai-studio-have2want-09f05358-8731-443d-8237-790b65e889fa')}/documents`;
 
-      const res1 = await fetch(`${baseUrl}/guides?orderBy=lastUpdated desc&limit=50`, {
+      const orderByParam = encodeURIComponent('lastUpdated desc');
+      let res1 = await fetch(`${baseUrl}/guides?orderBy=${orderByParam}&pageSize=50`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       if (!res1.ok) {
-        return res.status(500).json({ success: false, error: 'Errore recupero guide' });
+        const firstStatus = res1.status;
+        const firstErr = await res1.text().catch(() => '');
+        console.error('[GET /api/guides] ordered fetch failed:', firstStatus, firstErr.slice(0, 300));
+        res1 = await fetch(`${baseUrl}/guides?pageSize=50`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (!res1.ok) {
+          const fallbackStatus = res1.status;
+          const fallbackErr = await res1.text().catch(() => '');
+          console.error('[GET /api/guides] fallback fetch failed:', fallbackStatus, fallbackErr.slice(0, 300));
+          return res.status(500).json({ success: false, error: 'Errore recupero guide' });
+        }
       }
       const data: any = await res1.json();
-      const guides = (data.documents || []).map((doc: any) => ({ id: doc.name.split('/').pop(), ...doc.fields }));
+      const guides = (data.documents || [])
+        .map((doc: any) => ({ id: doc.name.split('/').pop(), ...doc.fields }))
+        .sort((a: any, b: any) => {
+          const aVal = a.lastUpdated?.stringValue || a.lastUpdated?.timestampValue || '';
+          const bVal = b.lastUpdated?.stringValue || b.lastUpdated?.timestampValue || '';
+          return bVal.localeCompare(aVal);
+        });
 
       return res.status(200).json({ success: true, guides });
     } catch (err: any) {

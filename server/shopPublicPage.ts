@@ -477,6 +477,36 @@ export function renderPublicShopHtml(shop: PublicShopData, origin: string, qrSvg
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <link rel="manifest" href="/negozio/${encodedId}/manifest.webmanifest" />
+  <script type="application/ld+json">${safeJsonForScript({
+    '@context': 'https://schema.org',
+    '@type': 'LocalBusiness',
+    name: shop.name,
+    description: shop.description || `${shop.activityLabel} · ${territoryLabel}`,
+    url: `${origin}/negozio/${encodedId}`,
+    ...(sanitizePublicHttpUrl(shop.flyerUrl) ? { image: sanitizePublicHttpUrl(shop.flyerUrl) } : {}),
+    ...(shop.phone ? { telephone: shop.phone } : {}),
+    ...(shop.city || shop.region || shop.countryCode
+      ? {
+          address: {
+            '@type': 'PostalAddress',
+            ...(shop.city ? { addressLocality: shop.city } : {}),
+            ...(shop.region ? { addressRegion: shop.region } : {}),
+            ...(shop.countryCode ? { addressCountry: shop.countryCode } : {}),
+          },
+        }
+      : {}),
+    ...(typeof shop.lat === 'number' && typeof shop.lng === 'number' && Number.isFinite(shop.lat) && Number.isFinite(shop.lng)
+      ? {
+          geo: {
+            '@type': 'GeoCoordinates',
+            latitude: shop.lat,
+            longitude: shop.lng,
+          },
+        }
+      : {}),
+    ...(shop.hours ? { openingHours: shop.hours } : {}),
+    ...(shop.piAccepted ? { paymentAccepted: 'Pi Coin' } : {}),
+  })}</script>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }

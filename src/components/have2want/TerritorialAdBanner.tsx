@@ -4,21 +4,33 @@ import { Megaphone, Sparkles } from 'lucide-react';
 interface TerritorialAdBannerProps {
   onOpenRewardsHub?: () => void;
   variant?: 'feed_inline' | 'top_strip' | 'compact';
+  countryCode?: string;
+  countryName?: string;
 }
 
 export const TerritorialAdBanner: React.FC<TerritorialAdBannerProps> = ({
   onOpenRewardsHub,
   variant = 'feed_inline',
+  countryCode,
+  countryName,
 }) => {
+  const normCode = String(countryCode || '').trim().toUpperCase();
+  const scopeLabel =
+    countryName && normCode && normCode !== 'GLOBAL' && normCode !== 'ALL'
+      ? countryName
+      : normCode && normCode !== 'GLOBAL' && normCode !== 'ALL'
+        ? normCode
+        : 'Mondo';
+
   if (variant === 'top_strip') {
     return (
       <div className="w-full bg-zinc-950/80 border-0 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
         <div className="flex items-center gap-2 min-w-0">
           <span className="px-1.5 py-0.5 bg-amber-500/15 text-amber-300 font-mono text-[9px] font-bold uppercase shrink-0">
-            Sponsor 1+1
+            Sponsor · {scopeLabel}
           </span>
           <span className="text-[11px] break-words">
-            Promo territoriali con pagamento diretto in <strong>π</strong> alla piattaforma.
+            Promo per <strong>{scopeLabel}</strong> con pagamento diretto in <strong>π</strong>.
           </span>
         </div>
         {onOpenRewardsHub && (
@@ -42,13 +54,13 @@ export const TerritorialAdBanner: React.FC<TerritorialAdBannerProps> = ({
         </div>
         <div className="space-y-0.5 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-black text-white">Spazio Sponsor Territoriale</span>
+            <span className="text-xs font-black text-white">Spazio Sponsor · {scopeLabel}</span>
             <span className="px-2 py-0.5 bg-amber-500/15 text-amber-300 font-mono text-[10px] font-black uppercase">
               Pi Ads &amp; Vetrine Locali
             </span>
           </div>
           <p className="text-xs text-zinc-300 break-words">
-            Promozioni locali con pagamento diretto in Pi Coin (π) verso la piattaforma.
+            Promozioni locali per <strong>{scopeLabel}</strong> con pagamento diretto in Pi Coin (π).
           </p>
         </div>
       </div>

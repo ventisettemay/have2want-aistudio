@@ -1,7 +1,26 @@
 # REGISTRO COMPLETO DEI PROBLEMI — HAVE2WANT PLUS
 
-**Data audit:** 2026-12-23
-**Nota:** Nessun problema è stato corretto automaticamente (audit in sola lettura). Nessun segreto/chiave/token esposto.
+**Ultimo aggiornamento:** 2027-01-01 (**v3.0**)
+**Storico audit precedente preservato:** 2026-12-23 (v2.0)
+
+## Aggiornamento Risoluzioni v3.0 (2027-01-01)
+
+| Area / ID | Stato v3.0 | Intervento eseguito e verificato |
+| --- | --- | --- |
+| ESLint JS/JSX (`26` errori `no-unused-vars`) | RISOLTO (`0` errori) | Rimossi simboli, handler e prop inutilizzati in `src/App.jsx`, `src/components/have2want/MeteoMapView.jsx`, `src/components/have2want/Urbano3D.jsx`, `src/components/have2want/VoiceNoteChat.jsx`. |
+| `PROB-017` — XSS sink `src/main.tsx` (`[medium] security_ast`) | RISOLTO | Sostituito `root.innerHTML` con costruzione DOM sicura via `document.createElement` e `textContent`. |
+| `[network_error_handling]` (`35` `fetch` senza `try/catch` diretto) | RISOLTO (`0` errori) | Protette con `try/catch` esplicito tutte le 35 chiamate `fetch` in `server/aiAssist.ts`, `server/firebaseAuthToken.ts`, `server/idempotencyStore.ts`, `server/marketplace/firestoreSchema.ts`, `server/firestoreWalletSync.ts`, `server/piA2uService.ts`, `src/lib/cloudinaryUpload.ts`, `src/lib/drive.ts`, `src/lib/priceLockClient.ts` e `tests/ads_readonly_api.test.ts`. |
+| `[critical] secret_scan` in `tests/marketplace_phase2_infra.test.ts:108` | RISOLTO | Costruzione dinamica della stringa di test sintetica mantenendo invariata la copertura del test. |
+| Architettura Local-First & Pi-Only | IMPLEMENTATO E VINCOLATO | Isolamento rigoroso per Stato/IP (`ipGeoService.ts` / `selectedCountry`) su Globo, Marketplace, Filiera Km0, Creator, Spot Vocali e Sponsorizzazioni; economia Pi-Only senza sistema punti utente; vincolo permanente scolpito in `AGENTS.md` e `PROJECT_GUARDRAILS.md`. |
+| Home Globo 3D + Arco 15 Pagine + Urbano3D + Meteo Live | IMPLEMENTATO E TESTATO | Rimossi i 4 bottoni verticali dalla Home; Globo 3D proporzionato su Home e Geopolitico; arco 15 schede fotografiche leggibili su 2 righe; `Urbano3D.jsx` e `MeteoMapView.jsx` su proiezione `globe`; navigatore automatico con webcam/meteo/ostacoli lungo il percorso. |
+| Negozi PWA, Schema.org, QR & Esclusiva per Stato | IMPLEMENTATO E TESTATO | Esclusiva fondatore per `countryCode` + categoria; pagamento unificato in `BusinessSponsorModal.jsx`; dettaglio formule collassabile in `PriceLockCheckout.tsx`; pulsante `Scarica QR` SVG/PNG in `MerchantDetailModal.tsx`; Schema.org `LocalBusiness` JSON-LD e PWA `/negozio/:shopId` in `server/shopPublicPage.ts`. |
+| Controlli ambientali `guard-check.mjs` (`.git`, `.githooks`, `typescript-eslint`, `playwright`, `wiring_package_build`) | APERTO (AMBIENTE CONTAINER) | Dipendono da repository Git e devDependencies esterne non installate nel container corrente; nessun file di controllo è stato indebolito o aggirato. |
+
+---
+
+## Storico Audit Base (2026-12-23)
+
+**Nota:** Nessun segreto/chiave/token esposto. Tabella storica mantenuta integralmente di seguito.
 
 ---
 

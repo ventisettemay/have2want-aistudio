@@ -628,8 +628,19 @@ export default function Globo3D({
     const computeGlobeFitDistance = (w, h) => {
       return computeThreeGlobeCameraDistance(w, h, 60, 45);
     };
+    const computeHomeCenterShiftY = (w, h, dist, fovDeg = 45) => {
+      // L'arco delle 15 pagine occupa ~188px in basso (scheda centrale 135x170px + margini).
+      // Sposta il centro del Globo verso l'alto nella fascia libera tra header e arco (Home e Geopolitico identici).
+      const safeH = Math.max(Number.isFinite(h) && h > 0 ? h : 844, 240);
+      const arcReservePx = w < h ? 188 : 186;
+      const shiftPx = arcReservePx / 2;
+      const tanHalfVFov = Math.tan(((fovDeg * Math.PI) / 180) / 2);
+      const worldHalfH = Math.max(dist, 100) * tanHalfVFov;
+      return -(shiftPx / (safeH / 2)) * worldHalfH;
+    };
+    void computeThreeGlobeTargetOffsetY;
     const initialFitDistance = computeGlobeFitDistance(width, height);
-    const initialTargetY = computeThreeGlobeTargetOffsetY(width, height, initialFitDistance, 45);
+    const initialTargetY = computeHomeCenterShiftY(width, height, initialFitDistance, 45);
     const defaultCameraPos = new THREE.Vector3(0, initialTargetY, initialFitDistance);
     const defaultCameraTarget = new THREE.Vector3(0, initialTargetY, 0);
     camera.position.copy(defaultCameraPos);
@@ -1399,6 +1410,8 @@ export default function Globo3D({
       return true;
     };
 
+    const SHOW_HOME_SATELLITES = false;
+
     satellitesData.forEach((sat) => {
       // 1. Traiettoria orbitale (reale da CelesTrak OMM per NORAD live o orbita relay calibrata per nodi logici)
       const orbitGeo = new THREE.BufferGeometry();
@@ -1410,7 +1423,7 @@ export default function Globo3D({
         blending: THREE.NormalBlending,
       });
       const orbitLine = new THREE.Line(orbitGeo, orbitMat);
-      orbitLine.visible = true;
+      orbitLine.visible = SHOW_HOME_SATELLITES;
       orbitLine.frustumCulled = false;
       orbitLine.renderOrder = 12;
       globeGroup.add(orbitLine);
@@ -1450,12 +1463,15 @@ export default function Globo3D({
         sharedAerospaceMaterials,
         textureLoader
       );
-      craftGroup.visible = true;
+      craftGroup.visible = SHOW_HOME_SATELLITES;
+      if (badgeSprite) badgeSprite.visible = SHOW_HOME_SATELLITES;
       globeGroup.add(craftGroup);
 
-      clickables.forEach((mesh) => {
-        clickableNodes.push(mesh);
-      });
+      if (SHOW_HOME_SATELLITES) {
+        clickables.forEach((mesh) => {
+          clickableNodes.push(mesh);
+        });
+      }
 
       const satEntry = {
         ...sat,
@@ -1494,11 +1510,12 @@ export default function Globo3D({
             !isolatedSatelliteIdRef.current || isolatedSatelliteIdRef.current === sat.id;
           const engineActive = isAllowedByIsolation && satelliteEngine.isSatelliteActive(sat.id);
           const telemetry = snap[sat.id];
-          if (!engineActive) {
+          if (!SHOW_HOME_SATELLITES || !engineActive) {
             sat.craftGroup.visible = false;
             sat.orbitLine.visible = false;
             sat.nadirLine.visible = false;
             sat.nadirFootprint.visible = false;
+            if (sat.badgeSprite) sat.badgeSprite.visible = false;
             return;
           }
 
@@ -1525,16 +1542,18 @@ export default function Globo3D({
             sat.craftGroup.position.copy(pos);
           }
 
-          sat.craftGroup.visible = true;
-          sat.orbitLine.visible = true;
+          sat.craftGroup.visible = SHOW_HOME_SATELLITES;
+          sat.orbitLine.visible = SHOW_HOME_SATELLITES;
+          if (sat.badgeSprite) sat.badgeSprite.visible = SHOW_HOME_SATELLITES;
           const isSelected = selectedSatelliteIdRef.current === sat.id;
           sat.orbitLine.material.opacity = isSelected ? 1.0 : 0.78;
         } catch (err) {
           console.warn('[Globo3D] Sync satellite skipped:', sat?.id, err);
           ensureCircularRelayOrbitGeometry(sat);
           sat.craftGroup.position.copy(computeRelayOrbitPos(sat, sat.angle || 0));
-          sat.craftGroup.visible = true;
-          sat.orbitLine.visible = true;
+          sat.craftGroup.visible = SHOW_HOME_SATELLITES;
+          sat.orbitLine.visible = SHOW_HOME_SATELLITES;
+          if (sat.badgeSprite) sat.badgeSprite.visible = SHOW_HOME_SATELLITES;
         }
       });
     };
@@ -2762,11 +2781,12 @@ export default function Globo3D({
         const engineActive = isAllowedByIsolation && satelliteEngine.isSatelliteActive(sat.id);
         if (!sat.craftGroup) return;
 
-        if (!engineActive) {
+        if (!SHOW_HOME_SATELLITES || !engineActive) {
           sat.craftGroup.visible = false;
           if (sat.orbitLine) sat.orbitLine.visible = false;
           if (sat.nadirLine) sat.nadirLine.visible = false;
           if (sat.nadirFootprint) sat.nadirFootprint.visible = false;
+          if (sat.badgeSprite) sat.badgeSprite.visible = false;
           return;
         }
 
@@ -2953,7 +2973,7 @@ export default function Globo3D({
 
       // Aggiorna la vista globale proporzionale a qualsiasi aspect ratio (mobile portrait e desktop)
       const resizedFitDistance = computeGlobeFitDistance(width, height);
-      const resizedTargetY = computeThreeGlobeTargetOffsetY(width, height, resizedFitDistance, 45);
+      const resizedTargetY = computeHomeCenterShiftY(width, height, resizedFitDistance, 45);
       controls.maxDistance = Math.max(1150, resizedFitDistance * 1.9);
       defaultCameraPos.set(0, resizedTargetY, resizedFitDistance);
       defaultCameraTarget.set(0, resizedTargetY, 0);
